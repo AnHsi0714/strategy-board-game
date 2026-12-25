@@ -8,6 +8,7 @@ import type { GameState } from '../state';
 import { unitById } from '../state';
 import type { Unit } from '../unit';
 import { type EffectDef, applyEffect } from './effects';
+import { canSee } from '../vision';
 
 export interface TargetingDef {
   type: 'self' | 'unit' | 'tile' | 'area';
@@ -65,7 +66,9 @@ export function castSkill(
     if (distance(caster.pos, targetPos, state.config.rangeMetric) > def.targeting.range) {
       return { ok: false, error: '超出施放距離' };
     }
-    // TODO(M6): needsVision → teamVision 判定（需視野的技能只能指定可見目標）
+    if (def.targeting.needsVision && !canSee(state, caster.owner, targetPos)) {
+      return { ok: false, error: '看不見目標' };
+    }
   }
   // TODO(M7): area 形狀（diamond/line/cross + radius）展開多目標
 

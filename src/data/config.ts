@@ -74,8 +74,8 @@ export const config = {
   rangeMetric: 'manhattan' as 'manhattan' | 'chebyshev',
 
   // ── 除錯 ──
-  /** 開發時關閉迷霧 */
-  debugFullVision: true,
+  /** true = 關閉迷霧、全圖可見（除錯用；遊戲中可由 HUD 開關切換） */
+  debugFullVision: false,
 };
 
 export type GameConfig = typeof config;

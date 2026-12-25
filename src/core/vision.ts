@@ -1,6 +1,6 @@
-// 視野（迷霧）：以單位為中心、視野值為半徑的 shadowcasting，
+// 視野（迷霧）：以單位為中心、視野值為半徑的 recursive shadowcasting，
 // 障礙物與霧格為不透明體（霧後方自然形成扇形盲區）。
-// 玩家總視野 = 其所有存活單位視野的聯集。（計畫書 3.7、5）
+// 玩家總視野 = 其所有存活單位視野的聯集；看過的格子記入 explored（戰爭迷霧記憶）。（計畫書 3.7、5）
 
 import type { Pos } from './grid';
 import { distance, inBounds, posKey } from './grid';
@@ -8,24 +8,77 @@ import type { GameState } from './state';
 import { aliveUnits } from './state';
 import type { PlayerId, Unit } from './unit';
 import { effectiveStats } from './unit';
+import { blocksVision } from './terrain/terrain';
+
+const PLAYERS: PlayerId[] = ['A', 'B'];
+
+// 八個卦限的座標變換 [xx, xy, yx, yy]：把「往北、右上半邊」的掃描套用到全部方向
+const OCTANTS: [number, number, number, number][] = [
+  [1, 0, 0, 1],
+  [0, 1, 1, 0],
+  [0, -1, 1, 0],
+  [-1, 0, 0, 1],
+  [-1, 0, 0, -1],
+  [0, -1, -1, 0],
+  [0, 1, -1, 0],
+  [1, 0, 0, -1],
+];
+
+interface CastContext {
+  state: GameState;
+  origin: Pos;
+  radius: number;
+  out: Set<string>;
+}
 
 /**
- * 單一單位的可見格集合（posKey 集合）。
- * TODO(M6): 換成 recursive shadowcasting（障礙物／霧格遮蔽）。
- * 目前：半徑內全可見（無遮蔽），僅供架構串接與 debug。
+ * 掃描單一卦限中斜率介於 start（較陡）與 end 之間的扇形。
+ * 遇到不透明格時，以遞迴處理它前方仍可見的那一段，自身之後的扇形縮窄，形成陰影。
  */
-export function visibleTiles(state: GameState, unit: Unit): Set<string> {
-  const out = new Set<string>();
-  const vision = effectiveStats(unit, state).vision;
-  const { width, height } = state.map;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const p: Pos = { x, y };
-      if (inBounds(p, width, height) && distance(unit.pos, p, state.config.rangeMetric) <= vision) {
-        out.add(posKey(p));
+function castLight(c: CastContext, row: number, start: number, end: number, oct: [number, number, number, number]): void {
+  if (start < end) return;
+  const [xx, xy, yx, yy] = oct;
+  const { width, height } = c.state.map;
+  let newStart = 0;
+  for (let j = row; j <= c.radius; j++) {
+    let blocked = false;
+    const dy = -j;
+    for (let dx = -j; dx <= 0; dx++) {
+      const leftSlope = (dx - 0.5) / (dy + 0.5);
+      const rightSlope = (dx + 0.5) / (dy - 0.5);
+      if (start < rightSlope) continue;
+      if (end > leftSlope) break;
+
+      const p = { x: c.origin.x + dx * xx + dy * xy, y: c.origin.y + dx * yx + dy * yy };
+      const inside = inBounds(p, width, height);
+      // 不透明格本身看得到（看得到牆／霧），只是擋住後方
+      if (inside && distance(c.origin, p, c.state.config.rangeMetric) <= c.radius) c.out.add(posKey(p));
+      const opaque = !inside || blocksVision(c.state, p);
+
+      if (blocked) {
+        if (opaque) {
+          newStart = rightSlope;
+          continue;
+        }
+        blocked = false;
+        start = newStart;
+      } else if (opaque && j < c.radius) {
+        blocked = true;
+        castLight(c, j + 1, start, leftSlope, oct);
+        newStart = rightSlope;
       }
     }
+    if (blocked) break;
   }
+}
+
+/** 單一單位的可見格集合（posKey 集合）。視野 0 只看得到自己所站的格子。 */
+export function visibleTiles(state: GameState, unit: Unit): Set<string> {
+  const out = new Set<string>([posKey(unit.pos)]);
+  const radius = effectiveStats(unit, state).vision;
+  if (radius <= 0) return out;
+  const ctx: CastContext = { state, origin: unit.pos, radius, out };
+  for (const oct of OCTANTS) castLight(ctx, 1, 1.0, 0.0, oct);
   return out;
 }
 
@@ -43,4 +96,28 @@ export function teamVision(state: GameState, owner: PlayerId): Set<string> {
   return out;
 }
 
-// TODO(M6): 已探索地形記憶（戰爭迷霧的「灰色」層）、隱藏敵方單位的渲染判定
+/** 該玩家目前是否看得見此格 */
+export function canSee(state: GameState, owner: PlayerId, pos: Pos): boolean {
+  return teamVision(state, owner).has(posKey(pos));
+}
+
+/** 把雙方目前的視野併入已探索記憶（不受 debugFullVision 影響，記錄的是真實視野） */
+export function updateExplored(state: GameState): void {
+  for (const owner of PLAYERS) {
+    const memory = state.explored[owner];
+    for (const u of aliveUnits(state, owner)) {
+      for (const key of visibleTiles(state, u)) memory.add(key);
+    }
+  }
+}
+
+/** 單位位置或地形改變時更新探索記憶 */
+export function registerVisionMemory(state: GameState): void {
+  const update = (_ev: unknown, s: GameState) => updateExplored(s);
+  state.events.on('roundStart', update);
+  state.events.on('unitTurnStart', update);
+  state.events.on('unitMoved', update);
+  state.events.on('unitPushed', update);
+  state.events.on('tileChanged', update);
+  updateExplored(state);
+}

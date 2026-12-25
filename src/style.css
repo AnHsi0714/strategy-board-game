@@ -473,3 +473,53 @@ kbd {
   color: var(--muted);
   line-height: 1.8;
 }
+
+/* ── 熱座換手遮蔽 ─────────────────── */
+
+#handoff {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(ellipse at 50% 40%, rgba(40, 50, 70, 0.9), transparent 70%),
+    #07090e;
+}
+#handoff[hidden] { display: none; }
+#handoff.team-A { --team: var(--team-a); }
+#handoff.team-B { --team: var(--team-b); }
+
+.handoff-card {
+  min-width: 420px;
+  padding: 36px 44px 28px;
+  text-align: center;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--team);
+  border-radius: 14px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6), 0 0 40px color-mix(in srgb, var(--team) 25%, transparent);
+}
+.handoff-eyebrow {
+  font-size: 12px;
+  letter-spacing: 6px;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+.handoff-card h1 { font-size: 26px; font-weight: 800; letter-spacing: 1px; }
+.handoff-team { color: var(--team); margin: 0 6px; }
+.handoff-detail { margin: 10px 0 24px; color: var(--muted); font-size: 14px; }
+.handoff-card button {
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  padding: 10px 26px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--team) 70%, white);
+  background: color-mix(in srgb, var(--team) 75%, black);
+  color: #fff;
+  cursor: pointer;
+}
+.handoff-card button:hover { filter: brightness(1.15); }
+.handoff-note { margin-top: 14px; font-size: 12px; color: #6a7383; }

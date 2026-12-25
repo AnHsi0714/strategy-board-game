@@ -11,6 +11,7 @@ import { computeReachable, pathTo } from './movement';
 import { attackObstacle, basicAttack } from './combat';
 import { endUnitTurn } from './turnOrder';
 import { castSkill } from './skills/skillSystem';
+import { canSee } from './vision';
 
 export type Command =
   | { kind: 'move'; unitId: string; path: Pos[] }
@@ -69,7 +70,7 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
       if (distance(unit.pos, target.pos, state.config.rangeMetric) > stats.atkRange) {
         return { ok: false, error: '超出攻擊範圍' };
       }
-      // TODO(M6): 需可見目標的判定（teamVision）
+      if (!canSee(state, unit.owner, target.pos)) return { ok: false, error: '看不見目標' };
       basicAttack(state, unit, target);
       ctx.hasActed = true;
       return { ok: true };
@@ -86,6 +87,7 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
       if (distance(unit.pos, cmd.pos, state.config.rangeMetric) > stats.atkRange) {
         return { ok: false, error: '超出攻擊範圍' };
       }
+      if (!canSee(state, unit.owner, cmd.pos)) return { ok: false, error: '看不見目標' };
       attackObstacle(state, unit, cmd.pos);
       ctx.hasActed = true;
       return { ok: true };

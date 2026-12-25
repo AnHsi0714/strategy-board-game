@@ -19,6 +19,8 @@ import { Camera } from './render/camera';
 import { CanvasRenderer, type ViewState } from './render/canvasRenderer';
 import { attachInput } from './input/input';
 import { initHud } from './ui/hud';
+import { createHandoff } from './ui/handoff';
+import { canSee, registerVisionMemory } from './core/vision';
 
 // ── 開局 ──────────────────────────────────────────
 
@@ -65,6 +67,7 @@ const units: Unit[] = [
 const state: GameState = createGameState(map, units, { seed: 42 });
 registerBountyListeners(state);
 registerTerrainRules(state);
+registerVisionMemory(state);
 annihilationMode.register(state);
 
 // FX 層要在第一輪開始前掛上，才收得到「第 1 輪」橫幅
@@ -125,8 +128,45 @@ function refreshReachable(): void {
   }
 }
 
+// 熱座換手：迷霧開啟時，行動方換人就先遮住畫面，等新玩家確認
+const handoff = createHandoff(document.body);
+let lastViewer: PlayerId | null = null;
+
+function currentOwner(): PlayerId | null {
+  const currentId = state.turnQueue.currentUnitId();
+  return currentId ? (unitById(state, currentId)?.owner ?? null) : null;
+}
+
+function checkHandoff(): void {
+  const owner = currentOwner();
+  if (!owner || winner) return;
+  if (state.config.debugFullVision) {
+    lastViewer = owner;
+    return;
+  }
+  if (owner === lastViewer || handoff.isOpen()) return;
+  const current = unitById(state, state.turnQueue.currentUnitId()!)!;
+  handoff.show(owner, `第 ${state.round} 輪・輪到${current.name}行動`, () => {
+    lastViewer = owner;
+  });
+}
+
+/** 輸入是否該被忽略：換手遮蔽中或已分出勝負 */
+function inputLocked(): boolean {
+  return handoff.isOpen() || winner !== null;
+}
+
+/** 迷霧下看不見的敵人視同不存在，點擊不會選到它 */
+function visibleUnitAt(pos: Pos): Unit | undefined {
+  const u = unitAt(state, pos);
+  const owner = currentOwner();
+  if (!u || !owner || u.owner === owner) return u;
+  return canSee(state, owner, pos) ? u : undefined;
+}
+
 function afterCommand(): void {
   winner = annihilationMode.checkVictory(state);
+  checkHandoff();
   syncTurnContext();
   refreshReachable();
 }
@@ -136,7 +176,7 @@ const hud = initHud(
   document.querySelector<HTMLElement>('#order-bar')!,
   {
     onEndTurn() {
-      if (winner) return;
+      if (inputLocked()) return;
       const currentId = state.turnQueue.currentUnitId();
       if (currentId) executeCommand(state, { kind: 'endTurn', unitId: currentId }, ctx);
       afterCommand();
@@ -144,9 +184,11 @@ const hud = initHud(
     onToggleFog(enabled) {
       // 迷霧開＝遊玩模式（正常視野）；迷霧關＝開發模式（debugFullVision，全圖可見）
       state.config.debugFullVision = !enabled;
+      // 中途開啟迷霧時視為目前玩家已在看畫面，不立即跳出換手
+      lastViewer = currentOwner();
     },
     onSkillClick(skillId) {
-      if (winner) return;
+      if (inputLocked()) return;
       if (pendingSkillId === skillId) {
         cancelSkillTargeting();
         return;
@@ -183,11 +225,11 @@ attachInput(canvas, camera, map, {
     view.hover = pos;
   },
   onClick(pos) {
-    if (winner) return;
+    if (inputLocked()) return;
     const currentId = state.turnQueue.currentUnitId();
     if (!currentId) return;
     const current = unitById(state, currentId)!;
-    const clicked = unitAt(state, pos);
+    const clicked = visibleUnitAt(pos);
 
     // 瞄準模式：點範圍內目標施放技能
     if (pendingSkillId) {
@@ -233,14 +275,14 @@ attachInput(canvas, camera, map, {
     }
   },
   onRightClick(pos) {
-    if (winner) return;
+    if (inputLocked()) return;
     if (pendingSkillId) {
       cancelSkillTargeting();
       return;
     }
     const currentId = state.turnQueue.currentUnitId();
     if (!currentId) return;
-    const target = unitAt(state, pos);
+    const target = visibleUnitAt(pos);
     const current = unitById(state, currentId)!;
     if (target && target.owner !== current.owner) {
       const result = executeCommand(state, { kind: 'attack', unitId: currentId, targetId: target.id }, ctx);
@@ -254,6 +296,7 @@ attachInput(canvas, camera, map, {
     }
   },
   onKey(key) {
+    if (handoff.isOpen()) return;
     if (key === 'Escape') {
       cancelSkillTargeting();
       return;
@@ -301,4 +344,5 @@ function frame(now: number): void {
   });
   requestAnimationFrame(frame);
 }
+checkHandoff(); // 開局先遮住畫面，交給第一位玩家
 requestAnimationFrame(frame);

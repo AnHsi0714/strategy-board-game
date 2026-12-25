@@ -103,6 +103,8 @@ export interface GameState {
   scheduler: Scheduler;
   config: GameConfig;
   modeId: 'annihilation' | 'ctf';
+  /** 各玩家看過的格子（posKey），迷霧下以「記憶」顯示地形 */
+  explored: Record<PlayerId, Set<string>>;
 }
 
 export function createGameState(
@@ -118,8 +120,10 @@ export function createGameState(
     events: new EventBus(),
     rng: new Rng(opts.seed ?? 1),
     scheduler: new Scheduler(),
-    config,
+    // 複製一份，避免開關迷霧等執行期調整改到全域預設值（也讓測試彼此隔離）
+    config: { ...config },
     modeId: opts.modeId ?? 'annihilation',
+    explored: { A: new Set(), B: new Set() },
   };
 }
 

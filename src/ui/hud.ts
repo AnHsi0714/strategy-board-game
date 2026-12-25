@@ -2,6 +2,7 @@
 // 技能列（主動技可點擊）、hover 格子資訊、地形圖例（程序化縮圖）、操作按鈕。
 
 import type { Pos } from '../core/grid';
+import { posKey } from '../core/grid';
 import type { GameState } from '../core/state';
 import { tileAt, unitById } from '../core/state';
 import { effectiveStats, isAlive } from '../core/unit';
@@ -157,7 +158,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
   container.innerHTML = `
     <header class="hud-header">
       <h2>戰棋遊戲</h2>
-      <span class="version">M5 · 進階地形</span>
+      <span class="version">M6 · 視野與熱座</span>
     </header>
     <div class="round-row">
       <div id="hud-round"></div>
@@ -257,7 +258,12 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
       );
 
       // hover 格子資訊
-      const tileHtml = frame.hoverPos
+      // 迷霧下沒探索過的格子不透露地形
+      const unexplored =
+        frame.hoverPos && hideEnemies && viewer !== undefined && !state.explored[viewer].has(posKey(frame.hoverPos));
+      const tileHtml = unexplored
+        ? '<em>未探索的區域</em>'
+        : frame.hoverPos
         ? `<img class="legend-swatch" src="${terrainThumb(tileAt(state, frame.hoverPos).terrainId)}" alt="" />
            <span class="coord">${frame.hoverPos.x},${frame.hoverPos.y}</span>${describeTile(state, frame.hoverPos)}`
         : '<em>滑鼠移到格子上查看地形</em>';

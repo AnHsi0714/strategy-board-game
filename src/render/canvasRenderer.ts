@@ -1,4 +1,4 @@
-// Canvas 繪製：地形（靜態快取＋動態疊加）、部署區、迷霧、移動／技能範圍、
+// Canvas 繪製：地形（靜態快取＋動態疊加）、部署區、戰爭迷霧（未探索／記憶）、移動／技能範圍、
 // 路徑預覽、可攻擊目標準星、單位棋子與血條、FX（飄字、粒子、投射物、橫幅）。
 // 只讀取 GameState、ViewState 與 FxLayer，不改動任何核心狀態。
 
@@ -12,7 +12,7 @@ import { effectiveStats } from '../core/unit';
 import { teamVision } from '../core/vision';
 import type { Camera } from './camera';
 import type { FxLayer } from './animations';
-import { drawTerrainAnim, drawTerrainBase } from './terrainArt';
+import { drawTerrainAnim, drawTerrainBase, hash2 } from './terrainArt';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isAquatic } from '../core/terrain/water';
 import { TEAM_NAMES, TEAM_PALETTES, drawToken, drawTokenShadow, drawUnitBars, roundRect } from './unitArt';
@@ -98,11 +98,14 @@ export class CanvasRenderer {
       ctx.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s);
     }
 
-    // 迷霧：以目前行動者所屬隊伍的視野判定（debugFullVision 開發模式時全圖可見）
+    // 迷霧：以目前行動方的視角顯示（熱座換手後畫面只屬於該玩家）；
+    // 除錯全視野或分出勝負時全圖可見
     const currentId = state.turnQueue.currentUnitId();
     const current = currentId ? unitById(state, currentId) : undefined;
-    const visible = current ? teamVision(state, current.owner) : null;
+    const viewer = !state.config.debugFullVision && !view.winner && current ? current.owner : null;
+    const visible = viewer ? teamVision(state, viewer) : null;
     const isVisible = (p: Pos) => !visible || visible.has(posKey(p));
+    const isVisibleAt = (x: number, y: number) => isVisible({ x: Math.floor(x), y: Math.floor(y) });
 
     // ── 地形 ──
     if (!this.terrainCache) this.terrainCache = this.buildTerrainCache(state);
@@ -110,6 +113,8 @@ export class CanvasRenderer {
     for (let y = 0; y < state.map.height; y++) {
       for (let x = 0; x < state.map.width; x++) {
         const { x: px, y: py } = this.camera.tileToScreen({ x, y });
+        // 看不見的格子不畫動態層：記憶中的地形是靜止的，也避免洩漏障礙物血量等即時資訊
+        if (!isVisible({ x, y })) continue;
         const tile = state.map.tiles[y][x];
         const windLevel = tile.wind ? effectiveWindAt(state, { x, y })?.level : undefined;
         drawTerrainAnim(ctx, tile, x, y, ts, px, py, t, this.maxObstacleHp, windLevel);
@@ -130,16 +135,7 @@ export class CanvasRenderer {
     }
 
     // ── 戰爭迷霧 ──
-    if (visible) {
-      for (let y = 0; y < state.map.height; y++) {
-        for (let x = 0; x < state.map.width; x++) {
-          if (visible.has(posKey({ x, y }))) continue;
-          const { x: sx, y: sy } = this.camera.tileToScreen({ x, y });
-          ctx.fillStyle = 'rgba(8,12,22,0.62)';
-          ctx.fillRect(sx, sy, ts, ts);
-        }
-      }
-    }
+    if (viewer && visible) this.drawFogOfWar(state, visible, state.explored[viewer], t);
 
     // ── 移動範圍 ──
     if (view.reachable) {
@@ -177,7 +173,7 @@ export class CanvasRenderer {
         hoverAttackable ||= isHover;
         this.drawReticle(u.pos, isHover ? '#ff4a3a' : 'rgba(255,90,70,0.85)', isHover);
       }
-      if (view.hover && inRange(view.hover) && tileAt(state, view.hover).terrainId === 'obstacle') {
+      if (view.hover && inRange(view.hover) && isVisible(view.hover) && tileAt(state, view.hover).terrainId === 'obstacle') {
         hoverAttackable = true;
         this.drawReticle(view.hover, '#ffb04a', true);
       }
@@ -261,6 +257,7 @@ export class CanvasRenderer {
 
     // ── 陣亡殘影 ──
     for (const g of this.fx.ghosts) {
+      if (!isVisible(g.pos)) continue;
       if (g.age < g.delay) {
         // 尚未命中：保持原樣
         const cx = (g.pos.x + 0.5) * ts;
@@ -285,7 +282,7 @@ export class CanvasRenderer {
 
     // ── 粒子 ──
     for (const p of this.fx.particles) {
-      if (p.age < p.delay) continue;
+      if (p.age < p.delay || !isVisibleAt(p.x, p.y)) continue;
       const k = (p.age - p.delay) / p.life;
       ctx.globalAlpha = Math.max(0, 1 - k);
       ctx.fillStyle = p.color;
@@ -299,7 +296,7 @@ export class CanvasRenderer {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (const f of this.fx.floats) {
-      if (f.age < f.delay) continue;
+      if (f.age < f.delay || !isVisibleAt(f.x, f.y)) continue;
       const k = (f.age - f.delay) / f.life;
       const pop = k < 0.12 ? 1 + (1 - k / 0.12) * 0.5 : 1;
       const y = (f.y - easeOut(k) * 0.55) * ts;
@@ -369,6 +366,87 @@ export class CanvasRenderer {
     ctx.moveTo(sx + i + l, sy + ts - i); ctx.lineTo(sx + i, sy + ts - i); ctx.lineTo(sx + i, sy + ts - i - l);
     ctx.stroke();
     ctx.lineCap = 'butt';
+  }
+
+  /**
+   * 戰爭迷霧：未探索的格子以厚重雲霧完全遮住；探索過但目前看不見的格子
+   * 去飽和並壓暗（記憶中的地形），單位與動態效果都不顯示。
+   */
+  private drawFogOfWar(state: GameState, visible: Set<string>, explored: Set<string>, t: number): void {
+    const { ctx } = this;
+    const ts = this.camera.tileSize;
+    const hidden: { x: number; y: number; sx: number; sy: number; known: boolean }[] = [];
+    for (let y = 0; y < state.map.height; y++) {
+      for (let x = 0; x < state.map.width; x++) {
+        const key = posKey({ x, y });
+        if (visible.has(key)) continue;
+        const { x: sx, y: sy } = this.camera.tileToScreen({ x, y });
+        hidden.push({ x, y, sx, sy, known: explored.has(key) });
+      }
+    }
+
+    // 記憶：先去飽和，再壓暗
+    ctx.save();
+    ctx.globalCompositeOperation = 'saturation';
+    ctx.fillStyle = 'rgba(128,128,128,0.85)';
+    for (const h of hidden) if (h.known) ctx.fillRect(h.sx, h.sy, ts, ts);
+    ctx.restore();
+    ctx.fillStyle = 'rgba(10,16,30,0.5)';
+    for (const h of hidden) if (h.known) ctx.fillRect(h.sx, h.sy, ts, ts);
+
+    // 未探索：深色底＋緩慢飄動的雲團
+    for (const h of hidden) {
+      if (h.known) continue;
+      ctx.fillStyle = '#0c111b';
+      ctx.fillRect(h.sx, h.sy, ts, ts);
+    }
+    ctx.save();
+    ctx.beginPath();
+    for (const h of hidden) if (!h.known) ctx.rect(h.sx, h.sy, ts, ts);
+    ctx.clip();
+    for (const h of hidden) {
+      if (h.known) continue;
+      for (let i = 0; i < 2; i++) {
+        const r = hash2(h.x, h.y, 31 + i);
+        const cx = h.sx + ts * (0.25 + 0.5 * hash2(h.x, h.y, 7 + i)) + Math.sin(t * 0.25 + r * 6) * ts * 0.12;
+        const cy = h.sy + ts * (0.25 + 0.5 * hash2(h.x, h.y, 13 + i)) + Math.cos(t * 0.2 + r * 6) * ts * 0.08;
+        const rad = ts * (0.55 + 0.35 * r);
+        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+        g.addColorStop(0, 'rgba(60,72,96,0.32)');
+        g.addColorStop(1, 'rgba(60,72,96,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
+      }
+    }
+    ctx.restore();
+
+    // 視野邊界：在看得見的格子內側畫一圈柔和暗邊，讓視野範圍一眼可辨
+    const edge = ts * 0.22;
+    for (let y = 0; y < state.map.height; y++) {
+      for (let x = 0; x < state.map.width; x++) {
+        if (!visible.has(posKey({ x, y }))) continue;
+        const { x: sx, y: sy } = this.camera.tileToScreen({ x, y });
+        const dark = (dx: number, dy: number) => {
+          const n = { x: x + dx, y: y + dy };
+          return n.x >= 0 && n.y >= 0 && n.x < state.map.width && n.y < state.map.height && !visible.has(posKey(n));
+        };
+        const sides: [number, number, number, number, number, number][] = [
+          [0, -1, sx, sy, sx, sy + edge],
+          [0, 1, sx, sy + ts, sx, sy + ts - edge],
+          [-1, 0, sx, sy, sx + edge, sy],
+          [1, 0, sx + ts, sy, sx + ts - edge, sy],
+        ];
+        for (const [dx, dy, x0, y0, x1, y1] of sides) {
+          if (!dark(dx, dy)) continue;
+          const g = ctx.createLinearGradient(x0, y0, x1, y1);
+          g.addColorStop(0, 'rgba(10,16,30,0.45)');
+          g.addColorStop(1, 'rgba(10,16,30,0)');
+          ctx.fillStyle = g;
+          if (dy !== 0) ctx.fillRect(sx, Math.min(y0, y1), ts, edge);
+          else ctx.fillRect(Math.min(x0, x1), sy, edge, ts);
+        }
+      }
+    }
   }
 
   private drawReticle(pos: Pos, color: string, strong: boolean): void {
