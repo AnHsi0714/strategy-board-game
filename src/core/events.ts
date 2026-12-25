@@ -1,0 +1,65 @@
+// 事件層：被動技、種族連容效果、地形結算、遊戲模式規則全部以訂閱事件的方式插入，
+// 核心流程不寫死任何特例。beforeDamage 等事件的 payload 可被監聽者就地修改（攔截）。
+
+import type { GameState } from './state';
+import type { Unit } from './unit';
+import type { Pos } from './grid';
+
+export type DamageKind = 'physical' | 'magic' | 'true';
+export type GoldSource = 'kill' | 'creep' | 'skill' | 'other';
+
+export interface EventPayloads {
+  roundStart: { round: number };
+  roundEnd: { round: number };
+  unitTurnStart: { unit: Unit };
+  unitTurnEnd: { unit: Unit };
+  /** 監聽者可修改 amount 或設 cancelled=true 攔截傷害 */
+  beforeDamage: { source?: Unit; target: Unit; kind: DamageKind; amount: number; cancelled: boolean };
+  afterDamage: { source?: Unit; target: Unit; kind: DamageKind; hpDamage: number; shieldAbsorbed: number };
+  unitKilled: { unit: Unit; killer?: Unit };
+  unitMoved: { unit: Unit; from: Pos; to: Pos; path: Pos[] };
+  tileEntered: { unit: Unit; pos: Pos };
+  skillCast: { caster?: Unit; skillId: string; target: Pos | string };
+  /** 「發大財」訂閱此事件；經濟數值調整全部掛在事件層 */
+  goldEarned: { unit: Unit; amount: number; source: GoldSource; round: number };
+  /** 障礙物受到攻擊（destroyed=true 時該格已轉為碎石） */
+  obstacleDamaged: { source?: Unit; pos: Pos; amount: number; hpLeft: number; destroyed: boolean };
+  /** 地形本身改變（障礙物被毀、冰融化、雪降級…），渲染層據此重建地形快取 */
+  tileChanged: { pos: Pos };
+  /** 單位獲得能量（能量站、技能等；回合自動回復不發此事件） */
+  energyGained: { unit: Unit; amount: number; source: 'station' | 'skill' | 'other' };
+  /** 被強風或水流推動一格（回合結束結算） */
+  unitPushed: { unit: Unit; from: Pos; to: Pos; cause: 'wind' | 'flow' };
+  /** 非適水性單位回合結束落水（count = 累計次數；fatal = 達上限直接陣亡） */
+  unitDrowned: { unit: Unit; count: number; fatal: boolean };
+}
+
+export type GameEventName = keyof EventPayloads;
+
+type Handler<E extends GameEventName> = (payload: EventPayloads[E], state: GameState) => void;
+
+export class EventBus {
+  private handlers = new Map<GameEventName, Set<Handler<GameEventName>>>();
+
+  on<E extends GameEventName>(event: E, handler: Handler<E>): () => void {
+    let set = this.handlers.get(event);
+    if (!set) {
+      set = new Set();
+      this.handlers.set(event, set);
+    }
+    set.add(handler as Handler<GameEventName>);
+    return () => this.off(event, handler);
+  }
+
+  off<E extends GameEventName>(event: E, handler: Handler<E>): void {
+    this.handlers.get(event)?.delete(handler as Handler<GameEventName>);
+  }
+
+  emit<E extends GameEventName>(event: E, payload: EventPayloads[E], state: GameState): void {
+    const set = this.handlers.get(event);
+    if (!set) return;
+    for (const handler of [...set]) {
+      handler(payload, state);
+    }
+  }
+}

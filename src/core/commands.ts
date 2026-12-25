@@ -1,0 +1,113 @@
+// 指令模式：所有玩家操作的唯一入口（未來連線時客戶端只送指令、伺服器執行）。
+// 每個指令執行前為一個「輸入等待點」，需檢查「時空干涉」中斷請求（TODO M9）。
+
+import type { Pos } from './grid';
+import { distance, eq, inBounds } from './grid';
+import type { GameState } from './state';
+import { tileAt, unitById } from './state';
+import type { PlayerId } from './unit';
+import { effectiveStats, isAlive } from './unit';
+import { computeReachable, pathTo } from './movement';
+import { attackObstacle, basicAttack } from './combat';
+import { endUnitTurn } from './turnOrder';
+import { castSkill } from './skills/skillSystem';
+
+export type Command =
+  | { kind: 'move'; unitId: string; path: Pos[] }
+  | { kind: 'attack'; unitId: string; targetId: string }
+  | { kind: 'attackTile'; unitId: string; pos: Pos }
+  | { kind: 'skill'; unitId: string; skillId: string; target: Pos | string }
+  | { kind: 'fieldSkill'; player: PlayerId; skillId: string; target: Pos | string }
+  | { kind: 'endTurn'; unitId: string };
+
+export interface CommandResult {
+  ok: boolean;
+  error?: string;
+}
+
+/** 本回合的行動狀態（移動可拆段：走幾步→行動→再走剩餘步數） */
+export interface TurnContext {
+  movePointsLeft: number;
+  hasActed: boolean; // 普攻或主動技擇一
+}
+
+export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext): CommandResult {
+  // TODO(M9): 於此檢查「時空干涉」中斷請求佇列
+
+  switch (cmd.kind) {
+    case 'move': {
+      const unit = unitById(state, cmd.unitId);
+      if (!unit || !isAlive(unit)) return { ok: false, error: '單位不存在或已陣亡' };
+      if (cmd.path.length < 2) return { ok: false, error: '路徑無效' };
+      if (!eq(cmd.path[0], unit.pos)) return { ok: false, error: '路徑起點不符' };
+
+      const reach = computeReachable(state, unit, ctx.movePointsLeft);
+      const target = cmd.path[cmd.path.length - 1];
+      const valid = pathTo(reach, target);
+      if (!valid) return { ok: false, error: '目標不可達' };
+
+      const from = { ...unit.pos };
+      const cost = reach.get(`${target.x},${target.y}`)!.cost;
+      for (const step of valid.slice(1)) {
+        unit.pos = { ...step };
+        state.events.emit('tileEntered', { unit, pos: step }, state);
+      }
+      ctx.movePointsLeft -= cost;
+      state.events.emit('unitMoved', { unit, from, to: unit.pos, path: valid }, state);
+      // TODO(M5): 移動後風場即時重算（本實作為查詢時計算，無快取則免）
+      return { ok: true };
+    }
+
+    case 'attack': {
+      const unit = unitById(state, cmd.unitId);
+      const target = unitById(state, cmd.targetId);
+      if (!unit || !isAlive(unit)) return { ok: false, error: '單位不存在或已陣亡' };
+      if (!target || !isAlive(target)) return { ok: false, error: '目標不存在或已陣亡' };
+      if (ctx.hasActed) return { ok: false, error: '本回合已行動' };
+      const stats = effectiveStats(unit, state);
+      if (stats.atkRange <= 0) return { ok: false, error: '此單位無法攻擊' };
+      if (distance(unit.pos, target.pos, state.config.rangeMetric) > stats.atkRange) {
+        return { ok: false, error: '超出攻擊範圍' };
+      }
+      // TODO(M6): 需可見目標的判定（teamVision）
+      basicAttack(state, unit, target);
+      ctx.hasActed = true;
+      return { ok: true };
+    }
+
+    case 'attackTile': {
+      const unit = unitById(state, cmd.unitId);
+      if (!unit || !isAlive(unit)) return { ok: false, error: '單位不存在或已陣亡' };
+      if (ctx.hasActed) return { ok: false, error: '本回合已行動' };
+      if (!inBounds(cmd.pos, state.map.width, state.map.height)) return { ok: false, error: '座標出界' };
+      if (tileAt(state, cmd.pos).terrainId !== 'obstacle') return { ok: false, error: '該格不是障礙物' };
+      const stats = effectiveStats(unit, state);
+      if (stats.atkRange <= 0) return { ok: false, error: '此單位無法攻擊' };
+      if (distance(unit.pos, cmd.pos, state.config.rangeMetric) > stats.atkRange) {
+        return { ok: false, error: '超出攻擊範圍' };
+      }
+      attackObstacle(state, unit, cmd.pos);
+      ctx.hasActed = true;
+      return { ok: true };
+    }
+
+    case 'skill': {
+      const unit = unitById(state, cmd.unitId);
+      if (!unit || !isAlive(unit)) return { ok: false, error: '單位不存在或已陣亡' };
+      if (ctx.hasActed) return { ok: false, error: '本回合已行動' };
+      const result = castSkill(state, unit, cmd.skillId, cmd.target);
+      if (result.ok) ctx.hasActed = true;
+      return result;
+    }
+
+    case 'fieldSkill': {
+      // TODO(M9): 戰場技能（治療／傳送／時空干涉…），次數與能量檢查
+      return { ok: false, error: '戰場技能尚未實作' };
+    }
+
+    case 'endTurn': {
+      endUnitTurn(state);
+      return { ok: true };
+    }
+  }
+}

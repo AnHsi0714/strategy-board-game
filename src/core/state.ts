@@ -1,0 +1,143 @@
+// GameState：整場遊戲的唯一真實狀態。core/ 只操作此物件並發出事件，
+// render/ 與 ui/ 負責把它畫出來，絕不反向依賴。
+
+import type { Dir, Pos } from './grid';
+import { eq, inBounds } from './grid';
+import type { PlayerId, Unit } from './unit';
+import { isAlive } from './unit';
+import { EventBus } from './events';
+import { Rng } from './rng';
+import { TurnQueue } from './turnOrder';
+import { Scheduler } from './scheduler';
+import { config, type GameConfig } from '../data/config';
+
+// ── 地圖 ──────────────────────────────────────────
+
+export interface TileState {
+  terrainId: string; // 對應 terrains.json
+  wind?: { dir: Dir; level: 1 | 2 | 3 | 4 };
+  flow?: { dir: Dir }; // 水流方向
+  snowLevel?: 0 | 1 | 2 | 3;
+  /** 雪地被經過的累計次數（達 snowPassDowngrade 降一級後歸零） */
+  snowPasses?: number;
+  obstacleHp?: number; // 障礙物剩餘生命
+  stationCooldown?: number; // 能量站冷卻輪數
+}
+
+export interface MapData {
+  width: number;
+  height: number;
+  tiles: TileState[][]; // tiles[y][x]
+  deployZones: { A: Pos[]; B: Pos[] };
+  objectiveSpawns?: Pos[]; // 搶奪戰目標點
+  creepSpawns?: { pos: Pos; creepId: string }[];
+}
+
+/** 地圖 JSON 格式：以字元列＋圖例描述地形，部署區用矩形展開 */
+export interface RawMapJson {
+  width: number;
+  height: number;
+  legend: Record<string, string>; // 字元 → terrainId
+  rows: string[];
+  deployZones: Record<'A' | 'B', { x: number; y: number; w: number; h: number }>;
+  objectiveSpawns?: [number, number][];
+  creepSpawns?: { pos: [number, number]; creepId: string }[];
+  obstacleHp?: number;
+  /** 風區（矩形），每格寫入基礎風向／等級 */
+  winds?: (Rect & { dir: Dir; level: 1 | 2 | 3 | 4 })[];
+  /** 水流（矩形）；可蓋在冰上，冰融化成水後即帶此流向 */
+  flows?: (Rect & { dir: Dir })[];
+  /** 雪級覆寫（矩形）；未覆寫的雪地預設 1 級 */
+  snowLevels?: (Rect & { level: 0 | 1 | 2 | 3 })[];
+}
+
+type Rect = { x: number; y: number; w: number; h: number };
+
+function eachInRect(r: Rect, fn: (x: number, y: number) => void): void {
+  for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) fn(x, y);
+}
+
+export function loadMap(raw: RawMapJson): MapData {
+  if (raw.rows.length !== raw.height || raw.rows.some((r) => r.length !== raw.width)) {
+    throw new Error('地圖尺寸與 rows 不一致');
+  }
+  const tiles: TileState[][] = raw.rows.map((row) =>
+    [...row].map((ch) => {
+      const terrainId = raw.legend[ch];
+      if (!terrainId) throw new Error(`地圖字元未定義於 legend：'${ch}'`);
+      const tile: TileState = { terrainId };
+      if (terrainId === 'obstacle') tile.obstacleHp = raw.obstacleHp ?? 50;
+      if (terrainId === 'snow') tile.snowLevel = 1;
+      return tile;
+    }),
+  );
+  const at = (x: number, y: number): TileState | undefined => tiles[y]?.[x];
+  for (const w of raw.winds ?? []) eachInRect(w, (x, y) => { const t = at(x, y); if (t) t.wind = { dir: w.dir, level: w.level }; });
+  for (const f of raw.flows ?? []) eachInRect(f, (x, y) => { const t = at(x, y); if (t) t.flow = { dir: f.dir }; });
+  for (const s of raw.snowLevels ?? []) eachInRect(s, (x, y) => { const t = at(x, y); if (t?.terrainId === 'snow') t.snowLevel = s.level; });
+  const expandZone = (z: { x: number; y: number; w: number; h: number }): Pos[] => {
+    const out: Pos[] = [];
+    for (let y = z.y; y < z.y + z.h; y++)
+      for (let x = z.x; x < z.x + z.w; x++) out.push({ x, y });
+    return out;
+  };
+  return {
+    width: raw.width,
+    height: raw.height,
+    tiles,
+    deployZones: { A: expandZone(raw.deployZones.A), B: expandZone(raw.deployZones.B) },
+    objectiveSpawns: raw.objectiveSpawns?.map(([x, y]) => ({ x, y })),
+    creepSpawns: raw.creepSpawns?.map((c) => ({ pos: { x: c.pos[0], y: c.pos[1] }, creepId: c.creepId })),
+  };
+}
+
+// ── 遊戲狀態 ──────────────────────────────────────
+
+export interface GameState {
+  map: MapData;
+  units: Unit[];
+  round: number;
+  turnQueue: TurnQueue;
+  events: EventBus;
+  rng: Rng;
+  scheduler: Scheduler;
+  config: GameConfig;
+  modeId: 'annihilation' | 'ctf';
+}
+
+export function createGameState(
+  map: MapData,
+  units: Unit[],
+  opts: { seed?: number; modeId?: GameState['modeId'] } = {},
+): GameState {
+  return {
+    map,
+    units,
+    round: 0,
+    turnQueue: new TurnQueue(),
+    events: new EventBus(),
+    rng: new Rng(opts.seed ?? 1),
+    scheduler: new Scheduler(),
+    config,
+    modeId: opts.modeId ?? 'annihilation',
+  };
+}
+
+export function tileAt(state: GameState, pos: Pos): TileState {
+  if (!inBounds(pos, state.map.width, state.map.height)) {
+    throw new Error(`座標出界：${pos.x},${pos.y}`);
+  }
+  return state.map.tiles[pos.y][pos.x];
+}
+
+export function unitAt(state: GameState, pos: Pos): Unit | undefined {
+  return state.units.find((u) => isAlive(u) && eq(u.pos, pos));
+}
+
+export function unitById(state: GameState, id: string): Unit | undefined {
+  return state.units.find((u) => u.id === id);
+}
+
+export function aliveUnits(state: GameState, owner?: PlayerId): Unit[] {
+  return state.units.filter((u) => isAlive(u) && (owner === undefined || u.owner === owner));
+}
