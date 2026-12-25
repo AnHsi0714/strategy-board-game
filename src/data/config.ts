@@ -1,0 +1,81 @@
+// 全域平衡數值表（計畫書第 8 節），全部集中於此、全部可調。
+
+export const config = {
+  // ── 能量 ──
+  /** 單人回合開始自動回復能量 */
+  energyRegenPerTurn: 10,
+  /** 經過/佔領能量站獲得 */
+  stationEnergyGain: 20,
+  /** 能量站冷卻輪數 */
+  stationRechargeRounds: 3,
+
+  // ── 水 ──
+  /** 非適水性回合結束在水中扣血 */
+  drownDamage: 20,
+  /** 累計落水次數達此值陣亡 */
+  drownDeathCount: 3,
+
+  // ── 冰雪 ──
+  /** 冰上速度加成（= +1 步） */
+  iceSpeedBonus: 10,
+  /** 索引 = 雪級 0–3 的速度懲罰 */
+  snowSpeedPenalty: [0, -10, -20, -30] as const,
+  /** 每被經過 N 次雪降 1 級 */
+  snowPassDowngrade: 3,
+  /** 每 N 輪全場雪級 +1（上限 3） */
+  snowGrowRounds: 5,
+
+  // ── 殲滅戰縮圈 ──
+  shrinkStartRound: 15,
+  shrinkInterval: 3,
+  /** 圈外每輪扣血 */
+  outsideZoneDamage: 30,
+
+  // ── 搶奪攻防戰 ──
+  respawnRounds: 3,
+  carrierSpeedPenalty: -10,
+  carrierStepExtraCost: 0.5,
+  carrierEnergyCostMult: 1.5,
+
+  // ── 經濟 ──
+  killBounty: 100,
+  creepBounty: 50,
+  creepRespawnRounds: 5,
+  itemSlots: 3,
+
+  // ── 戰場技能 ──
+  /** 發大財：該輪收入倍率 */
+  richMultiplier: 2,
+  /** 發大財：立即獲得的基礎金幣 */
+  richBaseGold: 30,
+  /** 斬殺：生命門檻（%） */
+  executeThresholdPct: 15,
+  /** 斬殺成功後的攻擊加成 */
+  executeAtkBonus: { pAtk: 10, mAtk: 10 },
+  /** 能量復甦：每回合額外回復 */
+  energyRegenBuffAmount: 10,
+  /** 能量復甦：持續回合 */
+  energyRegenBuffRounds: 3,
+  /** 傳送：延遲的角色回合數 */
+  teleportDelayTurns: 3,
+  /** 傳送：目的地距友軍半徑 */
+  teleportAllyRadius: 2,
+  /** 瞬移：可穿過障礙物格數 */
+  blinkObstaclePierce: 2,
+  /** 治療：全體友軍回復量 */
+  healAllAmount: 30,
+  /** 治療：N 回合內再用效果 −50% */
+  healDiminishRounds: 3,
+  /** 各戰場技能次數（依技能個別設定；時空干涉預設 2、其餘 1–2） */
+  fieldSkillCharges: { default: 1, interrupt: 2 } as Record<string, number>,
+
+  // ── 幾何 ──
+  /** 半徑判定：manhattan（菱形）/ chebyshev（方形） */
+  rangeMetric: 'manhattan' as 'manhattan' | 'chebyshev',
+
+  // ── 除錯 ──
+  /** 開發時關閉迷霧 */
+  debugFullVision: true,
+};
+
+export type GameConfig = typeof config;

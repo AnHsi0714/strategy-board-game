@@ -1,0 +1,11 @@
+[
+  {
+    "id": "boar",
+    "name": "野豬",
+    "maxHp": 80,
+    "pDef": 10,
+    "mDef": 5,
+    "bounty": 50,
+    "respawnRounds": 5
+  }
+]

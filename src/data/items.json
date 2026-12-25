@@ -1,0 +1,14 @@
+[
+  {
+    "id": "sword",
+    "name": "鐵劍",
+    "cost": 150,
+    "modifiers": { "pAtk": 10 }
+  },
+  {
+    "id": "boots",
+    "name": "疾行靴",
+    "cost": 120,
+    "modifiers": { "speed": 10 }
+  }
+]

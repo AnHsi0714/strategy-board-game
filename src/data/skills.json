@@ -1,0 +1,46 @@
+[
+  {
+    "id": "fireball",
+    "name": "火球",
+    "kind": "active",
+    "cost": 30,
+    "cd": 2,
+    "targeting": {
+      "type": "unit",
+      "range": 4,
+      "needsVision": true
+    },
+    "effects": [
+      {
+        "type": "damage",
+        "dmg": "magic",
+        "amount": {
+          "flat": 15,
+          "mAtkScale": 1.0
+        }
+      },
+      {
+        "type": "terrainTransform",
+        "tag": "heat"
+      }
+    ]
+  },
+  {
+    "id": "frostTouch",
+    "name": "冰封",
+    "kind": "active",
+    "cost": 20,
+    "cd": 2,
+    "targeting": {
+      "type": "tile",
+      "range": 3,
+      "needsVision": true
+    },
+    "effects": [
+      {
+        "type": "terrainTransform",
+        "tag": "freeze"
+      }
+    ]
+  }
+]

@@ -1,0 +1,6 @@
+[
+  {"id": "warrior", "name": "戰士", "race": "human", "stats": {"maxHp": 120, "pAtk": 25, "mAtk": 0, "pDef": 15, "mDef": 8, "speed": 31, "atkRange": 1, "vision": 4, "maxEnergy": 100}, "skillIds": [], "passiveIds": []},
+  {"id": "archer", "name": "弓手", "race": "human", "stats": {"maxHp": 85, "pAtk": 20, "mAtk": 0, "pDef": 8, "mDef": 8, "speed": 42, "atkRange": 4, "vision": 5, "maxEnergy": 100}, "skillIds": [], "passiveIds": []},
+  {"id": "mage", "name": "法師", "race": "human", "stats": {"maxHp": 75, "pAtk": 0, "mAtk": 28, "pDef": 5, "mDef": 14, "speed": 33, "atkRange": 3, "vision": 4, "maxEnergy": 120}, "skillIds": ["fireball"], "passiveIds": []},
+  {"id": "scout", "name": "斥候", "race": "merfolk", "stats": {"maxHp": 80, "pAtk": 18, "mAtk": 6, "pDef": 8, "mDef": 10, "speed": 45, "atkRange": 2, "vision": 5, "maxEnergy": 100}, "skillIds": ["frostTouch"], "passiveIds": []}
+]
