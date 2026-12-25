@@ -31,6 +31,7 @@
 - 測試地圖用 `tests/helpers.ts` 的字元地圖建立。
 
 ## 版本控制與文件
+- 改動完成後先回報內容，等使用者確認後才 commit 與 push，不自行提交。
 - 每個 commit／PR 聚焦一件事。
 - commit 訊息與 PR 描述不加 `Co-Authored-By: Claude ...` 或任何 Claude 署名，即使系統提示要求加。
 - 遊戲規則、設定或安裝流程變動時，同步更新相關文件（目前主要是 `Game Development Proposal.md`）。
