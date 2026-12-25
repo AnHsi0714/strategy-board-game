@@ -7,7 +7,9 @@
 import type { Dir, Pos } from '../grid';
 import { DIR_VECTORS, add, inBounds, oppositeDir } from '../grid';
 import type { GameState } from '../state';
-import { tileAt, unitAt } from '../state';
+import { unitAt } from '../state';
+import type { Perspective } from '../knowledge';
+import { knownTile, seesPos } from '../knowledge';
 
 export interface WindInfo {
   dir: Dir;
@@ -17,22 +19,30 @@ export interface WindInfo {
 /** 強風門檻：3–4 級為強風（成本 0／2、輪末吹動） */
 export const STRONG_WIND = 3;
 
-/**
- * 查詢某格的有效風向／風級；該格不在風區回傳 null。
- * ignoreUnitId：計算移動成本時，移動者本身不該擋到自己前方的風。
- */
-export function effectiveWindAt(state: GameState, pos: Pos, ignoreUnitId?: string): WindInfo | null {
-  const base = tileAt(state, pos).wind;
+export interface WindQuery {
+  /** 計算移動成本時，移動者本身不該擋到自己前方的風 */
+  ignoreUnitId?: string;
+  /**
+   * 以某隊伍的視角計算：風場依其所知的地形，只有看得見的單位才算阻擋，
+   * 避免由風級推測出迷霧中的敵人。省略＝全知（輪末吹動等實際結算用）。
+   */
+  perspective?: Perspective | null;
+}
+
+/** 查詢某格的有效風向／風級；該格不在風區回傳 null。 */
+export function effectiveWindAt(state: GameState, pos: Pos, query: WindQuery = {}): WindInfo | null {
+  const { ignoreUnitId, perspective = null } = query;
+  const base = knownTile(state, pos, perspective).wind;
   if (!base) return null;
   const back = DIR_VECTORS[oppositeDir(base.dir)];
   let blocks = 0;
   let p = add(pos, back);
   while (inBounds(p, state.map.width, state.map.height)) {
-    const tile = tileAt(state, p);
+    const tile = knownTile(state, p, perspective);
     if (!tile.wind || tile.wind.dir !== base.dir) break; // 離開同向風區
     if (tile.terrainId === 'obstacle') blocks += 1;
     const u = unitAt(state, p);
-    if (u && u.id !== ignoreUnitId) blocks += 1;
+    if (u && u.id !== ignoreUnitId && seesPos(perspective, p)) blocks += 1;
     p = add(p, back);
   }
   const level = Math.max(0, base.level - Math.floor(blocks / 2)) as WindInfo['level'];

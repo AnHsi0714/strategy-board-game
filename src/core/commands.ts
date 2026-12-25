@@ -4,10 +4,11 @@
 import type { Pos } from './grid';
 import { distance, eq, inBounds } from './grid';
 import type { GameState } from './state';
-import { tileAt, unitById } from './state';
-import type { PlayerId } from './unit';
+import { tileAt, unitAt, unitById } from './state';
+import type { PlayerId, Unit } from './unit';
 import { effectiveStats, isAlive } from './unit';
-import { computeReachable, pathTo } from './movement';
+import { computeReachable, pathTo, stepCost } from './movement';
+import type { MoveInterruptReason } from './events';
 import { attackObstacle, basicAttack } from './combat';
 import { endUnitTurn } from './turnOrder';
 import { castSkill } from './skills/skillSystem';
@@ -47,14 +48,35 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
       const valid = pathTo(reach, target);
       if (!valid) return { ok: false, error: '目標不可達' };
 
+      // 路徑是依隊伍所知的地圖規劃的：逐步以真實狀態前進並扣真實成本，
+      // 撞上迷霧中的敵人、未知的障礙，或移動點不夠付下一步，就停在目前這格（剩餘移動點保留）
       const from = { ...unit.pos };
-      const cost = reach.get(`${target.x},${target.y}`)!.cost;
+      const walked: Pos[] = [from];
+      let spent = 0;
+      let interruption: { reason: MoveInterruptReason; blockedBy?: Unit } | null = null;
       for (const step of valid.slice(1)) {
+        const occupant = unitAt(state, step);
+        if (occupant) {
+          interruption = { reason: 'unit', blockedBy: occupant };
+          break;
+        }
+        const cost = stepCost(state, unit.pos, step, unit);
+        if (!isFinite(cost)) {
+          interruption = { reason: 'terrain' };
+          break;
+        }
+        if (spent + cost > ctx.movePointsLeft + 1e-9) {
+          interruption = { reason: 'exhausted' };
+          break;
+        }
+        spent += cost;
         unit.pos = { ...step };
+        walked.push(step);
         state.events.emit('tileEntered', { unit, pos: step }, state);
       }
-      ctx.movePointsLeft -= cost;
-      state.events.emit('unitMoved', { unit, from, to: unit.pos, path: valid }, state);
+      ctx.movePointsLeft -= spent;
+      if (walked.length > 1) state.events.emit('unitMoved', { unit, from, to: unit.pos, path: walked }, state);
+      if (interruption) state.events.emit('moveInterrupted', { unit, at: { ...unit.pos }, ...interruption }, state);
       // TODO(M5): 移動後風場即時重算（本實作為查詢時計算，無快取則免）
       return { ok: true };
     }

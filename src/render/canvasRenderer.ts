@@ -4,12 +4,13 @@
 
 import type { Pos } from '../core/grid';
 import { distance, parseKey, posKey } from '../core/grid';
-import type { GameState } from '../core/state';
+import type { GameState, TileState } from '../core/state';
 import { aliveUnits, tileAt, unitById } from '../core/state';
 import type { ReachNode } from '../core/movement';
 import type { PlayerId } from '../core/unit';
 import { effectiveStats } from '../core/unit';
-import { teamVision } from '../core/vision';
+import { perspectiveOf } from '../core/vision';
+import { knownTile } from '../core/knowledge';
 import type { Camera } from './camera';
 import type { FxLayer } from './animations';
 import { drawTerrainAnim, drawTerrainBase, hash2 } from './terrainArt';
@@ -103,7 +104,8 @@ export class CanvasRenderer {
     const currentId = state.turnQueue.currentUnitId();
     const current = currentId ? unitById(state, currentId) : undefined;
     const viewer = !state.config.debugFullVision && !view.winner && current ? current.owner : null;
-    const visible = viewer ? teamVision(state, viewer) : null;
+    const perspective = viewer ? perspectiveOf(state, viewer) : null;
+    const visible = perspective?.visible ?? null;
     const isVisible = (p: Pos) => !visible || visible.has(posKey(p));
     const isVisibleAt = (x: number, y: number) => isVisible({ x: Math.floor(x), y: Math.floor(y) });
 
@@ -116,7 +118,7 @@ export class CanvasRenderer {
         // 看不見的格子不畫動態層：記憶中的地形是靜止的，也避免洩漏障礙物血量等即時資訊
         if (!isVisible({ x, y })) continue;
         const tile = state.map.tiles[y][x];
-        const windLevel = tile.wind ? effectiveWindAt(state, { x, y })?.level : undefined;
+        const windLevel = tile.wind ? effectiveWindAt(state, { x, y }, { perspective })?.level : undefined;
         drawTerrainAnim(ctx, tile, x, y, ts, px, py, t, this.maxObstacleHp, windLevel);
       }
     }
@@ -186,11 +188,11 @@ export class CanvasRenderer {
       const path = tracePath(view.reachable, view.hover);
       if (path && path.length > 1) {
         // 終點地形警示：非適水性停在水中會落水；強風格輪末會被吹走
-        const end = tileAt(state, view.hover);
+        const end = knownTile(state, view.hover, perspective);
         const warns: string[] = [];
         if (end.terrainId === 'water' && !isAquatic(current)) warns.push('落水');
         if (end.terrainId === 'water' && end.flow) warns.push('沖走');
-        else if ((effectiveWindAt(state, view.hover, current.id)?.level ?? 0) >= STRONG_WIND) warns.push('吹動');
+        else if ((effectiveWindAt(state, view.hover, { ignoreUnitId: current.id, perspective })?.level ?? 0) >= STRONG_WIND) warns.push('吹動');
         this.drawPath(path);
         pathLabel = { pos: view.hover, remaining: view.reachable.get(posKey(view.hover))!.remaining, warns };
       }
@@ -370,9 +372,9 @@ export class CanvasRenderer {
 
   /**
    * 戰爭迷霧：未探索的格子以厚重雲霧完全遮住；探索過但目前看不見的格子
-   * 去飽和並壓暗（記憶中的地形），單位與動態效果都不顯示。
+   * 依記憶快照畫出當時的地形，再去飽和並壓暗，單位與動態效果都不顯示。
    */
-  private drawFogOfWar(state: GameState, visible: Set<string>, explored: Set<string>, t: number): void {
+  private drawFogOfWar(state: GameState, visible: Set<string>, explored: Map<string, TileState>, t: number): void {
     const { ctx } = this;
     const ts = this.camera.tileSize;
     const hidden: { x: number; y: number; sx: number; sy: number; known: boolean }[] = [];
@@ -383,6 +385,18 @@ export class CanvasRenderer {
         const { x: sx, y: sy } = this.camera.tileToScreen({ x, y });
         hidden.push({ x, y, sx, sy, known: explored.has(key) });
       }
+    }
+
+    // 記憶：地形快取畫的是現在的地形；看不見期間有變化的格子改畫成記憶中的樣子
+    const remembered = (x: number, y: number): TileState | undefined => {
+      const key = posKey({ x, y });
+      return visible.has(key) ? state.map.tiles[y]?.[x] : (explored.get(key) ?? state.map.tiles[y]?.[x]);
+    };
+    for (const h of hidden) {
+      const snap = explored.get(posKey(h));
+      const now = state.map.tiles[h.y][h.x];
+      if (!snap || (snap.terrainId === now.terrainId && snap.snowLevel === now.snowLevel)) continue;
+      drawTerrainBase(ctx, snap, h.x, h.y, ts, h.sx, h.sy, (dx, dy) => remembered(h.x + dx, h.y + dy));
     }
 
     // 記憶：先去飽和，再壓暗

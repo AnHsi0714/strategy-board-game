@@ -1,14 +1,15 @@
 // 視野（迷霧）：以單位為中心、視野值為半徑的 recursive shadowcasting，
 // 障礙物與霧格為不透明體（霧後方自然形成扇形盲區）。
-// 玩家總視野 = 其所有存活單位視野的聯集；看過的格子記入 explored（戰爭迷霧記憶）。（計畫書 3.7、5）
+// 玩家總視野 = 其所有存活單位視野的聯集；看見的格子把當下狀態記入 explored（戰爭迷霧記憶）。（計畫書 3.7、5）
 
 import type { Pos } from './grid';
-import { distance, inBounds, posKey } from './grid';
+import { distance, inBounds, parseKey, posKey } from './grid';
 import type { GameState } from './state';
-import { aliveUnits } from './state';
+import { aliveUnits, tileAt } from './state';
 import type { PlayerId, Unit } from './unit';
 import { effectiveStats } from './unit';
 import { blocksVision } from './terrain/terrain';
+import type { Perspective } from './knowledge';
 
 const PLAYERS: PlayerId[] = ['A', 'B'];
 
@@ -96,28 +97,44 @@ export function teamVision(state: GameState, owner: PlayerId): Set<string> {
   return out;
 }
 
+/** 該玩家的視角（看得見的格子＋地形記憶）；除錯全視野時回傳 null（全知） */
+export function perspectiveOf(state: GameState, owner: PlayerId): Perspective | null {
+  if (state.config.debugFullVision) return null;
+  return { visible: teamVision(state, owner), memory: state.explored[owner] };
+}
+
 /** 該玩家目前是否看得見此格 */
 export function canSee(state: GameState, owner: PlayerId, pos: Pos): boolean {
   return teamVision(state, owner).has(posKey(pos));
 }
 
-/** 把雙方目前的視野併入已探索記憶（不受 debugFullVision 影響，記錄的是真實視野） */
+/**
+ * 以雙方目前的真實視野更新地形記憶（不受 debugFullVision 影響）：
+ * 看得見的格子覆寫成當下的快照，看不見的維持最後一次看見的樣子。
+ */
 export function updateExplored(state: GameState): void {
   for (const owner of PLAYERS) {
     const memory = state.explored[owner];
+    const seen = new Set<string>();
     for (const u of aliveUnits(state, owner)) {
-      for (const key of visibleTiles(state, u)) memory.add(key);
+      for (const key of visibleTiles(state, u)) seen.add(key);
+    }
+    for (const key of seen) {
+      memory.set(key, { ...tileAt(state, parseKey(key)) });
     }
   }
 }
 
-/** 單位位置或地形改變時更新探索記憶 */
+/** 單位位置或地形改變時更新記憶，確保格子離開視野前的最後狀態都有記下 */
 export function registerVisionMemory(state: GameState): void {
   const update = (_ev: unknown, s: GameState) => updateExplored(s);
   state.events.on('roundStart', update);
+  state.events.on('roundEnd', update);
   state.events.on('unitTurnStart', update);
+  state.events.on('unitTurnEnd', update);
   state.events.on('unitMoved', update);
   state.events.on('unitPushed', update);
   state.events.on('tileChanged', update);
+  state.events.on('obstacleDamaged', update);
   updateExplored(state);
 }

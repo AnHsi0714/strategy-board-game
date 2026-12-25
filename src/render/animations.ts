@@ -145,6 +145,15 @@ export class FxLayer {
       }
     });
 
+    ev.on('moveInterrupted', ({ unit, at, reason }) => {
+      // 等走路動畫播完才跳出提示
+      const walking = this.moves.get(unit.id);
+      const delay = walking ? (walking.path.length - 1) / (walking.speed ?? MOVE_SPEED) : 0;
+      const text = { unit: '遭遇敵人！', terrain: '前方受阻！', exhausted: '移動力不足' }[reason];
+      this.addFloat(at, text, '#ffb04a', 0.3, delay);
+      if (reason !== 'exhausted') this.shake = Math.max(this.shake, 0.2);
+    });
+
     ev.on('unitPushed', ({ unit, from, to, cause }) => {
       this.moves.set(unit.id, { path: [{ ...from }, { ...to }], t: 0, speed: 3 });
       this.addFloat(to, cause === 'wind' ? '被風吹動' : '被水流沖走', cause === 'wind' ? '#e8f4ff' : '#8fd0ff', 0.24, 0.05);

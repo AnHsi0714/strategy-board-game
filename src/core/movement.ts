@@ -1,6 +1,9 @@
 // 移動點數計算與 Dijkstra 尋路。
 // 成本函式為 cost(from, to, unit)：依 to 格地形基礎成本，加上該步方向
 // 相對於風向／流向的修正（方向性成本，故用 Dijkstra 而非 BFS）。
+// 尋路以移動者隊伍「所知」的地圖計算（knowledge.ts）：迷霧中的敵人不擋路也不擋風，
+// 沒探索過的格子當作平地、探索過的依記憶，否則移動範圍會洩漏迷霧中的資訊；
+// 實際走到時才以真實狀態判定，撞上就停下（見 commands 的 move）。
 
 import type { Pos } from './grid';
 import { neighbors, posKey, stepDir } from './grid';
@@ -11,20 +14,32 @@ import { movePoints } from './unit';
 import { terrainEntryCost } from './terrain/terrain';
 import { effectiveWindAt, windStepModifier } from './terrain/wind';
 import { flowStepModifier } from './terrain/water';
-import { tileAt } from './state';
+import type { Perspective } from './knowledge';
+import { knownTile, seesPos } from './knowledge';
+import { perspectiveOf } from './vision';
 
-/** 單步移動成本；Infinity = 不可走 */
-export function stepCost(state: GameState, from: Pos, to: Pos, unit: Unit): number {
-  const base = terrainEntryCost(state, to, unit);
+/**
+ * 單步移動成本；Infinity = 不可走。
+ * perspective：移動者隊伍的視角（null／省略＝全知，即實際移動時的真實成本）。
+ */
+export function stepCost(
+  state: GameState,
+  from: Pos,
+  to: Pos,
+  unit: Unit,
+  perspective: Perspective | null = null,
+): number {
+  const toTile = knownTile(state, to, perspective);
+  const base = terrainEntryCost(toTile);
   if (!isFinite(base)) return Infinity;
-  // 佔位規則：有存活單位的格不可進入。TODO: 友軍是否可穿越（開放問題）
-  if (unitAt(state, to)) return Infinity;
+  // 佔位規則：有存活單位的格不可進入（看不見的敵人除外）。TODO: 友軍是否可穿越（開放問題）
+  const occupant = unitAt(state, to);
+  if (occupant && (occupant.owner === unit.owner || seesPos(perspective, to))) return Infinity;
 
   const dir = stepDir(from, to);
   if (!dir) return Infinity;
   let cost = base;
-  cost += windStepModifier(dir, effectiveWindAt(state, to, unit.id));
-  const toTile = tileAt(state, to);
+  cost += windStepModifier(dir, effectiveWindAt(state, to, { ignoreUnitId: unit.id, perspective }));
   // 水流只在水格生效（冰上的流向資料要等融化才有作用）
   if (toTile.terrainId === 'water') cost += flowStepModifier(dir, toTile.flow ?? null);
   return Math.max(0, cost);
@@ -49,6 +64,7 @@ export function computeReachable(
   unit: Unit,
   budget: number = movePoints(unit, state),
 ): Map<string, ReachNode> {
+  const perspective = perspectiveOf(state, unit.owner);
   const startKey = posKey(unit.pos);
   const result = new Map<string, ReachNode>();
   result.set(startKey, { pos: { ...unit.pos }, cost: 0, remaining: budget, prevKey: null });
@@ -63,7 +79,7 @@ export function computeReachable(
     if (cost > node.cost) continue; // 已有更短路徑
 
     for (const { pos: next } of neighbors(node.pos, state.map.width, state.map.height)) {
-      const c = stepCost(state, node.pos, next, unit);
+      const c = stepCost(state, node.pos, next, unit, perspective);
       if (!isFinite(c)) continue;
       const total = node.cost + c;
       if (total > budget + 1e-9) continue;

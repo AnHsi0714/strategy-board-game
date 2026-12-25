@@ -32,7 +32,12 @@ export interface EventPayloads {
   unitPushed: { unit: Unit; from: Pos; to: Pos; cause: 'wind' | 'flow' };
   /** 非適水性單位輪末落水（count = 累計次數；fatal = 達上限直接陣亡） */
   unitDrowned: { unit: Unit; count: number; fatal: boolean };
+  /** 移動途中被迫停在 at（剩餘移動點保留）；blockedBy 為撞上的迷霧中敵人 */
+  moveInterrupted: { unit: Unit; at: Pos; reason: MoveInterruptReason; blockedBy?: Unit };
 }
+
+/** 移動中斷原因：撞上看不見的單位／未知的障礙地形／真實成本高於預期導致移動點不足 */
+export type MoveInterruptReason = 'unit' | 'terrain' | 'exhausted';
 
 export type GameEventName = keyof EventPayloads;
 

@@ -2,7 +2,7 @@
 // 風、水、雪的動態行為分別在 wind.ts / water.ts / snow.ts。
 
 import terrainsJson from '../../data/terrains.json';
-import type { GameState } from '../state';
+import type { GameState, TileState } from '../state';
 import { tileAt, unitAt } from '../state';
 import type { Dir, Pos } from '../grid';
 import { DIR_VECTORS, add, inBounds } from '../grid';
@@ -44,8 +44,8 @@ export function allTerrains(): TerrainDef[] {
  * 障礙物被打爆後已轉為碎石（combat.attackObstacle），此處不需另判 hp。
  * 水格人人可進入（計畫書第 5 節），非適水性的懲罰在整輪結束時結算（water.settleDrowning）。
  */
-export function terrainEntryCost(state: GameState, pos: Pos, _unit: Unit): number {
-  const def = terrainDef(tileAt(state, pos).terrainId);
+export function terrainEntryCost(tile: TileState): number {
+  const def = terrainDef(tile.terrainId);
   if (def.blocksMove) return Infinity;
   return def.moveCost;
 }
@@ -102,7 +102,7 @@ export function registerTerrainRules(state: GameState): void {
 /** 該格能否被「推入」：在界內、可通行、沒有其他存活單位 */
 export function canStandOn(state: GameState, pos: Pos, unit: Unit): boolean {
   if (!inBounds(pos, state.map.width, state.map.height)) return false;
-  if (!isFinite(terrainEntryCost(state, pos, unit))) return false;
+  if (!isFinite(terrainEntryCost(tileAt(state, pos)))) return false;
   const occupant = unitAt(state, pos);
   return !occupant || occupant.id === unit.id;
 }

@@ -3,7 +3,7 @@
 
 import type { Pos } from '../core/grid';
 import { posKey } from '../core/grid';
-import type { GameState } from '../core/state';
+import type { GameState, TileState } from '../core/state';
 import { tileAt, unitById } from '../core/state';
 import { effectiveStats, isAlive } from '../core/unit';
 import type { PlayerId, Unit } from '../core/unit';
@@ -11,6 +11,8 @@ import { skillDef } from '../core/skills/skillSystem';
 import { terrainDef, allTerrains } from '../core/terrain/terrain';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isAquatic } from '../core/terrain/water';
+import { perspectiveOf } from '../core/vision';
+import type { Perspective } from '../core/knowledge';
 import { raceDef } from '../data/races';
 import { terrainThumb } from '../render/terrainArt';
 import { TEAM_NAMES, unitPortrait } from '../render/unitArt';
@@ -42,10 +44,24 @@ export interface Hud {
 const DIR_NAMES: Record<string, string> = { N: '北', E: '東', S: '南', W: '西' };
 const LEVEL_NAMES = ['零', '一', '二', '三', '四'];
 
+export interface TileView {
+  /** 觀看方的視角：實際風級依其所知計算（null／省略＝全知） */
+  perspective?: Perspective | null;
+  /** 迷霧中的記憶快照：依快照描述，且不顯示需要即時觀察的資訊 */
+  memory?: TileState;
+}
+
 /** 格子資訊描述，例如「平地　三級北風」「雪地（2 級）」「障礙物（生命 50）」 */
-export function describeTile(state: GameState, pos: Pos): string {
-  const tile = tileAt(state, pos);
+export function describeTile(state: GameState, pos: Pos, view: TileView = {}): string {
+  const tile = view.memory ?? tileAt(state, pos);
   const parts: string[] = [terrainDef(tile.terrainId).name];
+  if (view.memory) {
+    parts.push('（記憶）');
+    if (tile.terrainId === 'snow') parts.push(`積雪 ${tile.snowLevel ?? 1} 級`);
+    if (tile.wind) parts.push(`${DIR_NAMES[tile.wind.dir]}風（基礎 ${tile.wind.level} 級）`);
+    if (tile.flow && tile.terrainId === 'water') parts.push(`水流向${DIR_NAMES[tile.flow.dir]}`);
+    return parts.join('　');
+  }
   if (tile.obstacleHp !== undefined) parts.push(`生命 ${tile.obstacleHp}`);
   if (tile.terrainId === 'snow') {
     const lv = tile.snowLevel ?? 1;
@@ -55,7 +71,7 @@ export function describeTile(state: GameState, pos: Pos): string {
   }
   if (tile.terrainId === 'ice') parts.push(`速度 +${state.config.iceSpeedBonus}`);
   if (tile.wind) {
-    const eff = effectiveWindAt(state, pos)?.level ?? 0;
+    const eff = effectiveWindAt(state, pos, { perspective: view.perspective })?.level ?? 0;
     const kind = eff >= STRONG_WIND ? '強風' : eff > 0 ? '弱風' : '無風';
     const decay = eff !== tile.wind.level ? `（基礎 ${tile.wind.level} 級，被擋衰減）` : '';
     parts.push(eff > 0 ? `${LEVEL_NAMES[eff]}級${DIR_NAMES[tile.wind.dir]}風・${kind}${decay}` : `${DIR_NAMES[tile.wind.dir]}風被擋住${decay}`);
@@ -258,15 +274,21 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
       );
 
       // hover 格子資訊
-      // 迷霧下沒探索過的格子不透露地形
-      const unexplored =
-        frame.hoverPos && hideEnemies && viewer !== undefined && !state.explored[viewer].has(posKey(frame.hoverPos));
-      const tileHtml = unexplored
-        ? '<em>未探索的區域</em>'
-        : frame.hoverPos
-        ? `<img class="legend-swatch" src="${terrainThumb(tileAt(state, frame.hoverPos).terrainId)}" alt="" />
-           <span class="coord">${frame.hoverPos.x},${frame.hoverPos.y}</span>${describeTile(state, frame.hoverPos)}`
-        : '<em>滑鼠移到格子上查看地形</em>';
+      // 迷霧下：沒探索過的格子不透露地形；看不見的格子依記憶描述
+      let tileHtml = '<em>滑鼠移到格子上查看地形</em>';
+      if (frame.hoverPos) {
+        const key = posKey(frame.hoverPos);
+        const perspective = hideEnemies && viewer !== undefined ? perspectiveOf(state, viewer) : null;
+        const visible = perspective?.visible ?? null;
+        const memory = perspective && !perspective.visible.has(key) ? perspective.memory.get(key) : undefined;
+        const tileView: TileView = { perspective, memory };
+        const terrainId = (memory ?? tileAt(state, frame.hoverPos)).terrainId;
+        tileHtml =
+          visible && !visible.has(key) && !memory
+            ? '<em>未探索的區域</em>'
+            : `<img class="legend-swatch" src="${terrainThumb(terrainId)}" alt="" />
+           <span class="coord">${frame.hoverPos.x},${frame.hoverPos.y}</span>${describeTile(state, frame.hoverPos, tileView)}`;
+      }
       setHtml(tileEl, 'tile', tileHtml);
 
       const unit = frame.selectedUnitId ? unitById(state, frame.selectedUnitId) : undefined;
