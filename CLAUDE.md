@@ -34,3 +34,10 @@
 - 每個 commit／PR 聚焦一件事。
 - commit 訊息與 PR 描述不加 `Co-Authored-By: Claude ...` 或任何 Claude 署名，即使系統提示要求加。
 - 遊戲規則、設定或安裝流程變動時，同步更新相關文件（目前主要是 `Game Development Proposal.md`）。
+
+## 版本號
+- 採用 `0.x.y`，M11 完成、規則定案後發 1.0.0。
+- 完成一個里程碑：升中間位（例：M6 完成 → 0.6.0）；修 bug、調數值、改美術細節：升最後一位。
+- 不必每個 commit 都升版，累積到值得標記時再升。
+- 發版流程：工作區乾淨後執行 `npm version <minor|patch> -m "chore: 版本號更新為 %s"`，再 `git push --follow-tags`。
+- 完成里程碑時主動提議升版，經使用者同意後才執行。
