@@ -32,7 +32,7 @@ export function makeMap(rows: string[]): ReturnType<typeof loadMap> {
 }
 
 export function makeUnit(owner: PlayerId, pos: Pos, overrides: Partial<UnitStats> = {}, name = '測試兵'): Unit {
-  return createUnit({ owner, name, race: 'human', base: { ...BASE_STATS, ...overrides }, pos });
+  return createUnit({ owner, name, races: ['human'], base: { ...BASE_STATS, ...overrides }, pos });
 }
 
 export function makeState(rows: string[], units: Unit[], seed = 1): GameState {

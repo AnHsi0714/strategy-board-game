@@ -21,7 +21,7 @@ function witch(owner: PlayerId, pos: Pos): Unit {
     owner,
     pos,
     name: tpl.name,
-    race: tpl.race,
+    races: tpl.races,
     base: tpl.stats,
     skills: tpl.skillIds.map(createSkillInstance),
     passiveIds: tpl.passiveIds,
@@ -85,7 +85,7 @@ describe('夜霜巫師：暴風雪', () => {
     const near = foeAt({ x: 2, y: 4 });
     const edge = foeAt({ x: 6, y: 4 });
     const out = foeAt({ x: 7, y: 4 });
-    out.race = 'merfolk'; // 敵方三名人類會觸發同袍（魔防 +3），干擾傷害計算
+    out.races = ['merfolk']; // 敵方三名人類會觸發同袍（魔防 +3），干擾傷害計算
     const state = start([hero, ally, near, edge, out]);
     expect(cast(state, hero, 'blizzard', { x: 2, y: 4 }).ok).toBe(true);
     expect([near.hp, edge.hp, out.hp, ally.hp]).toEqual([91, 91, 100, 100]);
@@ -212,7 +212,7 @@ describe('夜霜巫師：黑暗超載', () => {
 describe('夜霜巫師：隊長效果', () => {
   it('同種族隊友速度 +15，自身與其他種族不受影響', () => {
     const hero = witch('A', { x: 0, y: 0 });
-    const kin = createUnit({ owner: 'A', name: '闇黑兵', race: 'dark', base: { ...BASE_STATS, speed: 20 }, pos: { x: 0, y: 2 } });
+    const kin = createUnit({ owner: 'A', name: '闇黑兵', races: ['dark'], base: { ...BASE_STATS, speed: 20 }, pos: { x: 0, y: 2 } });
     const human = makeUnit('A', { x: 0, y: 4 }, { speed: 20 });
     const state = makeState(OPEN, [hero, kin, human, foeAt({ x: 8, y: 8 })]);
     state.leaders = { A: hero.id };

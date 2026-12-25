@@ -1,10 +1,10 @@
 [
-  {"id": "warrior", "name": "戰士", "race": "human", "stats": {"maxHp": 120, "pAtk": 25, "mAtk": 0, "pDef": 15, "mDef": 8, "speed": 31, "atkRange": 1, "vision": 4, "maxEnergy": 100}, "skillIds": ["shieldBash", "warCry", "judgement"], "passiveIds": ["ironWill"]},
-  {"id": "archer", "name": "弓手", "race": "human", "stats": {"maxHp": 85, "pAtk": 20, "mAtk": 0, "pDef": 8, "mDef": 8, "speed": 42, "atkRange": 4, "vision": 5, "maxEnergy": 100}, "skillIds": ["piercingArrow", "eagleEye", "arrowRain"], "passiveIds": ["longShot"]},
-  {"id": "mage", "name": "法師", "race": "human", "stats": {"maxHp": 75, "pAtk": 0, "mAtk": 28, "pDef": 5, "mDef": 14, "speed": 33, "atkRange": 3, "vision": 4, "maxEnergy": 120}, "skillIds": ["fireball", "frostNova", "meteor"], "passiveIds": ["soulSiphon"]},
-  {"id": "scout", "name": "斥候", "race": "merfolk", "stats": {"maxHp": 80, "pAtk": 18, "mAtk": 6, "pDef": 8, "mDef": 10, "speed": 45, "atkRange": 2, "vision": 5, "maxEnergy": 100}, "skillIds": ["frostTouch", "tideLeap", "whirlpool"], "passiveIds": ["tidewalker"]},
+  {"id": "warrior", "name": "戰士", "races": ["human"], "stats": {"maxHp": 120, "pAtk": 25, "mAtk": 0, "pDef": 15, "mDef": 8, "speed": 31, "atkRange": 1, "vision": 4, "maxEnergy": 100}, "skillIds": ["shieldBash", "warCry", "judgement"], "passiveIds": ["ironWill"]},
+  {"id": "archer", "name": "弓手", "races": ["human"], "stats": {"maxHp": 85, "pAtk": 20, "mAtk": 0, "pDef": 8, "mDef": 8, "speed": 42, "atkRange": 4, "vision": 5, "maxEnergy": 100}, "skillIds": ["piercingArrow", "eagleEye", "arrowRain"], "passiveIds": ["longShot"]},
+  {"id": "mage", "name": "法師", "races": ["human"], "stats": {"maxHp": 75, "pAtk": 0, "mAtk": 28, "pDef": 5, "mDef": 14, "speed": 33, "atkRange": 3, "vision": 4, "maxEnergy": 120}, "skillIds": ["fireball", "frostNova", "meteor"], "passiveIds": ["soulSiphon"]},
+  {"id": "scout", "name": "斥候", "races": ["merfolk"], "stats": {"maxHp": 80, "pAtk": 18, "mAtk": 6, "pDef": 8, "mDef": 10, "speed": 45, "atkRange": 2, "vision": 5, "maxEnergy": 100}, "skillIds": ["frostTouch", "tideLeap", "whirlpool"], "passiveIds": ["tidewalker"]},
   {
-    "id": "darkEmperor", "name": "闇黑大帝", "race": "dark",
+    "id": "darkEmperor", "name": "闇黑大帝", "races": ["dark"],
     "stats": {"maxHp": 187, "pAtk": 4, "mAtk": 2, "pDef": 7, "mDef": 3, "speed": 22, "atkRange": 1, "vision": 4, "maxEnergy": 100},
     "attackCost": 20, "energyRegen": 20, "taunt": 3,
     "skillIds": ["vanish", "rebirth", "supremeEmperor"], "passiveIds": ["darkFear"],
@@ -15,7 +15,7 @@
     }
   },
   {
-    "id": "nightWitch", "name": "夜霜巫師", "race": "dark",
+    "id": "nightWitch", "name": "夜霜巫師", "races": ["dark"],
     "stats": {"maxHp": 204, "pAtk": 2, "mAtk": 6, "pDef": 6, "mDef": 3, "speed": 34, "atkRange": 4, "vision": 2, "maxEnergy": 110},
     "attackCost": 15, "energyRegen": 30, "taunt": 1,
     "skillIds": ["blizzard", "insight", "darkOverload"], "passiveIds": ["nightfall"],
@@ -25,7 +25,7 @@
     }
   },
   {
-    "id": "lykaen", "name": "萊卡恩", "race": "dark",
+    "id": "lykaen", "name": "萊卡恩", "races": ["dark"],
     "stats": {"maxHp": 2800, "pAtk": 360, "mAtk": 50, "pDef": 200, "mDef": 80, "speed": 90, "atkRange": 1, "vision": 2, "maxEnergy": 100},
     "initialEnergy": 60, "attackCost": 20, "energyRegen": 30,
     "skillIds": ["phantomSlash", "flameRaid", "soulseverArray"], "passiveIds": ["phantomAfterimage"],
@@ -44,7 +44,7 @@
     }
   },
   {
-    "id": "mazoul", "name": "瑪咒", "race": "dark",
+    "id": "mazoul", "name": "瑪咒", "races": ["dark"],
     "stats": {"maxHp": 2200, "pAtk": 80, "mAtk": 300, "pDef": 60, "mDef": 200, "speed": 85, "atkRange": 2, "vision": 3, "maxEnergy": 100},
     "attackCost": 15, "energyRegen": 45,
     "skillIds": ["soulBind", "soulBurn", "berserkShift"], "passiveIds": ["soulImprint"],
@@ -62,6 +62,20 @@
       "background": "深淵中的雙面者。白日為儀式女巫，黑夜為野獸獵魂者。她玩弄靈魂與型態，將敵人化作獻祭品。凡黯信任她的力量，也忌憚她的瘋狂。",
       "personality": "瘋狂、神祕、雙重人格、情緒不穩",
       "quote": "瑪咒一半時間是溫柔低語的靈媒，另一半時間則化為嗜血野獸。她喜歡折磨，也喜歡傾聽死者的低語。她是死亡的藝術家。"
+    }
+  },
+  {
+    "id": "rogan", "name": "羅剛", "races": ["human", "machine"],
+    "stats": {"maxHp": 165, "pAtk": 7, "mAtk": 1, "pDef": 10, "mDef": 3, "speed": 37, "atkRange": 3, "vision": 4, "maxEnergy": 100},
+    "initialEnergy": 100, "attackCost": 20, "energyRegen": 10, "taunt": 7.5,
+    "skillIds": ["frenzyGene", "burnSelf", "axeDrop"], "passiveIds": ["precisionAnalysis"],
+    "leaderEffect": {
+      "description": "同種族友方（人類或機械族，含自身）施放主動技後，直到自己下一個回合結束，普攻額外造成 3 真實傷害",
+      "includeSelf": true,
+      "allies": {"triggers": [{"when": "skillCast", "effects": [{"type": "status", "statusId": "axeFury", "duration": 2}]}]}
+    },
+    "lore": {
+      "title": "紅色斧頭幫幫主"
     }
   }
 ]

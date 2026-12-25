@@ -105,8 +105,8 @@ describe('M5 水與落水', () => {
   });
 
   it('適水性（海族或 aquatic 被動）不落水；不在水中不結算', () => {
-    const fish = createUnit({ owner: 'A', name: '魚', race: 'merfolk', base: BASE_STATS, pos: { x: 0, y: 0 } });
-    const tagged = createUnit({ owner: 'A', name: '泳', race: 'human', base: BASE_STATS, pos: { x: 0, y: 0 }, passiveIds: ['aquatic'] });
+    const fish = createUnit({ owner: 'A', name: '魚', races: ['merfolk'], base: BASE_STATS, pos: { x: 0, y: 0 } });
+    const tagged = createUnit({ owner: 'A', name: '泳', races: ['human'], base: BASE_STATS, pos: { x: 0, y: 0 }, passiveIds: ['aquatic'] });
     const dry = makeUnit('A', { x: 1, y: 0 });
     const state = makeState(['~.'], [fish, dry]);
     expect(isAquatic(fish)).toBe(true);

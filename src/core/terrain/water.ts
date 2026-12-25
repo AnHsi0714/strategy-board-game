@@ -11,7 +11,7 @@ import { raceDef } from '../../data/races';
 
 /** 單位是否適水性：種族標記（races.ts aquatic）或被動標記 'aquatic' */
 export function isAquatic(unit: Unit): boolean {
-  return !!raceDef(unit.race)?.aquatic || unit.passiveIds.includes('aquatic');
+  return unit.races.some((r) => raceDef(r)?.aquatic) || unit.passiveIds.includes('aquatic');
 }
 
 /**

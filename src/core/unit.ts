@@ -1,10 +1,11 @@
 // 單位屬性、護盾、能量。effectiveStats 為所有屬性讀取的唯一入口。
 
-import type { Pos } from './grid';
+import type { Dir, Pos } from './grid';
 import type { GameState } from './state';
 import { terrainSpeedModifier } from './terrain/snow';
-import type { LeaderEffectDef } from './skills/defs';
+import type { LeaderEffectDef, StatModifiers } from './skills/defs';
 import { traitsOf } from './skills/traits';
+import { visibleEnemies } from './vision';
 
 export type PlayerId = 'A' | 'B';
 
@@ -33,6 +34,8 @@ export interface StatusInstance {
   barrier?: number;
   /** 帶 onBreak 的狀態已經過持有者幾個回合結束 */
   turnsHeld?: number;
+  /** 階段狀態（見 StatusDef.stages）已走過幾個階段 */
+  stage?: number;
 }
 
 export interface SkillInstance {
@@ -45,7 +48,8 @@ export interface Unit {
   id: string;
   owner: PlayerId;
   name: string;
-  race: string;
+  /** 所屬種族（可多個：各自計入陣容、各自套用陣容效果） */
+  races: string[];
   /** 角色模板 id（units.json），供渲染層挑選職業圖示 */
   classId?: string;
   /** 基礎值（不變）；最終屬性一律經 effectiveStats 計算 */
@@ -61,6 +65,8 @@ export interface Unit {
   /** 被型態狀態換下、暫時不能用的技能（見 StatusDef.replacesSkills） */
   stashedSkills: SkillInstance[];
   passiveIds: string[];
+  /** 已分析出的敵人弱點方位：敵人 id → 方位（見 TraitDef.analyzesWeakPoints） */
+  weakPoints: Record<string, Dir[]>;
   /** 普攻消耗的能量 */
   attackCost: number;
   /** 每回合回復的能量；省略＝config.energyRegenPerTurn */
@@ -82,7 +88,7 @@ export interface Unit {
 let unitSeq = 0;
 
 export function createUnit(
-  params: Pick<Unit, 'owner' | 'name' | 'race' | 'base' | 'pos'> & 
+  params: Pick<Unit, 'owner' | 'name' | 'races' | 'base' | 'pos'> & 
     Partial<Pick<Unit, 'id' | 'skills' | 'passiveIds' | 'classId' | 'attackCost' | 'energyRegen' | 'taunt' | 'leaderEffect'>> & {
       /** 開局能量；省略＝能量上限 */
       initialEnergy?: number;
@@ -92,7 +98,7 @@ export function createUnit(
     id: params.id ?? `u${++unitSeq}`,
     owner: params.owner,
     name: params.name,
-    race: params.race,
+    races: [...params.races],
     classId: params.classId,
     base: { ...params.base },
     pos: { ...params.pos },
@@ -104,6 +110,7 @@ export function createUnit(
     skills: params.skills ?? [],
     stashedSkills: [],
     passiveIds: params.passiveIds ?? [],
+    weakPoints: {},
     attackCost: params.attackCost ?? 0,
     energyRegen: params.energyRegen,
     taunt: params.taunt ?? 0,
@@ -135,19 +142,26 @@ export function barrierTotal(u: Unit): number {
  * 被動（含種族陣容、隊長光環）與狀態的修正由 traitsOf 依序提供。
  * 地形修正：冰 +10 速度、雪 −10/−20/−30（依站立格）。TODO(M10): 搬運目標 −10
  */
-export function effectiveStats(u: Unit, state: GameState): UnitStats {
+export function effectiveStats(u: Unit, state: GameState, opts: { forVision?: boolean } = {}): UnitStats {
   const s = { ...u.base };
+  const apply = (m: StatModifiers, times: number) => {
+    s.maxHp += (m.maxHp ?? 0) * times;
+    s.pAtk += (m.pAtk ?? 0) * times;
+    s.mAtk += (m.mAtk ?? 0) * times;
+    s.pDef += (m.pDef ?? 0) * times;
+    s.mDef += (m.mDef ?? 0) * times;
+    s.speed += (m.speed ?? 0) * times;
+    s.atkRange += (m.atkRange ?? 0) * times;
+    s.vision += (m.vision ?? 0) * times;
+  };
+  let enemiesInSight: number | undefined;
   for (const { trait, stacks } of traitsOf(state, u)) {
-    const m = trait.modifiers;
-    if (!m) continue;
-    s.maxHp += (m.maxHp ?? 0) * stacks;
-    s.pAtk += (m.pAtk ?? 0) * stacks;
-    s.mAtk += (m.mAtk ?? 0) * stacks;
-    s.pDef += (m.pDef ?? 0) * stacks;
-    s.mDef += (m.mDef ?? 0) * stacks;
-    s.speed += (m.speed ?? 0) * stacks;
-    s.atkRange += (m.atkRange ?? 0) * stacks;
-    s.vision += (m.vision ?? 0) * stacks;
+    if (trait.modifiers) apply(trait.modifiers, stacks);
+    // 視野計算本身要用到這裡的視野值，略過才不會無限遞迴
+    if (trait.perVisibleEnemy && !opts.forVision) {
+      enemiesInSight ??= visibleEnemies(state, u).length;
+      apply(trait.perVisibleEnemy, enemiesInSight * stacks);
+    }
   }
   s.speed += terrainSpeedModifier(state, u.pos);
 

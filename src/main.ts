@@ -30,7 +30,7 @@ import { canSeeUnit, perspectiveOf, registerVisionMemory } from './core/vision';
 interface UnitTemplate {
   id: string;
   name: string;
-  race: string;
+  races: string[];
   stats: UnitStats;
   skillIds: string[];
   passiveIds: string[];
@@ -49,7 +49,7 @@ function spawn(templateId: string, owner: PlayerId, pos: Pos): Unit {
   return createUnit({
     owner,
     name: tpl.name,
-    race: tpl.race,
+    races: tpl.races,
     classId: tpl.id,
     base: tpl.stats,
     pos,
@@ -78,6 +78,7 @@ const units: Unit[] = [
   spawn('nightWitch', 'A', { x: 1, y: 0 }),
   spawn('lykaen', 'A', { x: 1, y: 6 }),
   spawn('mazoul', 'A', { x: 0, y: 4 }),
+  spawn('rogan', 'A', { x: 1, y: 2 }),
   spawn('scout', 'B', { x: 11, y: 9 }),
   spawn('warrior', 'B', { x: 10, y: 7 }),
   spawn('archer', 'B', { x: 11, y: 5 }),
@@ -85,6 +86,7 @@ const units: Unit[] = [
   spawn('nightWitch', 'B', { x: 10, y: 11 }),
   spawn('lykaen', 'B', { x: 10, y: 5 }),
   spawn('mazoul', 'B', { x: 11, y: 7 }),
+  spawn('rogan', 'B', { x: 10, y: 9 }),
 ];
 
 const state: GameState = createGameState(map, units, { seed: 42, leaders: { A: leaderA.id, B: leaderB.id } });

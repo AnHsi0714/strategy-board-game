@@ -25,6 +25,10 @@ export interface ConditionDef {
   lacksStatus?: string;
   /** 對方（傷害的另一方）目前有任何護盾（回合護盾或特殊護盾） */
   otherShielded?: boolean;
+  /** 站在自己分析出的對方弱點方位上（見 TraitDef.analyzesWeakPoints） */
+  atWeakPoint?: boolean;
+  /** 身上有此階段狀態（見 StatusDef.stages），且還沒走完所有階段 */
+  canAdvanceStage?: string;
 }
 
 /** 傷害修正（beforeDamage），依層數倍增。省略 kind 只修正物理與魔法；真實傷害只吃 kind: 'true' 的修正。 */
@@ -52,6 +56,10 @@ export interface TraitDef {
   invulnerable?: boolean;
   /** 普攻吸血：回復該次普攻造成傷害（含被護盾吸收的部分）的百分比 */
   basicAttackLifestealPct?: number;
+  /** 持有者自己的視野內每有一名看得見的敵人，屬性修正一次。不可修正視野：視野本身要先算出來才能數敵人 */
+  perVisibleEnemy?: StatModifiers;
+  /** 敵人首次出現在持有者自己的視野內時，隨機選出它的這麼多個弱點方位（上下左右），記在持有者身上 */
+  analyzesWeakPoints?: number;
 }
 
 /** 隊長光環：只影響與隊長同種族的單位（預設不含隊長自己） */
@@ -93,8 +101,13 @@ export interface StatusDef extends TraitDef {
   onBreak?: { afterTurns: number; effects: EffectDef[] };
   /** 每次施加都是獨立的一份（各自計時、各自的護盾量），同時最多這麼多份，已滿時不再施加 */
   maxCopies?: number;
-  /** 持有期間把技能（鍵）換成另一個技能（值），結束時換回；被換下的技能照常冷卻 */
-  replacesSkills?: Record<string, string>;
+  /** 持有期間把技能（鍵）換成另一個或數個技能（值），結束時換回；被換下的技能照常冷卻 */
+  replacesSkills?: Record<string, string | string[]>;
+  /**
+   * 階段追蹤：advanceStage 效果依序給予 statusIds 中的下一個階段狀態（取代上一個，各持續 duration）。
+   * 最後一個階段狀態結束時，若此狀態還在就提早結束它並執行 onComplete
+   */
+  stages?: { statusIds: string[]; duration: number; onComplete?: EffectDef[] };
   /** 使下一次針對持有者的敵方普攻完全落空（含普攻附帶效果），之後移除此狀態並執行這些效果 */
   blocksBasicAttack?: EffectDef[];
 }
@@ -124,6 +137,14 @@ export interface ActiveSkillDef extends SkillBase, TraitDef {
   cost: number; // 能量消耗
   cd: number;
   charges?: number; // 使用次數上限（可選）
+  /** 另外消耗的生命；生命不足以支付（會降到 0）時不能施放 */
+  hpCost?: number;
+  /** 條件（以施放者為主體）成立時，能量與生命消耗乘以 mult */
+  costMult?: { condition: ConditionDef; mult: number };
+  /** 施放者須符合此條件才能施放 */
+  requires?: ConditionDef;
+  /** 不佔本回合的行動（普攻／主動技擇一），已行動後仍可使用；也不觸發「施放主動技後」的特性 */
+  freeAction?: boolean;
   targeting: TargetingDef;
   effects: EffectDef[];
 }

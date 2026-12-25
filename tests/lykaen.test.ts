@@ -20,7 +20,7 @@ function lykaen(owner: PlayerId, pos: Pos): Unit {
     owner,
     pos,
     name: tpl.name,
-    race: tpl.race,
+    races: tpl.races,
     base: tpl.stats,
     skills: tpl.skillIds.map(createSkillInstance),
     passiveIds: tpl.passiveIds,
@@ -179,7 +179,7 @@ describe('萊卡恩：斷魂之陣', () => {
 describe('萊卡恩：隊長效果', () => {
   it('闇黑族（含自身）對有護盾的敵人傷害 +15%，其他種族不受影響', () => {
     const hero = lykaen('A', { x: 0, y: 0 });
-    const kin = createUnit({ owner: 'A', name: '闇黑兵', race: 'dark', base: BASE_STATS, pos: { x: 0, y: 2 } });
+    const kin = createUnit({ owner: 'A', name: '闇黑兵', races: ['dark'], base: BASE_STATS, pos: { x: 0, y: 2 } });
     const human = makeUnit('A', { x: 0, y: 4 });
     const foe = foeAt({ x: 8, y: 8 });
     const state = start([hero, kin, human, foe], OPEN, { A: hero.id });

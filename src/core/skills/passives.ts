@@ -10,6 +10,9 @@ import { conditionMet } from './conditions';
 import { applyEffect, endStatus, healUnit } from './effects';
 import { refreshRaceCounts, traitsOf } from './traits';
 import { clearZonesOf, tickZones } from './zones';
+import type { Dir } from '../grid';
+import { ALL_DIRS } from '../grid';
+import { visibleEnemies } from '../vision';
 
 function runTriggers(state: GameState, when: TriggerDef['when'], holder: Unit, other?: Unit): void {
   for (const { trait, source } of traitsOf(state, holder)) {
@@ -37,6 +40,21 @@ function damagePct(state: GameState, role: DamageModDef['role'], kind: string, h
   return pct;
 }
 
+/** 有弱點分析特性的單位，對自己視野內還沒分析過的敵人各隨機選出弱點方位 */
+function scanWeakPoints(state: GameState): void {
+  for (const unit of aliveUnits(state)) {
+    const count = traitsOf(state, unit).reduce((max, { trait }) => Math.max(max, trait.analyzesWeakPoints ?? 0), 0);
+    if (count <= 0) continue;
+    for (const target of visibleEnemies(state, unit)) {
+      if (unit.weakPoints[target.id]) continue;
+      const pool = [...ALL_DIRS];
+      const dirs: Dir[] = [];
+      while (dirs.length < count && pool.length > 0) dirs.push(pool.splice(state.rng.int(0, pool.length - 1), 1)[0]);
+      unit.weakPoints[target.id] = dirs;
+    }
+  }
+}
+
 /** 倒數屬於此時機的狀態（tick 省略＝整輪結束），到期者結束 */
 function tickStatuses(state: GameState, unit: Unit, tick?: StatusDef['tick']): void {
   // 先全部倒數再逐一結束：結束效果新加上的狀態不該在同一時機就被扣掉
@@ -61,6 +79,12 @@ export function registerPassives(state: GameState): void {
   refreshRaceCounts(state);
   for (const u of aliveUnits(state)) syncMaxHp(state, u);
   for (const u of aliveUnits(state)) runTriggers(state, 'battleStart', u);
+  scanWeakPoints(state);
+  // 任何可能讓敵人進入視野的時機都重新掃描（同 registerVisionMemory 的時機）
+  const scan = (_ev: unknown, s: GameState) => scanWeakPoints(s);
+  for (const ev of ['roundStart', 'unitTurnStart', 'unitTurnEnd', 'unitMoved', 'unitPushed', 'tileChanged', 'skillCast', 'beforeBasicAttack'] as const) {
+    state.events.on(ev, scan);
+  }
 
   state.events.on('beforeDamage', (ev, s) => {
     if (traitsOf(s, ev.target).some(({ trait }) => trait.invulnerable)) {
@@ -108,7 +132,9 @@ export function registerPassives(state: GameState): void {
     tickStatuses(s, unit, 'turnStart');
     tickZones(s, unit);
   });
-  state.events.on('skillCast', ({ caster }, s) => {
+  state.events.on('skillCast', ({ caster, skillId }, s) => {
+    const def = skillDef(skillId);
+    if (def.kind === 'active' && def.freeAction) return;
     if (caster && isAlive(caster)) runTriggers(s, 'skillCast', caster);
   });
   state.events.on('unitTurnStart', ({ unit }, s) => runTriggers(s, 'turnStart', unit));

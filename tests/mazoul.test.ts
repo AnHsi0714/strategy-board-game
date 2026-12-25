@@ -20,7 +20,7 @@ function mazoul(owner: PlayerId, pos: Pos): Unit {
     owner,
     pos,
     name: tpl.name,
-    race: tpl.race,
+    races: tpl.races,
     base: tpl.stats,
     skills: tpl.skillIds.map(createSkillInstance),
     passiveIds: tpl.passiveIds,
@@ -176,7 +176,7 @@ describe('瑪咒：隊長效果', () => {
     const ally = createUnit({
       owner: 'A',
       name: '法師',
-      race: 'human',
+      races: ['human'],
       base: { maxHp: 100, pAtk: 0, mAtk: 20, pDef: 0, mDef: 0, speed: 10, atkRange: 3, vision: 5, maxEnergy: 100 },
       pos: { x: 0, y: 4 },
       skills: [createSkillInstance('fireball')],

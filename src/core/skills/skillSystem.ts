@@ -4,13 +4,14 @@
 import type { Pos } from '../grid';
 import { manhattan } from '../grid';
 import type { GameState } from '../state';
-import { unitById } from '../state';
+import { unitAt, unitById } from '../state';
 import type { Unit } from '../unit';
 import { isAlive } from '../unit';
 import { canStandOn } from '../terrain/terrain';
 import { canSeeUnit, perspectiveOf } from '../vision';
 import type { ActiveSkillDef } from './defs';
 import { skillDef } from './defs';
+import { conditionMet } from './conditions';
 import { applyEffect, dashDestination } from './effects';
 import { affectedTiles, affectedUnits, affectsUnit, targetTileError } from './targeting';
 import { preventingStatus } from './traits';
@@ -23,20 +24,33 @@ function dashes(def: ActiveSkillDef): boolean {
   return def.effects.some((e) => e.type === 'displace' && e.mode === 'dash');
 }
 
+function leaps(def: ActiveSkillDef): boolean {
+  return def.effects.some((e) => e.type === 'displace' && e.mode === 'leap');
+}
+
+/** 施放者目前施放此技能要付的能量與生命 */
+export function skillCost(state: GameState, caster: Unit, def: ActiveSkillDef): { energy: number; hp: number } {
+  const mult = def.costMult && conditionMet(state, def.costMult.condition, caster) ? def.costMult.mult : 1;
+  // TODO(M10): 搬運目標時能量消耗 ×carrierEnergyCostMult
+  return { energy: def.cost * mult, hp: (def.hpCost ?? 0) * mult };
+}
+
 /** 不論目標為何，此技能目前無法施放的原因；可施放則為 null */
-export function castBlockReason(caster: Unit, skillId: string): string | null {
+export function castBlockReason(state: GameState, caster: Unit, skillId: string): string | null {
   const instance = caster.skills.find((s) => s.skillId === skillId);
   if (!instance) return '單位未持有此技能';
   const def = skillDef(skillId);
   if (def.kind !== 'active') return '被動技不可主動施放';
   const silenced = preventingStatus(caster, 'skill');
   if (silenced) return `${silenced.name}中，無法施放技能`;
-  const rooted = teleports(def) || dashes(def) ? preventingStatus(caster, 'move') : undefined;
+  const rooted = teleports(def) || dashes(def) || leaps(def) ? preventingStatus(caster, 'move') : undefined;
   if (rooted) return `${rooted.name}中，無法位移`;
   if (instance.cd > 0) return 'CD 未轉好';
   if (instance.chargesLeft !== undefined && instance.chargesLeft <= 0) return '次數已用盡';
-  // TODO(M10): 搬運目標時能量消耗 ×carrierEnergyCostMult
-  if (caster.energy < def.cost) return '能量不足';
+  if (!conditionMet(state, def.requires, caster)) return '目前不符合施放條件';
+  const cost = skillCost(state, caster, def);
+  if (caster.energy < cost.energy) return '能量不足';
+  if (cost.hp > 0 && caster.hp <= cost.hp) return '生命不足';
   return null;
 }
 
@@ -46,7 +60,7 @@ export function castSkill(
   skillId: string,
   target: Pos | string,
 ): { ok: boolean; error?: string } {
-  const blocked = castBlockReason(caster, skillId);
+  const blocked = castBlockReason(state, caster, skillId);
   if (blocked) return { ok: false, error: blocked };
   const def = skillDef(skillId);
   const instance = caster.skills.find((s) => s.skillId === skillId);
@@ -68,9 +82,17 @@ export function castSkill(
     }
   }
   if (teleports(def) && !canStandOn(state, center, caster)) return { ok: false, error: '目標格無法站立' };
+  if (leaps(def) && !canStandOn(state, center, caster)) {
+    const occupant = unitAt(state, center);
+    if (!occupant || occupant.owner === caster.owner || !canSeeUnit(state, caster.owner, occupant)) {
+      return { ok: false, error: '只能跳到可站立的空格或敵人所在格' };
+    }
+  }
   if (dashes(def) && targetUnit && !dashDestination(state, caster, targetUnit)) return { ok: false, error: '目標旁沒有可站立的位置' };
 
-  caster.energy -= def.cost;
+  const cost = skillCost(state, caster, def);
+  caster.energy -= cost.energy;
+  caster.hp -= cost.hp;
   instance.cd = def.cd;
   if (instance.chargesLeft !== undefined) instance.chargesLeft -= 1;
 
@@ -86,7 +108,7 @@ export function castSkill(
       applyEffect(state, effect, { caster, pos: center, origin, tiles });
     } else if (effect.type === 'terrainTransform') {
       for (const pos of tiles) applyEffect(state, effect, { caster, pos, origin });
-    } else if (effect.type === 'displace' && effect.mode === 'teleport') {
+    } else if (effect.type === 'displace' && (effect.mode === 'teleport' || effect.mode === 'leap')) {
       applyEffect(state, effect, { caster, pos: center, origin });
     } else {
       const ordered = [...units];

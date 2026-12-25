@@ -13,7 +13,7 @@ import { attackObstacle, basicAttack } from './combat';
 import { endUnitTurn } from './turnOrder';
 import { castSkill } from './skills/skillSystem';
 import { endStatus } from './skills/effects';
-import { statusDef } from './skills/defs';
+import { skillDef, statusDef } from './skills/defs';
 import { isStealthed, preventingStatus } from './skills/traits';
 import { canSee, canSeeUnit } from './vision';
 
@@ -138,9 +138,12 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
     case 'skill': {
       const unit = unitById(state, cmd.unitId);
       if (!unit || !isAlive(unit)) return { ok: false, error: '單位不存在或已陣亡' };
-      if (ctx.hasActed) return { ok: false, error: '本回合已行動' };
+      // 先確認持有再查定義：不存在的技能 id 應回報錯誤而不是丟例外
+      const def = unit.skills.some((s) => s.skillId === cmd.skillId) ? skillDef(cmd.skillId) : undefined;
+      const free = def?.kind === 'active' && !!def.freeAction;
+      if (ctx.hasActed && !free) return { ok: false, error: '本回合已行動' };
       const result = castSkill(state, unit, cmd.skillId, cmd.target);
-      if (result.ok) ctx.hasActed = true;
+      if (result.ok && !free) ctx.hasActed = true;
       // 技能效果可能作用於自己而致死，輪到死者會卡住流程
       if (!isAlive(unit)) endUnitTurn(state);
       return result;

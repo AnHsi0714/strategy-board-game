@@ -8,8 +8,8 @@ import { tileAt, unitById } from '../core/state';
 import { barrierTotal, effectiveStats, isAlive } from '../core/unit';
 import type { PlayerId, Unit } from '../core/unit';
 import { skillDef, statusDef } from '../core/skills/defs';
-import { castBlockReason } from '../core/skills/skillSystem';
-import { isStealthed, raceComboOf } from '../core/skills/traits';
+import { castBlockReason, skillCost } from '../core/skills/skillSystem';
+import { isStealthed, raceCombosOf } from '../core/skills/traits';
 import { terrainDef, allTerrains } from '../core/terrain/terrain';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isAquatic } from '../core/terrain/water';
@@ -107,9 +107,11 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
       : '';
   const acted = frame.movePointsLeft !== null && !frame.canAct ? '<span class="chip chip-done">已行動</span>' : '';
   const aquatic = isAquatic(unit);
-  const raceChip = `<span class="chip chip-race">${raceDef(unit.race)?.name ?? unit.race}${aquatic ? '・適水' : ''}</span>`;
-  const combo = raceComboOf(state, unit);
-  const comboChip = combo ? `<span class="chip chip-buff" title="${combo.description}">${combo.name}</span>` : '';
+  const raceNames = unit.races.map((r) => raceDef(r)?.name ?? r).join('・');
+  const raceChip = `<span class="chip chip-race">${raceNames}${aquatic ? '・適水' : ''}</span>`;
+  const comboChip = raceCombosOf(state, unit)
+    .map((combo) => `<span class="chip chip-buff" title="${combo.description}">${combo.name}</span>`)
+    .join('');
   const statusChips = unit.statuses
     .map((s) => {
       const def = statusDef(s.id);
@@ -159,7 +161,7 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
     </div>`;
 }
 
-function skillListHtml(unit: Unit, frame: HudFrame): string {
+function skillListHtml(state: GameState, unit: Unit, frame: HudFrame): string {
   if (unit.skills.length === 0 && unit.passiveIds.length === 0) {
     return '<div class="empty">此角色尚無技能</div>';
   }
@@ -176,16 +178,20 @@ function skillListHtml(unit: Unit, frame: HudFrame): string {
   const rows = unit.skills.map((inst) => {
     const def = skillDef(inst.skillId);
     if (def.kind === 'passive') return passiveRow(inst.skillId, inst.cd);
-    const info: string[] = [`<span class="cost">⚡${def.cost}</span>`];
+    const cost = skillCost(state, unit, def);
+    const costText = [cost.energy > 0 || cost.hp === 0 ? `⚡${cost.energy}` : '', cost.hp > 0 ? `♡${cost.hp}` : ''].filter(Boolean).join(' ');
+    const info: string[] = [`<span class="cost">${costText}</span>`];
     info.push(inst.cd > 0 ? `<span class="cd on">冷卻 ${inst.cd}</span>` : `<span class="cd">CD ${def.cd}</span>`);
     if (inst.chargesLeft !== undefined) info.push(`剩 ${inst.chargesLeft} 次`);
 
-    const blocked = castBlockReason(unit, inst.skillId);
+    const blocked = castBlockReason(state, unit, inst.skillId);
     const pending = frame.pendingSkillId === inst.skillId;
+    // 不佔行動的技能在自己回合內隨時可用，包含已行動後
+    const usable = def.freeAction ? frame.movePointsLeft !== null && !frame.winner : frame.canAct;
     return `
       <button class="skill-btn${pending ? ' pending' : ''}${def.isUltimate ? ' ult' : ''}" data-skill="${inst.skillId}"
-        ${frame.canAct && !blocked ? '' : 'disabled'} title="${blocked ?? ''}">
-        <span class="skill-name">${def.name}${def.isUltimate ? '<small>大招</small>' : ''}</span>
+        ${usable && !blocked ? '' : 'disabled'} title="${blocked ?? ''}">
+        <span class="skill-name">${def.name}${def.isUltimate ? '<small>大招</small>' : ''}${def.freeAction ? '<small>不耗行動</small>' : ''}</span>
         <span class="skill-info">${info.join('')}</span>
         <span class="skill-desc">${def.description}</span>
       </button>`;
@@ -338,7 +344,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
         return;
       }
       setHtml(unitEl, 'unit', unitCardHtml(state, unit, frame));
-      setHtml(skillsEl, 'skills', skillListHtml(unit, frame));
+      setHtml(skillsEl, 'skills', skillListHtml(state, unit, frame));
     },
   };
 }

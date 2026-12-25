@@ -77,10 +77,29 @@ function castLight(c: CastContext, row: number, start: number, end: number, oct:
 /** 單一單位的可見格集合（posKey 集合）。視野 0 只看得到自己所站的格子。 */
 export function visibleTiles(state: GameState, unit: Unit): Set<string> {
   const out = new Set<string>([posKey(unit.pos)]);
-  const radius = effectiveStats(unit, state).vision;
+  const radius = effectiveStats(unit, state, { forVision: true }).vision;
   if (radius <= 0) return out;
   const ctx: CastContext = { state, origin: unit.pos, radius, out };
   for (const oct of OCTANTS) castLight(ctx, 1, 1.0, 0.0, oct);
+  return out;
+}
+
+/** 單位自己的視野內看得見的存活敵人（隱身者須在己方偵查區域內才算） */
+export function visibleEnemies(state: GameState, unit: Unit): Unit[] {
+  const perspective: Perspective = {
+    owner: unit.owner,
+    visible: visibleTiles(state, unit),
+    trueSight: trueSightOf(state, unit.owner),
+    memory: state.explored[unit.owner],
+  };
+  return aliveUnits(state).filter((u) => u.owner !== unit.owner && seesUnit(perspective, u));
+}
+
+function trueSightOf(state: GameState, owner: PlayerId): Set<string> {
+  const out = new Set<string>();
+  for (const z of state.zones) {
+    if (z.owner === owner && z.def.reveal) for (const p of z.tiles) out.add(posKey(p));
+  }
   return out;
 }
 
@@ -110,11 +129,7 @@ export function teamVision(state: GameState, owner: PlayerId): Set<string> {
 /** 該玩家的視角（看得見的格子＋地形記憶）；除錯全視野時回傳 null（全知） */
 export function perspectiveOf(state: GameState, owner: PlayerId): Perspective | null {
   if (state.config.debugFullVision) return null;
-  const trueSight = new Set<string>();
-  for (const z of state.zones) {
-    if (z.owner === owner && z.def.reveal) for (const p of z.tiles) trueSight.add(posKey(p));
-  }
-  return { owner, visible: teamVision(state, owner), trueSight, memory: state.explored[owner] };
+  return { owner, visible: teamVision(state, owner), trueSight: trueSightOf(state, owner), memory: state.explored[owner] };
 }
 
 /** 該玩家目前是否看得見此格 */

@@ -3,7 +3,7 @@
 import type { Pos } from '../grid';
 import { DIR_VECTORS, add, distance, eq, manhattan } from '../grid';
 import type { GameState } from '../state';
-import { aliveUnits, unitById } from '../state';
+import { aliveUnits, unitAt, unitById } from '../state';
 import type { StatusInstance, Unit } from '../unit';
 import { effectiveStats, isAlive, syncMaxHp } from '../unit';
 import { resolveDamage } from '../combat';
@@ -57,8 +57,11 @@ export type EffectDef = {
   | { type: 'displace'; mode: 'push' | 'pull'; distance: number }
   | { type: 'displace'; mode: 'teleport' } // 施放者移到目標格
   | { type: 'displace'; mode: 'dash' } // 施放者突進到目標單位旁（見 dashDestination）
+  | { type: 'displace'; mode: 'leap' } // 施放者跳到目標格；格上仍有單位（如擊退失敗）就落在它旁邊
   | { type: 'breakShields' } // 回合護盾歸零並移除所有特殊護盾
   | { type: 'removeStatus'; statusId: string } // 移除此狀態的所有層（視同提前結束）
+  | { type: 'advanceStage'; statusId: string } // 推進此階段狀態到下一階段（見 StatusDef.stages）
+  | { type: 'reduceCd'; skillId: string; amount: number } // 縮短技能的剩餘冷卻（含被型態換下的技能）
   | { type: 'status'; statusId: string; duration: number }
   | { type: 'terrainTransform'; tag: 'heat' | 'freeze' | 'destroy' } // 冰→水、雪降級、毀障礙
   | { type: 'execute'; hpThresholdPct: number }
@@ -132,14 +135,30 @@ export function healUnit(state: GameState, unit: Unit, amount: number): number {
 /** 依型態狀態換技能；toForm=false 為換回。被換下的技能保留冷卻，換回時沿用 */
 function swapSkills(unit: Unit, statusId: string, toForm: boolean): void {
   for (const [from, to] of Object.entries(statusDef(statusId).replacesSkills ?? {})) {
-    const [out, back] = toForm ? [from, to] : [to, from];
-    const i = unit.skills.findIndex((s) => s.skillId === out);
+    const forms = [to].flat();
+    const [outs, ins] = toForm ? [[from], forms] : [forms, [from]];
+    const i = unit.skills.findIndex((s) => outs.includes(s.skillId));
     if (i === -1) continue;
-    const j = unit.stashedSkills.findIndex((s) => s.skillId === back);
-    const incoming = j === -1 ? createSkillInstance(back) : unit.stashedSkills.splice(j, 1)[0];
-    unit.stashedSkills.push(unit.skills[i]);
-    unit.skills[i] = incoming;
+    unit.stashedSkills.push(...unit.skills.filter((s) => outs.includes(s.skillId)));
+    unit.skills = unit.skills.filter((s) => !outs.includes(s.skillId));
+    const incoming = ins.map((id) => {
+      const j = unit.stashedSkills.findIndex((s) => s.skillId === id);
+      return j === -1 ? createSkillInstance(id) : unit.stashedSkills.splice(j, 1)[0];
+    });
+    unit.skills.splice(i, 0, ...incoming);
   }
+}
+
+/** 推進階段：移除目前的階段狀態，給予下一個 */
+function advanceStage(state: GameState, unit: Unit, statusId: string, caster?: Unit): void {
+  const tracker = unit.statuses.find((s) => s.id === statusId);
+  const stages = statusDef(statusId).stages;
+  if (!tracker || !stages) return;
+  const next = tracker.stage ?? 0;
+  if (next >= stages.statusIds.length) return;
+  tracker.stage = next + 1;
+  for (const s of unit.statuses.filter((st) => stages.statusIds.includes(st.id))) endStatus(state, unit, s);
+  applyStatus(state, unit, stages.statusIds[next], stages.duration, caster);
 }
 
 /** 移除狀態並執行其結束效果 */
@@ -150,6 +169,16 @@ export function endStatus(state: GameState, unit: Unit, status: StatusInstance):
   const caster = status.sourceId ? unitById(state, status.sourceId) : undefined;
   for (const effect of statusDef(status.id).onEnd ?? []) {
     applyEffect(state, effect, { caster, unit, pos: unit.pos, indirect: true });
+  }
+  // 最後一個階段走完而追蹤狀態還沒到期＝提早完成
+  for (const tracker of unit.statuses) {
+    const stages = statusDef(tracker.id).stages;
+    if (!stages || stages.statusIds[stages.statusIds.length - 1] !== status.id) continue;
+    endStatus(state, unit, tracker);
+    for (const effect of stages.onComplete ?? []) {
+      applyEffect(state, effect, { caster: unit, unit, pos: unit.pos, indirect: true });
+    }
+    return;
   }
 }
 
@@ -195,10 +224,14 @@ export function applyEffect(state: GameState, effect: EffectDef, ctx: EffectCont
     }
     return;
   }
-  if (effect.type === 'displace' && effect.mode === 'teleport') {
-    if (!caster || !ctx.pos || !canStandOn(state, ctx.pos, caster)) return;
+  if (effect.type === 'displace' && (effect.mode === 'teleport' || effect.mode === 'leap')) {
+    if (!caster || !ctx.pos) return;
+    let to: Pos | null = canStandOn(state, ctx.pos, caster) ? ctx.pos : null;
+    const occupant = unitAt(state, ctx.pos);
+    if (!to && effect.mode === 'leap' && occupant && occupant !== caster) to = dashDestination(state, caster, occupant);
+    if (!to || eq(to, caster.pos)) return;
     const from = { ...caster.pos };
-    caster.pos = { ...ctx.pos };
+    caster.pos = { ...to };
     state.events.emit('tileEntered', { unit: caster, pos: { ...caster.pos } }, state);
     state.events.emit('unitMoved', { unit: caster, from, to: { ...caster.pos }, path: [from, { ...caster.pos }] }, state);
     return;
@@ -236,6 +269,14 @@ export function applyEffect(state: GameState, effect: EffectDef, ctx: EffectCont
       return;
     case 'removeStatus':
       for (const s of unit.statuses.filter((st) => st.id === effect.statusId)) endStatus(state, unit, s);
+      return;
+    case 'advanceStage':
+      advanceStage(state, unit, effect.statusId, caster);
+      return;
+    case 'reduceCd':
+      for (const s of [...unit.skills, ...unit.stashedSkills]) {
+        if (s.skillId === effect.skillId) s.cd = Math.max(0, s.cd - effect.amount);
+      }
       return;
     case 'energy': {
       const missing = effectiveStats(unit, state).maxEnergy - unit.energy;

@@ -2,12 +2,12 @@
 // 路徑預覽、可攻擊目標準星、單位棋子與血條、FX（飄字、粒子、投射物、橫幅）。
 // 只讀取 GameState、ViewState 與 FxLayer，不改動任何核心狀態。
 
-import type { Pos } from '../core/grid';
-import { distance, parseKey, posKey } from '../core/grid';
+import type { Dir, Pos } from '../core/grid';
+import { DIR_VECTORS, distance, parseKey, posKey } from '../core/grid';
 import type { GameState, TileState } from '../core/state';
 import { aliveUnits, tileAt, unitById } from '../core/state';
 import type { ReachNode } from '../core/movement';
-import type { PlayerId } from '../core/unit';
+import type { PlayerId, Unit } from '../core/unit';
 import { barrierTotal, effectiveStats } from '../core/unit';
 import { perspectiveOf } from '../core/vision';
 import { knownTile, seesUnit } from '../core/knowledge';
@@ -283,6 +283,7 @@ export class CanvasRenderer {
         stats.maxEnergy > 0 ? u.energy / stats.maxEnergy : 0,
         shieldMax > 0 ? (u.pShield + u.mShield + barrier) / shieldMax : 0,
       );
+      if (current && u.owner !== current.owner) this.drawWeakSides(cx, baseY, weakSidesKnown(state, current.owner, u));
       if (isCurrent) {
         // 頭頂跳動箭頭
         const ay = cy - r - ts * 0.1 - Math.abs(Math.sin(t * 4)) * ts * 0.06;
@@ -535,6 +536,33 @@ export class CanvasRenderer {
     }
   }
 
+  /** 弱點方位：在格子該側邊緣畫朝內的紅色三角 */
+  private drawWeakSides(cx: number, cy: number, dirs: Dir[]): void {
+    if (dirs.length === 0) return;
+    const { ctx } = this;
+    const ts = this.camera.tileSize;
+    const half = ts * 0.5;
+    const w = ts * 0.12;
+    ctx.save();
+    ctx.fillStyle = '#ff5a3a';
+    ctx.strokeStyle = 'rgba(60,0,0,0.8)';
+    ctx.lineWidth = 1;
+    for (const d of dirs) {
+      const v = DIR_VECTORS[d];
+      // 邊緣中點往內縮一點，三角尖端朝向格子中心
+      const ex = cx + v.x * (half - 2);
+      const ey = cy + v.y * (half - 2);
+      ctx.beginPath();
+      ctx.moveTo(ex - v.x * w * 1.2, ey - v.y * w * 1.2);
+      ctx.lineTo(ex + v.y * w, ey + v.x * w);
+      ctx.lineTo(ex - v.y * w, ey - v.x * w);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   private drawActiveRing(cx: number, cy: number, r: number, t: number): void {
     const { ctx } = this;
     const pulse = 0.5 + 0.5 * Math.sin(t * 4);
@@ -705,6 +733,13 @@ function tracePath(reach: Map<string, ReachNode>, target: Pos): Pos[] | null {
     key = n.prevKey;
   }
   return out.reverse();
+}
+
+/** 某隊伍已分析出的該敵人弱點方位（隊內所有分析者的聯集） */
+function weakSidesKnown(state: GameState, owner: PlayerId, enemy: Unit): Dir[] {
+  const out = new Set<Dir>();
+  for (const u of aliveUnits(state, owner)) for (const d of u.weakPoints[enemy.id] ?? []) out.add(d);
+  return [...out];
 }
 
 function easeOut(t: number): number {

@@ -190,9 +190,61 @@
   {
     "id": "sluggish",
     "name": "緩速",
-    "description": "速度 −10，持續到自己下一個回合結束",
+    "description": "速度 −10，以自己的回合計時",
     "kind": "debuff",
     "tick": "turnEnd",
     "modifiers": { "speed": -10 }
+  },
+  {
+    "id": "burning",
+    "name": "燃燒自我",
+    "description": "可消耗能量或生命提升階段（攻擊 +3 → +5 → +7，各持續到下一回合結束）；三個階段提早走完則結束，燃燒自我冷卻 −2",
+    "kind": "buff",
+    "tick": "turnStart",
+    "replacesSkills": { "burnSelf": ["stokeEnergy", "stokeHp"] },
+    "stages": {
+      "statusIds": ["burnStage1", "burnStage2", "burnStage3"],
+      "duration": 2,
+      "onComplete": [{ "type": "reduceCd", "skillId": "burnSelf", "amount": 2 }]
+    }
+  },
+  {
+    "id": "burnStage1",
+    "name": "燃燒 I",
+    "description": "物理攻擊 +3",
+    "kind": "buff",
+    "tick": "turnEnd",
+    "modifiers": { "pAtk": 3 }
+  },
+  {
+    "id": "burnStage2",
+    "name": "燃燒 II",
+    "description": "物理攻擊 +5",
+    "kind": "buff",
+    "tick": "turnEnd",
+    "modifiers": { "pAtk": 5 }
+  },
+  {
+    "id": "burnStage3",
+    "name": "燃燒 III",
+    "description": "物理攻擊 +7",
+    "kind": "buff",
+    "tick": "turnEnd",
+    "modifiers": { "pAtk": 7 }
+  },
+  {
+    "id": "stokedThisTurn",
+    "name": "已提升",
+    "description": "本回合已提升過燃燒階段，再次提升的消耗加倍",
+    "kind": "debuff",
+    "endsAfterTurn": true
+  },
+  {
+    "id": "axeFury",
+    "name": "斧幫戰意",
+    "description": "普攻額外造成 3 真實傷害",
+    "kind": "buff",
+    "tick": "turnEnd",
+    "triggers": [{ "when": "basicAttack", "effects": [{ "type": "damage", "dmg": "true", "amount": { "flat": 3 }, "on": "other" }] }]
   }
 ]

@@ -34,6 +34,11 @@ export const races: RaceDef[] = [
     comboTiers: [],
   },
   {
+    id: 'machine',
+    name: '機械族',
+    comboTiers: [],
+  },
+  {
     id: 'beast',
     name: '獸族',
     comboTiers: [

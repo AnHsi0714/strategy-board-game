@@ -16,12 +16,20 @@ export interface ActiveTrait {
   stacks: number;
 }
 
-/** 目前生效的種族陣容階級（只取達成的最高階）；無則 undefined */
-export function raceComboOf(state: GameState, unit: Unit): RaceComboTier | undefined {
-  const count = state.raceCounts[unit.owner][unit.race] ?? 0;
-  return raceDef(unit.race)
-    ?.comboTiers.filter((t) => t.count <= count)
-    .sort((a, b) => b.count - a.count)[0];
+/** 目前生效的種族陣容階級：每個種族各取達成的最高階 */
+export function raceCombosOf(state: GameState, unit: Unit): RaceComboTier[] {
+  return unit.races.flatMap((race) => {
+    const count = state.raceCounts[unit.owner][race] ?? 0;
+    const top = raceDef(race)
+      ?.comboTiers.filter((t) => t.count <= count)
+      .sort((a, b) => b.count - a.count)[0];
+    return top ? [top] : [];
+  });
+}
+
+/** 兩個單位是否有共同種族 */
+export function shareRace(a: Unit, b: Unit): boolean {
+  return a.races.some((r) => b.races.includes(r));
 }
 
 export function traitsOf(state: GameState, unit: Unit): ActiveTrait[] {
@@ -29,12 +37,11 @@ export function traitsOf(state: GameState, unit: Unit): ActiveTrait[] {
   for (const id of [...unit.passiveIds, ...unit.skills.map((s) => s.skillId)]) {
     out.push({ trait: skillDef(id), source: unit, stacks: 1 });
   }
-  const combo = raceComboOf(state, unit);
-  if (combo) out.push({ trait: combo.trait, source: unit, stacks: 1 });
+  for (const combo of raceCombosOf(state, unit)) out.push({ trait: combo.trait, source: unit, stacks: 1 });
   for (const leaderId of Object.values(state.leaders)) {
     const leader = unitById(state, leaderId);
     const effect = leader?.leaderEffect;
-    if (!leader || !effect || (!effect.allRaces && leader.race !== unit.race)) continue;
+    if (!leader || !effect || (!effect.allRaces && !shareRace(leader, unit))) continue;
     if (leader.id === unit.id && !effect.includeSelf) continue;
     const trait = leader.owner === unit.owner ? effect.allies : effect.enemies;
     if (trait) out.push({ trait, source: leader, stacks: 1 });
@@ -59,6 +66,6 @@ export function refreshRaceCounts(state: GameState): void {
   state.raceCounts = { A: {}, B: {} };
   for (const owner of ['A', 'B'] satisfies PlayerId[]) {
     const counts = state.raceCounts[owner];
-    for (const u of aliveUnits(state, owner)) counts[u.race] = (counts[u.race] ?? 0) + 1;
+    for (const u of aliveUnits(state, owner)) for (const r of u.races) counts[r] = (counts[r] ?? 0) + 1;
   }
 }

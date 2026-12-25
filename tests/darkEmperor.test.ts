@@ -22,7 +22,7 @@ function emperor(owner: PlayerId, pos: Pos): Unit {
     owner,
     pos,
     name: tpl.name,
-    race: tpl.race,
+    races: tpl.races,
     base: tpl.stats,
     skills: tpl.skillIds.map(createSkillInstance),
     passiveIds: tpl.passiveIds,
