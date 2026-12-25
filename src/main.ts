@@ -6,21 +6,24 @@ import unitsJson from './data/units.json';
 import { createGameState, loadMap, tileAt, unitAt, unitById, type GameState, type RawMapJson } from './core/state';
 import { createUnit, isAlive, movePoints, type PlayerId, type Unit, type UnitStats } from './core/unit';
 import { computeReachable } from './core/movement';
-import { executeCommand, type TurnContext } from './core/commands';
+import { attackBlockReason, executeCommand, type TurnContext } from './core/commands';
 import { startNextRound } from './core/turnOrder';
 import { registerBountyListeners } from './core/economy';
 import { registerTerrainRules } from './core/terrain/terrain';
 import { annihilationMode } from './core/modes/annihilation';
 import type { Pos } from './core/grid';
-import { distance, eq, posKey } from './core/grid';
-import { skillDef } from './core/skills/skillSystem';
+import { eq, posKey } from './core/grid';
+import { createSkillInstance, skillDef, type LeaderEffectDef } from './core/skills/defs';
+import { registerPassives } from './core/skills/passives';
+import { affectedTiles, affectedUnits, targetTileError } from './core/skills/targeting';
+import { preventingStatus } from './core/skills/traits';
 import { FxLayer } from './render/animations';
 import { Camera } from './render/camera';
 import { CanvasRenderer, type ViewState } from './render/canvasRenderer';
 import { attachInput } from './input/input';
 import { initHud } from './ui/hud';
 import { createHandoff } from './ui/handoff';
-import { canSee, registerVisionMemory } from './core/vision';
+import { canSeeUnit, perspectiveOf, registerVisionMemory } from './core/vision';
 
 // ── 開局 ──────────────────────────────────────────
 
@@ -31,6 +34,10 @@ interface UnitTemplate {
   stats: UnitStats;
   skillIds: string[];
   passiveIds: string[];
+  attackCost?: number;
+  energyRegen?: number;
+  taunt?: number;
+  leaderEffect?: LeaderEffectDef;
 }
 
 const templates = unitsJson as UnitTemplate[];
@@ -45,28 +52,39 @@ function spawn(templateId: string, owner: PlayerId, pos: Pos): Unit {
     classId: tpl.id,
     base: tpl.stats,
     pos,
-    skills: tpl.skillIds.map((skillId) => ({ skillId, cd: 0 })),
+    skills: tpl.skillIds.map(createSkillInstance),
     passiveIds: tpl.passiveIds,
+    attackCost: tpl.attackCost,
+    energyRegen: tpl.energyRegen,
+    taunt: tpl.taunt,
+    leaderEffect: tpl.leaderEffect,
   });
 }
 
 const map = loadMap(demoMapJson as RawMapJson);
 // TODO(M11): 部署階段 UI；目前直接在部署區內固定擺位
+const leaderA = spawn('darkEmperor', 'A', { x: 0, y: 9 });
+const leaderB = spawn('darkEmperor', 'B', { x: 11, y: 2 });
 const units: Unit[] = [
+  leaderA,
+  leaderB,
   // 以棋盤中心 180° 旋轉對稱擺位：(x, y) ↔ (11 − x, 11 − y)
   spawn('scout', 'A', { x: 0, y: 2 }),
   spawn('warrior', 'A', { x: 1, y: 4 }),
   spawn('archer', 'A', { x: 0, y: 6 }),
   spawn('mage', 'A', { x: 1, y: 8 }),
+  spawn('nightWitch', 'A', { x: 1, y: 0 }),
   spawn('scout', 'B', { x: 11, y: 9 }),
   spawn('warrior', 'B', { x: 10, y: 7 }),
   spawn('archer', 'B', { x: 11, y: 5 }),
   spawn('mage', 'B', { x: 10, y: 3 }),
+  spawn('nightWitch', 'B', { x: 10, y: 11 }),
 ];
 
-const state: GameState = createGameState(map, units, { seed: 42 });
+const state: GameState = createGameState(map, units, { seed: 42, leaders: { A: leaderA.id, B: leaderB.id } });
 registerBountyListeners(state);
 registerTerrainRules(state);
+registerPassives(state);
 registerVisionMemory(state);
 annihilationMode.register(state);
 
@@ -88,6 +106,7 @@ const view: ViewState = {
   selectedUnitId: null,
   reachable: null,
   skillRange: null,
+  skillArea: null,
   canAttack: false,
   winner: null,
 };
@@ -96,6 +115,7 @@ let winner: PlayerId | null = null;
 // 目前行動者的回合上下文（移動點可拆段、行動限一次）
 let ctx: TurnContext = { movePointsLeft: 0, hasActed: false };
 let ctxUnitId: string | null = null;
+let ctxRound = 0;
 
 // 瞄準中的主動技（點技能按鈕 → 點目標施放）
 let pendingSkillId: string | null = null;
@@ -103,12 +123,34 @@ let pendingSkillId: string | null = null;
 function cancelSkillTargeting(): void {
   pendingSkillId = null;
   view.skillRange = null;
+  view.skillArea = null;
+}
+
+/** 瞄準中的技能在 hover 格施放時會影響的格子與單位（只含玩家看得見的單位） */
+function refreshSkillArea(): void {
+  view.skillArea = null;
+  const current = ctxUnitId ? unitById(state, ctxUnitId) : undefined;
+  if (!pendingSkillId || !current) return;
+  const def = skillDef(pendingSkillId);
+  if (def.kind !== 'active') return;
+  // 以自身為中心的技能不需選位置，滑鼠在哪都顯示範圍
+  const center = def.targeting.type === 'self' ? current.pos : view.hover;
+  if (!center || !view.skillRange?.has(posKey(center))) return;
+  const tiles = affectedTiles(state, current, def, center, perspectiveOf(state, current.owner));
+  view.skillArea = {
+    tiles: new Set(tiles.map(posKey)),
+    targets: affectedUnits(state, current, def, tiles)
+      .filter((u) => canSeeUnit(state, current.owner, u))
+      .map((u) => u.pos),
+  };
 }
 
 function syncTurnContext(): void {
   const currentId = state.turnQueue.currentUnitId();
-  if (currentId !== ctxUnitId) {
+  // 輪末最後行動者可能就是下一輪的第一個，只比對單位會漏掉新回合
+  if (currentId !== ctxUnitId || state.round !== ctxRound) {
     ctxUnitId = currentId;
+    ctxRound = state.round;
     const unit = currentId ? unitById(state, currentId) : undefined;
     ctx = { movePointsLeft: unit ? movePoints(unit, state) : 0, hasActed: false };
     view.selectedUnitId = currentId;
@@ -122,7 +164,7 @@ function refreshReachable(): void {
   const currentId = state.turnQueue.currentUnitId();
   if (view.selectedUnitId === currentId && currentId) {
     const unit = unitById(state, currentId)!;
-    view.reachable = computeReachable(state, unit, ctx.movePointsLeft);
+    view.reachable = preventingStatus(unit, 'move') ? null : computeReachable(state, unit, ctx.movePointsLeft);
   } else {
     view.reachable = null;
   }
@@ -156,12 +198,12 @@ function inputLocked(): boolean {
   return handoff.isOpen() || winner !== null;
 }
 
-/** 迷霧下看不見的敵人視同不存在，點擊不會選到它 */
+/** 看不見（迷霧中或隱身）的敵人視同不存在，點擊不會選到它 */
 function visibleUnitAt(pos: Pos): Unit | undefined {
   const u = unitAt(state, pos);
   const owner = currentOwner();
-  if (!u || !owner || u.owner === owner) return u;
-  return canSee(state, owner, pos) ? u : undefined;
+  if (!u || !owner) return u;
+  return canSeeUnit(state, owner, u) ? u : undefined;
 }
 
 function afterCommand(): void {
@@ -181,6 +223,12 @@ const hud = initHud(
       if (currentId) executeCommand(state, { kind: 'endTurn', unitId: currentId }, ctx);
       afterCommand();
     },
+    onEndStealth() {
+      if (inputLocked()) return;
+      const currentId = state.turnQueue.currentUnitId();
+      if (currentId) executeCommand(state, { kind: 'endStealth', unitId: currentId }, ctx);
+      afterCommand();
+    },
     onToggleFog(enabled) {
       // 迷霧開＝遊玩模式（正常視野）；迷霧關＝開發模式（debugFullVision，全圖可見）
       state.config.debugFullVision = !enabled;
@@ -197,21 +245,18 @@ const hud = initHud(
       if (!currentId) return;
       const current = unitById(state, currentId)!;
       const def = skillDef(skillId);
-      // 展開施放範圍高亮（self 型直接施放，不需選目標）
-      if (def.targeting.type === 'self') {
-        const result = executeCommand(state, { kind: 'skill', unitId: currentId, skillId, target: currentId }, ctx);
-        if (!result.ok) console.warn(result.error);
-        afterCommand();
-        return;
-      }
+      if (def.kind !== 'active') return;
+      // 自身範圍技也先預覽再點擊確認，避免誤觸
       pendingSkillId = skillId;
       const range = new Set<string>();
+      const perspective = perspectiveOf(state, current.owner);
+      if (def.targeting.type === 'self') {
+        for (const p of affectedTiles(state, current, def, current.pos, perspective)) range.add(posKey(p));
+      }
       for (let y = 0; y < state.map.height; y++) {
         for (let x = 0; x < state.map.width; x++) {
           const p = { x, y };
-          if (distance(current.pos, p, state.config.rangeMetric) <= def.targeting.range) {
-            range.add(posKey(p));
-          }
+          if (!targetTileError(state, current, def, p, perspective)) range.add(posKey(p));
         }
       }
       view.skillRange = range;
@@ -235,7 +280,7 @@ attachInput(canvas, camera, map, {
     if (pendingSkillId) {
       if (view.skillRange?.has(posKey(pos))) {
         const def = skillDef(pendingSkillId);
-        const target = def.targeting.type === 'unit' ? clicked?.id : pos;
+        const target = def.kind === 'active' && def.targeting.type === 'unit' ? clicked?.id : pos;
         if (target === undefined) {
           console.warn('此技能需指定單位目標');
           return; // 保持瞄準，讓玩家重選
@@ -330,7 +375,9 @@ function frame(now: number): void {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
   fx.update(dt);
-  view.canAttack = !winner && !ctx.hasActed;
+  refreshSkillArea();
+  const actor = ctxUnitId ? unitById(state, ctxUnitId) : undefined;
+  view.canAttack = !winner && !ctx.hasActed && !!actor && !attackBlockReason(actor);
   view.winner = winner;
   renderer.render(state, view);
   const inspected = view.selectedUnitId ? unitById(state, view.selectedUnitId) : undefined;

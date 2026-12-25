@@ -8,15 +8,17 @@ import type { GameState, TileState } from '../core/state';
 import { aliveUnits, tileAt, unitById } from '../core/state';
 import type { ReachNode } from '../core/movement';
 import type { PlayerId } from '../core/unit';
-import { effectiveStats } from '../core/unit';
+import { barrierTotal, effectiveStats } from '../core/unit';
 import { perspectiveOf } from '../core/vision';
-import { knownTile } from '../core/knowledge';
+import { knownTile, seesUnit } from '../core/knowledge';
+import { statusDef } from '../core/skills/defs';
+import { isStealthed } from '../core/skills/traits';
 import type { Camera } from './camera';
 import type { FxLayer } from './animations';
 import { drawTerrainAnim, drawTerrainBase, hash2 } from './terrainArt';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isAquatic } from '../core/terrain/water';
-import { TEAM_NAMES, TEAM_PALETTES, drawToken, drawTokenShadow, drawUnitBars, roundRect } from './unitArt';
+import { TEAM_NAMES, TEAM_PALETTES, drawStatusPips, drawToken, drawTokenShadow, drawUnitBars, roundRect } from './unitArt';
 
 /** 純 UI 層的暫態（選取、hover、預覽），與核心狀態分離 */
 export interface ViewState {
@@ -25,6 +27,8 @@ export interface ViewState {
   reachable: Map<string, ReachNode> | null;
   /** 瞄準中技能的可施放格（posKey 集合）；null = 未瞄準 */
   skillRange: Set<string> | null;
+  /** 技能在目前 hover 格施放時影響的格子，以及其中看得見的受影響單位位置 */
+  skillArea: { tiles: Set<string>; targets: Pos[] } | null;
   /** 目前行動者本回合還能普攻（顯示可攻擊目標準星） */
   canAttack: boolean;
   winner: PlayerId | null;
@@ -139,11 +143,40 @@ export class CanvasRenderer {
     // ── 戰爭迷霧 ──
     if (viewer && visible) this.drawFogOfWar(state, visible, state.explored[viewer], t);
 
-    // ── 移動範圍 ──
-    if (view.reachable) {
+    // ── 持續區域：偵查視野只給施放方看；其餘只畫看得見的格子 ──
+    for (const zone of state.zones) {
+      if (zone.def.reveal && viewer && zone.owner !== viewer) continue;
+      const keys = new Set(zone.tiles.filter(isVisible).map(posKey));
+      if (zone.def.reveal) {
+        ctx.setLineDash([4, 4]);
+        this.strokePerimeter(keys, 'rgba(255,224,130,0.9)', 1.5, 3);
+        ctx.setLineDash([]);
+        continue;
+      }
+      ctx.fillStyle = 'rgba(190,225,255,0.16)';
+      for (const key of keys) {
+        const p = parseKey(key);
+        const { x: sx, y: sy } = this.camera.tileToScreen(p);
+        ctx.fillRect(sx, sy, ts, ts);
+        // 飄落的雪花
+        ctx.fillStyle = 'rgba(240,248,255,0.85)';
+        for (let i = 0; i < 3; i++) {
+          const h = hash2(p.x, p.y, i);
+          const fy = (h * 7.3 + t * (0.25 + 0.1 * i)) % 1;
+          const fx = (h * 13.1 + 0.08 * Math.sin(t * 2 + i + h * 6)) % 1;
+          ctx.fillRect(sx + fx * ts, sy + fy * ts, 2, 2);
+        }
+        ctx.fillStyle = 'rgba(190,225,255,0.16)';
+      }
+      this.strokePerimeter(keys, 'rgba(170,215,255,0.8)', 1.5, 2);
+    }
+
+    // ── 移動範圍（瞄準技能時隱藏，避免兩種範圍混淆） ──
+    const reachable = view.skillRange ? null : view.reachable;
+    if (reachable) {
       const keys = new Set<string>();
       const pulse = 0.18 + 0.06 * Math.sin(t * 3);
-      for (const node of view.reachable.values()) {
+      for (const node of reachable.values()) {
         if (node.cost === 0) continue;
         keys.add(posKey(node.pos));
         const { x: sx, y: sy } = this.camera.tileToScreen(node.pos);
@@ -164,13 +197,24 @@ export class CanvasRenderer {
       this.strokePerimeter(view.skillRange, 'rgba(255,180,110,0.95)', 2, 1.5);
     }
 
+    // ── 技能影響範圍 ──
+    if (view.skillArea) {
+      ctx.fillStyle = `rgba(255,70,50,${0.3 + 0.1 * Math.sin(t * 6)})`;
+      for (const key of view.skillArea.tiles) {
+        const { x: sx, y: sy } = this.camera.tileToScreen(parseKey(key));
+        ctx.fillRect(sx, sy, ts, ts);
+      }
+      this.strokePerimeter(view.skillArea.tiles, '#ffe0a0', 2.5, 2);
+      for (const pos of view.skillArea.targets) this.drawReticle(pos, '#ffe066', true);
+    }
+
     // ── 可攻擊目標準星 ──
     let hoverAttackable = false;
     if (current && view.canAttack && view.selectedUnitId === current.id && !view.skillRange) {
       const range = effectiveStats(current, state).atkRange;
       const inRange = (p: Pos) => range > 0 && distance(current.pos, p, state.config.rangeMetric) <= range;
       for (const u of aliveUnits(state)) {
-        if (u.owner === current.owner || !inRange(u.pos) || !isVisible(u.pos)) continue;
+        if (u.owner === current.owner || !inRange(u.pos) || !seesUnit(perspective, u)) continue;
         const isHover = !!view.hover && view.hover.x === u.pos.x && view.hover.y === u.pos.y;
         hoverAttackable ||= isHover;
         this.drawReticle(u.pos, isHover ? '#ff4a3a' : 'rgba(255,90,70,0.85)', isHover);
@@ -184,8 +228,8 @@ export class CanvasRenderer {
 
     // ── 路徑預覽（標籤延後到單位之後繪製） ──
     let pathLabel: { pos: Pos; remaining: number; warns: string[] } | null = null;
-    if (view.reachable && view.hover && current) {
-      const path = tracePath(view.reachable, view.hover);
+    if (reachable && view.hover && current) {
+      const path = tracePath(reachable, view.hover);
       if (path && path.length > 1) {
         // 終點地形警示：非適水性停在水中會落水；強風格輪末會被吹走
         const end = knownTile(state, view.hover, perspective);
@@ -194,7 +238,7 @@ export class CanvasRenderer {
         if (end.terrainId === 'water' && end.flow) warns.push('沖走');
         else if ((effectiveWindAt(state, view.hover, { ignoreUnitId: current.id, perspective })?.level ?? 0) >= STRONG_WIND) warns.push('吹動');
         this.drawPath(path);
-        pathLabel = { pos: view.hover, remaining: view.reachable.get(posKey(view.hover))!.remaining, warns };
+        pathLabel = { pos: view.hover, remaining: reachable.get(posKey(view.hover))!.remaining, warns };
       }
     }
 
@@ -204,7 +248,7 @@ export class CanvasRenderer {
     // ── 單位（依顯示 y 排序，下方的蓋住上方的） ──
     const remaining = new Set(state.turnQueue.toArray(state));
     const drawList = aliveUnits(state)
-      .filter((u) => isVisible(u.pos))
+      .filter((u) => seesUnit(perspective, u))
       .map((u) => ({ u, d: this.fx.displayPos(u) }))
       .sort((a, b) => a.d.y - b.d.y);
     for (const { u, d } of drawList) {
@@ -223,10 +267,13 @@ export class CanvasRenderer {
         classId: u.classId,
         fallbackChar: u.name.charAt(0),
         flash: this.fx.flashOf(u.id),
+        alpha: isStealthed(u) ? 0.45 : 1,
         dimmed: !remaining.has(u.id) && !view.winner,
       });
+      drawStatusPips(ctx, cx, cy - r * 0.95, r, u.statuses.map((s) => statusDef(s.id).kind));
       const stats = effectiveStats(u, state);
-      const shieldMax = stats.pDef + stats.mDef;
+      const barrier = barrierTotal(u);
+      const shieldMax = stats.pDef + stats.mDef + barrier;
       drawUnitBars(
         ctx,
         cx,
@@ -234,7 +281,7 @@ export class CanvasRenderer {
         ts * 0.7,
         u.hp / stats.maxHp,
         stats.maxEnergy > 0 ? u.energy / stats.maxEnergy : 0,
-        shieldMax > 0 ? (u.pShield + u.mShield) / shieldMax : 0,
+        shieldMax > 0 ? (u.pShield + u.mShield + barrier) / shieldMax : 0,
       );
       if (isCurrent) {
         // 頭頂跳動箭頭
@@ -280,7 +327,8 @@ export class CanvasRenderer {
     }
 
     // ── 投射物 ──
-    for (const p of this.fx.projectiles) this.drawProjectile(p.from, p.to, p.age / p.life, p.kind, p.color);
+    // 射向迷霧中目標的不畫，否則飛行終點會洩漏敵人位置
+    for (const p of this.fx.projectiles) if (isVisible(p.to)) this.drawProjectile(p.from, p.to, p.age / p.life, p.kind, p.color);
 
     // ── 粒子 ──
     for (const p of this.fx.particles) {

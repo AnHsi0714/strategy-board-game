@@ -2,7 +2,7 @@
 // 核心流程不寫死任何特例。beforeDamage 等事件的 payload 可被監聽者就地修改（攔截）。
 
 import type { GameState } from './state';
-import type { Unit } from './unit';
+import type { StatusInstance, Unit } from './unit';
 import type { Pos } from './grid';
 
 export type DamageKind = 'physical' | 'magic' | 'true';
@@ -11,15 +11,24 @@ export type GoldSource = 'kill' | 'creep' | 'skill' | 'other';
 export interface EventPayloads {
   roundStart: { round: number };
   roundEnd: { round: number };
+  /** 回合開始的 CD、護盾、能量處理之前；依回合計時的狀態在此到期，護盾才會用到期後的防禦重置 */
+  beforeTurnStart: { unit: Unit };
   unitTurnStart: { unit: Unit };
   unitTurnEnd: { unit: Unit };
-  /** 監聽者可修改 amount 或設 cancelled=true 攔截傷害 */
-  beforeDamage: { source?: Unit; target: Unit; kind: DamageKind; amount: number; cancelled: boolean };
-  afterDamage: { source?: Unit; target: Unit; kind: DamageKind; hpDamage: number; shieldAbsorbed: number };
+  /** indirect＝由被動或狀態觸發（如灼燒），非直接攻擊。監聽者可修改 amount 或設 cancelled=true 攔截傷害 */
+  beforeDamage: { source?: Unit; target: Unit; kind: DamageKind; amount: number; cancelled: boolean; indirect?: boolean };
+  afterDamage: { source?: Unit; target: Unit; kind: DamageKind; hpDamage: number; shieldAbsorbed: number; indirect?: boolean };
+  /** 傷害即將致死；監聽者設 prevented=true 可抵免整次傷害 */
+  lethalDamage: { source?: Unit; target: Unit; prevented: boolean };
+  /** 普攻結算完畢（被護盾擋下也算） */
+  basicAttacked: { attacker: Unit; target: Unit };
+  /** 復活完畢 */
+  unitRevived: { unit: Unit };
   unitKilled: { unit: Unit; killer?: Unit };
   unitMoved: { unit: Unit; from: Pos; to: Pos; path: Pos[] };
   tileEntered: { unit: Unit; pos: Pos };
-  skillCast: { caster?: Unit; skillId: string; target: Pos | string };
+  /** tiles＝實際影響的格子；在所有效果執行完後發出 */
+  skillCast: { caster?: Unit; skillId: string; target: Pos | string; tiles: Pos[] };
   /** 「發大財」訂閱此事件；經濟數值調整全部掛在事件層 */
   goldEarned: { unit: Unit; amount: number; source: GoldSource; round: number };
   /** 障礙物受到攻擊（destroyed=true 時該格已轉為碎石） */
@@ -28,8 +37,13 @@ export interface EventPayloads {
   tileChanged: { pos: Pos };
   /** 單位獲得能量（能量站、技能等；回合自動回復不發此事件） */
   energyGained: { unit: Unit; amount: number; source: 'station' | 'skill' | 'other' };
-  /** 被強風或水流推動一格（輪末結算） */
-  unitPushed: { unit: Unit; from: Pos; to: Pos; cause: 'wind' | 'flow' };
+  unitHealed: { unit: Unit; amount: number };
+  shieldGained: { unit: Unit; which: 'p' | 'm'; amount: number };
+  statusApplied: { unit: Unit; statusId: string };
+  /** 特殊護盾被打光（狀態已移除），在該次傷害結算完後發出 */
+  barrierBroken: { unit: Unit; status: StatusInstance };
+  /** 強制位移：輪末被強風或水流推動一格，或被技能推拉（可能多格） */
+  unitPushed: { unit: Unit; from: Pos; to: Pos; cause: 'wind' | 'flow' | 'skill' };
   /** 非適水性單位輪末落水（count = 累計次數；fatal = 達上限直接陣亡） */
   unitDrowned: { unit: Unit; count: number; fatal: boolean };
   /** 移動途中被迫停在 at（剩餘移動點保留）；blockedBy 為撞上的迷霧中敵人 */

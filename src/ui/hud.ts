@@ -5,9 +5,11 @@ import type { Pos } from '../core/grid';
 import { posKey } from '../core/grid';
 import type { GameState, TileState } from '../core/state';
 import { tileAt, unitById } from '../core/state';
-import { effectiveStats, isAlive } from '../core/unit';
+import { barrierTotal, effectiveStats, isAlive } from '../core/unit';
 import type { PlayerId, Unit } from '../core/unit';
-import { skillDef } from '../core/skills/skillSystem';
+import { skillDef, statusDef } from '../core/skills/defs';
+import { castBlockReason } from '../core/skills/skillSystem';
+import { isStealthed, raceComboOf } from '../core/skills/traits';
 import { terrainDef, allTerrains } from '../core/terrain/terrain';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isAquatic } from '../core/terrain/water';
@@ -19,6 +21,7 @@ import { TEAM_NAMES, unitPortrait } from '../render/unitArt';
 
 export interface HudCallbacks {
   onEndTurn(): void;
+  onEndStealth(): void;
   onToggleFog(enabled: boolean): void;
   /** 點擊主動技（再點一次可取消瞄準） */
   onSkillClick(skillId: string): void;
@@ -96,6 +99,7 @@ function bar(cls: string, value: number, max: number, label: string, extra = '')
 function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
   const s = effectiveStats(unit, state);
   const shieldMax = s.pDef + s.mDef;
+  const barrier = barrierTotal(unit);
   const portrait = unitPortrait(unit.owner, unit.classId, unit.name.charAt(0), 56);
   const move =
     frame.movePointsLeft !== null
@@ -104,6 +108,28 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
   const acted = frame.movePointsLeft !== null && !frame.canAct ? '<span class="chip chip-done">已行動</span>' : '';
   const aquatic = isAquatic(unit);
   const raceChip = `<span class="chip chip-race">${raceDef(unit.race)?.name ?? unit.race}${aquatic ? '・適水' : ''}</span>`;
+  const combo = raceComboOf(state, unit);
+  const comboChip = combo ? `<span class="chip chip-buff" title="${combo.description}">${combo.name}</span>` : '';
+  const statusChips = unit.statuses
+    .map((s) => {
+      const def = statusDef(s.id);
+      const left = s.duration > 0 ? ` ${s.duration} ${def.tick ? '回合' : '輪'}` : '';
+      const { stacking } = def;
+      const stacks = stacking ? ` ${s.stacks ?? 1}${stacking.burstAt ? `/${stacking.burstAt}` : ''} 層` : '';
+      const barrier = s.barrier !== undefined ? ` ${s.barrier} 盾` : '';
+      const { onBreak } = def;
+      const armed = onBreak
+        ? (s.turnsHeld ?? 0) >= onBreak.afterTurns ? '・已蓄能' : `・蓄能 ${s.turnsHeld ?? 0}/${onBreak.afterTurns}`
+        : '';
+      return `<span class="chip chip-${def.kind}" title="${def.description}">${def.name}${stacks}${barrier}${armed}${left}</span>`;
+    })
+    .join('');
+  const leaderChip =
+    unit.leaderEffect && state.leaders[unit.owner] === unit.id
+      ? `<span class="chip chip-buff" title="${unit.leaderEffect.description}">隊長</span>`
+      : '';
+  const tauntChip = unit.taunt > 0 ? `<span class="chip" title="嘲諷值（規則未定，尚無作用）">嘲諷 ${unit.taunt}</span>` : '';
+  const costText = unit.attackCost > 0 ? `（普攻 −${unit.attackCost}）` : '';
   const drown = unit.drownCount > 0 ? `<span class="chip chip-warn">落水 ${unit.drownCount}/${state.config.drownDeathCount}</span>` : '';
   const inWater =
     tileAt(state, unit.pos).terrainId === 'water' && !aquatic
@@ -115,12 +141,12 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
       <div class="unit-title">
         <strong>${unit.name}</strong>
         <span class="team-tag team-${unit.owner}">${TEAM_NAMES[unit.owner]}</span>
-        <div class="chips">${raceChip}${move}${acted}${drown}${inWater}</div>
+        <div class="chips">${leaderChip}${raceChip}${comboChip}${tauntChip}${move}${acted}${statusChips}${drown}${inWater}</div>
       </div>
     </div>
     ${bar('bar-hp', unit.hp, s.maxHp, `生命 ${unit.hp} / ${s.maxHp}`)}
-    ${bar('bar-shield', unit.pShield + unit.mShield, shieldMax, `物盾 ${unit.pShield}　魔盾 ${unit.mShield}`)}
-    ${bar('bar-energy', unit.energy, s.maxEnergy, `能量 ${unit.energy} / ${s.maxEnergy}`)}
+    ${bar('bar-shield', unit.pShield + unit.mShield + barrier, shieldMax + barrier, `物盾 ${unit.pShield}　魔盾 ${unit.mShield}${barrier ? `　特殊 ${barrier}` : ''}`)}
+    ${bar('bar-energy', unit.energy, s.maxEnergy, `能量 ${unit.energy} / ${s.maxEnergy}${costText}`)}
     <div class="stat-grid">
       <span title="物理攻擊"><i class="ico ico-patk"></i>${s.pAtk}</span>
       <span title="魔法攻擊"><i class="ico ico-matk"></i>${s.mAtk}</span>
@@ -137,28 +163,38 @@ function skillListHtml(unit: Unit, frame: HudFrame): string {
   if (unit.skills.length === 0 && unit.passiveIds.length === 0) {
     return '<div class="empty">此角色尚無技能</div>';
   }
+  const passiveRow = (id: string, cd = 0) => {
+    const def = skillDef(id);
+    const maxCd = def.kind === 'passive' ? def.cd : undefined;
+    const cdText = cd > 0 ? `・冷卻 ${cd}` : maxCd ? `・CD ${maxCd}` : '';
+    return `
+      <div class="skill-passive">
+        <span class="skill-name">◇ ${def.name}<small>被動${cdText}</small></span>
+        <span class="skill-desc">${def.description}</span>
+      </div>`;
+  };
   const rows = unit.skills.map((inst) => {
     const def = skillDef(inst.skillId);
+    if (def.kind === 'passive') return passiveRow(inst.skillId, inst.cd);
     const info: string[] = [`<span class="cost">⚡${def.cost}</span>`];
     info.push(inst.cd > 0 ? `<span class="cd on">冷卻 ${inst.cd}</span>` : `<span class="cd">CD ${def.cd}</span>`);
     if (inst.chargesLeft !== undefined) info.push(`剩 ${inst.chargesLeft} 次`);
 
-    const usable =
-      frame.canAct &&
-      def.kind === 'active' &&
-      inst.cd === 0 &&
-      unit.energy >= def.cost &&
-      (inst.chargesLeft === undefined || inst.chargesLeft > 0);
+    const blocked = castBlockReason(unit, inst.skillId);
     const pending = frame.pendingSkillId === inst.skillId;
     return `
       <button class="skill-btn${pending ? ' pending' : ''}${def.isUltimate ? ' ult' : ''}" data-skill="${inst.skillId}"
-        ${usable ? '' : 'disabled'}>
-        <span class="skill-name">${def.name}</span>
+        ${frame.canAct && !blocked ? '' : 'disabled'} title="${blocked ?? ''}">
+        <span class="skill-name">${def.name}${def.isUltimate ? '<small>大招</small>' : ''}</span>
         <span class="skill-info">${info.join('')}</span>
+        <span class="skill-desc">${def.description}</span>
       </button>`;
   });
-  const passives = unit.passiveIds.map((id) => `<span class="skill-passive">◇ ${id}（被動）</span>`);
-  return rows.join('') + passives.join('');
+  const endStealth =
+    frame.movePointsLeft !== null && !frame.winner && isStealthed(unit)
+      ? '<button class="skill-btn" data-end-stealth><span class="skill-name">提前結束隱身</span><span class="skill-desc">不消耗行動</span></button>'
+      : '';
+  return endStealth + unit.passiveIds.map((id) => passiveRow(id)).join('') + rows.join('');
 }
 
 export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks: HudCallbacks, initialFogOn: boolean): Hud {
@@ -174,7 +210,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
   container.innerHTML = `
     <header class="hud-header">
       <h2>戰棋遊戲</h2>
-      <span class="version">M6 · 視野與熱座</span>
+      <span class="version">M7 · 技能系統</span>
     </header>
     <div class="round-row">
       <div id="hud-round"></div>
@@ -221,6 +257,10 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
 
   // 技能按鈕以事件代理處理（每幀可能重建 innerHTML，直接掛按鈕會掉監聽）
   skillsEl.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).closest('[data-end-stealth]')) {
+      callbacks.onEndStealth();
+      return;
+    }
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-skill]');
     if (btn && !btn.disabled) callbacks.onSkillClick(btn.dataset.skill!);
   });

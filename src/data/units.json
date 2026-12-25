@@ -1,6 +1,27 @@
 [
-  {"id": "warrior", "name": "戰士", "race": "human", "stats": {"maxHp": 120, "pAtk": 25, "mAtk": 0, "pDef": 15, "mDef": 8, "speed": 31, "atkRange": 1, "vision": 4, "maxEnergy": 100}, "skillIds": [], "passiveIds": []},
-  {"id": "archer", "name": "弓手", "race": "human", "stats": {"maxHp": 85, "pAtk": 20, "mAtk": 0, "pDef": 8, "mDef": 8, "speed": 42, "atkRange": 4, "vision": 5, "maxEnergy": 100}, "skillIds": [], "passiveIds": []},
-  {"id": "mage", "name": "法師", "race": "human", "stats": {"maxHp": 75, "pAtk": 0, "mAtk": 28, "pDef": 5, "mDef": 14, "speed": 33, "atkRange": 3, "vision": 4, "maxEnergy": 120}, "skillIds": ["fireball"], "passiveIds": []},
-  {"id": "scout", "name": "斥候", "race": "merfolk", "stats": {"maxHp": 80, "pAtk": 18, "mAtk": 6, "pDef": 8, "mDef": 10, "speed": 45, "atkRange": 2, "vision": 5, "maxEnergy": 100}, "skillIds": ["frostTouch"], "passiveIds": []}
+  {"id": "warrior", "name": "戰士", "race": "human", "stats": {"maxHp": 120, "pAtk": 25, "mAtk": 0, "pDef": 15, "mDef": 8, "speed": 31, "atkRange": 1, "vision": 4, "maxEnergy": 100}, "skillIds": ["shieldBash", "warCry", "judgement"], "passiveIds": ["ironWill"]},
+  {"id": "archer", "name": "弓手", "race": "human", "stats": {"maxHp": 85, "pAtk": 20, "mAtk": 0, "pDef": 8, "mDef": 8, "speed": 42, "atkRange": 4, "vision": 5, "maxEnergy": 100}, "skillIds": ["piercingArrow", "eagleEye", "arrowRain"], "passiveIds": ["longShot"]},
+  {"id": "mage", "name": "法師", "race": "human", "stats": {"maxHp": 75, "pAtk": 0, "mAtk": 28, "pDef": 5, "mDef": 14, "speed": 33, "atkRange": 3, "vision": 4, "maxEnergy": 120}, "skillIds": ["fireball", "frostNova", "meteor"], "passiveIds": ["soulSiphon"]},
+  {"id": "scout", "name": "斥候", "race": "merfolk", "stats": {"maxHp": 80, "pAtk": 18, "mAtk": 6, "pDef": 8, "mDef": 10, "speed": 45, "atkRange": 2, "vision": 5, "maxEnergy": 100}, "skillIds": ["frostTouch", "tideLeap", "whirlpool"], "passiveIds": ["tidewalker"]},
+  {
+    "id": "darkEmperor", "name": "闇黑大帝", "race": "dark",
+    "stats": {"maxHp": 187, "pAtk": 4, "mAtk": 2, "pDef": 7, "mDef": 3, "speed": 22, "atkRange": 1, "vision": 4, "maxEnergy": 100},
+    "attackCost": 20, "energyRegen": 20, "taunt": 3,
+    "skillIds": ["vanish", "rebirth", "supremeEmperor"], "passiveIds": ["darkFear"],
+    "leaderEffect": {
+      "description": "同種族隊友物攻 +4、物防 +4、最大生命 +8；同種族敵軍物攻 −3（自身除外）",
+      "allies": {"pAtk": 4, "pDef": 4, "maxHp": 8},
+      "enemies": {"pAtk": -3}
+    }
+  },
+  {
+    "id": "nightWitch", "name": "夜霜巫師", "race": "dark",
+    "stats": {"maxHp": 204, "pAtk": 2, "mAtk": 6, "pDef": 6, "mDef": 3, "speed": 34, "atkRange": 4, "vision": 2, "maxEnergy": 110},
+    "attackCost": 15, "energyRegen": 30, "taunt": 1,
+    "skillIds": ["blizzard", "insight", "darkOverload"], "passiveIds": ["nightfall"],
+    "leaderEffect": {
+      "description": "同種族隊友速度 +15（自身除外）",
+      "allies": {"speed": 15}
+    }
+  }
 ]

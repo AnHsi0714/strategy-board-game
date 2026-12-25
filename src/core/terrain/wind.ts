@@ -9,7 +9,7 @@ import { DIR_VECTORS, add, inBounds, oppositeDir } from '../grid';
 import type { GameState } from '../state';
 import { unitAt } from '../state';
 import type { Perspective } from '../knowledge';
-import { knownTile, seesPos } from '../knowledge';
+import { knownTile, seesUnit } from '../knowledge';
 
 export interface WindInfo {
   dir: Dir;
@@ -42,7 +42,7 @@ export function effectiveWindAt(state: GameState, pos: Pos, query: WindQuery = {
     if (!tile.wind || tile.wind.dir !== base.dir) break; // 離開同向風區
     if (tile.terrainId === 'obstacle') blocks += 1;
     const u = unitAt(state, p);
-    if (u && u.id !== ignoreUnitId && seesPos(perspective, p)) blocks += 1;
+    if (u && u.id !== ignoreUnitId && seesUnit(perspective, u)) blocks += 1;
     p = add(p, back);
   }
   const level = Math.max(0, base.level - Math.floor(blocks / 2)) as WindInfo['level'];

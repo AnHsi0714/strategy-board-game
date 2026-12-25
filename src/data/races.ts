@@ -1,28 +1,65 @@
-// 種族與連容效果：同種族達一定數量觸發加成。（計畫書 3.1）
-// 具體種族名單與效果內容為開放問題（第 9 節），待角色名單確定後填入。
+// 種族與陣容效果：同種族存活數達門檻時，全體該種族單位獲得加成。（計畫書 3.1）
+// 只生效達成的最高階；存活數於每輪結束時更新。
 
-import type { EffectDef } from '../core/skills/effects';
+import type { TraitDef } from '../core/skills/defs';
 
 export interface RaceComboTier {
   /** 觸發所需同種族單位數 */
   count: number;
   name: string;
-  /** 以事件層插入的效果（TODO M7：與 passives 共用 TriggerDef） */
-  effects: EffectDef[];
+  description: string;
+  trait: TraitDef;
 }
 
 export interface RaceDef {
   id: string;
   name: string;
-  /** 適水性種族可通行水格 */
+  /** 適水性種族不會落水 */
   aquatic?: boolean;
   comboTiers: RaceComboTier[];
 }
 
 export const races: RaceDef[] = [
-  { id: 'human', name: '人類', comboTiers: [] },
-  { id: 'beast', name: '獸族', comboTiers: [] },
-  { id: 'merfolk', name: '海族', aquatic: true, comboTiers: [] },
+  {
+    id: 'human',
+    name: '人類',
+    comboTiers: [
+      { count: 3, name: '同袍 I', description: '物防與魔防 +3', trait: { modifiers: { pDef: 3, mDef: 3 } } },
+      { count: 5, name: '同袍 II', description: '物防與魔防 +6', trait: { modifiers: { pDef: 6, mDef: 6 } } },
+    ],
+  },
+  {
+    id: 'dark',
+    name: '闇黑族',
+    comboTiers: [],
+  },
+  {
+    id: 'beast',
+    name: '獸族',
+    comboTiers: [
+      { count: 2, name: '獵群 I', description: '物攻 +4', trait: { modifiers: { pAtk: 4 } } },
+      { count: 4, name: '獵群 II', description: '物攻 +8', trait: { modifiers: { pAtk: 8 } } },
+    ],
+  },
+  {
+    id: 'merfolk',
+    name: '海族',
+    aquatic: true,
+    comboTiers: [
+      {
+        count: 2,
+        name: '潮汐 I',
+        description: '回合開始時額外回復 5 能量',
+        trait: { triggers: [{ when: 'turnStart', effects: [{ type: 'energy', amount: { flat: 5 } }] }] },
+      },
+      {
+        count: 4,
+        name: '潮汐 II',
+        description: '回合開始時額外回復 10 能量',
+        trait: { triggers: [{ when: 'turnStart', effects: [{ type: 'energy', amount: { flat: 10 } }] }] },
+      },
+    ],
+  },
 ];
 
 export function raceDef(id: string): RaceDef | undefined {

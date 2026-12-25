@@ -10,6 +10,7 @@ import type { PlayerId, Unit } from './unit';
 import { effectiveStats } from './unit';
 import { blocksVision } from './terrain/terrain';
 import type { Perspective } from './knowledge';
+import { seesUnit } from './knowledge';
 
 const PLAYERS: PlayerId[] = ['A', 'B'];
 
@@ -83,7 +84,19 @@ export function visibleTiles(state: GameState, unit: Unit): Set<string> {
   return out;
 }
 
-/** 玩家總視野：所有存活單位視野的聯集；debugFullVision 開啟時全圖可見 */
+/** 玩家真實看得見的格子：所有存活單位視野與己方偵查區域的聯集 */
+function realTeamVision(state: GameState, owner: PlayerId): Set<string> {
+  const out = new Set<string>();
+  for (const u of aliveUnits(state, owner)) {
+    for (const key of visibleTiles(state, u)) out.add(key);
+  }
+  for (const z of state.zones) {
+    if (z.owner === owner && z.def.reveal) for (const p of z.tiles) out.add(posKey(p));
+  }
+  return out;
+}
+
+/** 玩家總視野：見 realTeamVision；debugFullVision 開啟時全圖可見 */
 export function teamVision(state: GameState, owner: PlayerId): Set<string> {
   const out = new Set<string>();
   if (state.config.debugFullVision) {
@@ -91,21 +104,27 @@ export function teamVision(state: GameState, owner: PlayerId): Set<string> {
       for (let x = 0; x < state.map.width; x++) out.add(posKey({ x, y }));
     return out;
   }
-  for (const u of aliveUnits(state, owner)) {
-    for (const key of visibleTiles(state, u)) out.add(key);
-  }
-  return out;
+  return realTeamVision(state, owner);
 }
 
 /** 該玩家的視角（看得見的格子＋地形記憶）；除錯全視野時回傳 null（全知） */
 export function perspectiveOf(state: GameState, owner: PlayerId): Perspective | null {
   if (state.config.debugFullVision) return null;
-  return { visible: teamVision(state, owner), memory: state.explored[owner] };
+  const trueSight = new Set<string>();
+  for (const z of state.zones) {
+    if (z.owner === owner && z.def.reveal) for (const p of z.tiles) trueSight.add(posKey(p));
+  }
+  return { owner, visible: teamVision(state, owner), trueSight, memory: state.explored[owner] };
 }
 
 /** 該玩家目前是否看得見此格 */
 export function canSee(state: GameState, owner: PlayerId, pos: Pos): boolean {
   return teamVision(state, owner).has(posKey(pos));
+}
+
+/** 該玩家目前是否看得見此單位（隱身的敵人即使在視野內也看不見） */
+export function canSeeUnit(state: GameState, owner: PlayerId, unit: Unit): boolean {
+  return seesUnit(perspectiveOf(state, owner), unit);
 }
 
 /**
@@ -115,11 +134,7 @@ export function canSee(state: GameState, owner: PlayerId, pos: Pos): boolean {
 export function updateExplored(state: GameState): void {
   for (const owner of PLAYERS) {
     const memory = state.explored[owner];
-    const seen = new Set<string>();
-    for (const u of aliveUnits(state, owner)) {
-      for (const key of visibleTiles(state, u)) seen.add(key);
-    }
-    for (const key of seen) {
+    for (const key of realTeamVision(state, owner)) {
       memory.set(key, { ...tileAt(state, parseKey(key)) });
     }
   }
@@ -136,5 +151,6 @@ export function registerVisionMemory(state: GameState): void {
   state.events.on('unitPushed', update);
   state.events.on('tileChanged', update);
   state.events.on('obstacleDamaged', update);
+  state.events.on('skillCast', update);
   updateExplored(state);
 }

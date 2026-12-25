@@ -15,7 +15,7 @@ import { terrainEntryCost } from './terrain/terrain';
 import { effectiveWindAt, windStepModifier } from './terrain/wind';
 import { flowStepModifier } from './terrain/water';
 import type { Perspective } from './knowledge';
-import { knownTile, seesPos } from './knowledge';
+import { knownTile, seesUnit } from './knowledge';
 import { perspectiveOf } from './vision';
 
 /**
@@ -34,7 +34,7 @@ export function stepCost(
   if (!isFinite(base)) return Infinity;
   // 佔位規則：有存活單位的格不可進入（看不見的敵人除外）。TODO: 友軍是否可穿越（開放問題）
   const occupant = unitAt(state, to);
-  if (occupant && (occupant.owner === unit.owner || seesPos(perspective, to))) return Infinity;
+  if (occupant && seesUnit(perspective, occupant)) return Infinity;
 
   const dir = stepDir(from, to);
   if (!dir) return Infinity;

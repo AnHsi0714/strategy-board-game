@@ -244,7 +244,7 @@ describe('M5 地形轉換與地圖載入', () => {
   it('terrainTransform 效果原子作用在目標格', () => {
     const target = makeUnit('B', { x: 0, y: 0 });
     const state = makeState(['*.'], [target]);
-    applyEffect(state, { type: 'terrainTransform', tag: 'heat' }, undefined, { unit: target, pos: target.pos });
+    applyEffect(state, { type: 'terrainTransform', tag: 'heat' }, { unit: target, pos: target.pos });
     expect(tileAt(state, { x: 0, y: 0 }).terrainId).toBe('water');
   });
 

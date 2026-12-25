@@ -1,42 +1,39 @@
-// 主動技流程：目標選擇 → 驗證（距離/視野/能量/CD/次數）→ 消耗 → 效果依序執行。
+// 主動技流程：驗證（狀態/CD/次數/能量/目標）→ 消耗 → 效果依序執行。
 // 技能定義為資料驅動（skills.json）。
 
-import skillsJson from '../../data/skills.json';
 import type { Pos } from '../grid';
-import { distance } from '../grid';
+import { manhattan } from '../grid';
 import type { GameState } from '../state';
 import { unitById } from '../state';
 import type { Unit } from '../unit';
-import { type EffectDef, applyEffect } from './effects';
-import { canSee } from '../vision';
+import { isAlive } from '../unit';
+import { canStandOn } from '../terrain/terrain';
+import { canSeeUnit, perspectiveOf } from '../vision';
+import type { ActiveSkillDef } from './defs';
+import { skillDef } from './defs';
+import { applyEffect } from './effects';
+import { affectedTiles, affectedUnits, affectsUnit, targetTileError } from './targeting';
+import { preventingStatus } from './traits';
 
-export interface TargetingDef {
-  type: 'self' | 'unit' | 'tile' | 'area';
-  range: number;
-  shape?: 'point' | 'diamond' | 'line' | 'cross';
-  radius?: number;
-  needsVision: boolean;
+function teleports(def: ActiveSkillDef): boolean {
+  return def.effects.some((e) => e.type === 'displace' && e.mode === 'teleport');
 }
 
-export interface SkillDef {
-  id: string;
-  name: string;
-  kind: 'active' | 'passive';
-  isUltimate?: boolean;
-  cost: number; // 能量消耗
-  cd: number;
-  charges?: number; // 使用次數上限（可選）
-  targeting: TargetingDef;
-  effects: EffectDef[];
-  // trigger?: TriggerDef — 被動技，見 passives.ts
-}
-
-const registry = new Map<string, SkillDef>((skillsJson as SkillDef[]).map((s) => [s.id, s]));
-
-export function skillDef(id: string): SkillDef {
-  const def = registry.get(id);
-  if (!def) throw new Error(`未定義的技能：${id}`);
-  return def;
+/** 不論目標為何，此技能目前無法施放的原因；可施放則為 null */
+export function castBlockReason(caster: Unit, skillId: string): string | null {
+  const instance = caster.skills.find((s) => s.skillId === skillId);
+  if (!instance) return '單位未持有此技能';
+  const def = skillDef(skillId);
+  if (def.kind !== 'active') return '被動技不可主動施放';
+  const silenced = preventingStatus(caster, 'skill');
+  if (silenced) return `${silenced.name}中，無法施放技能`;
+  const rooted = teleports(def) ? preventingStatus(caster, 'move') : undefined;
+  if (rooted) return `${rooted.name}中，無法位移`;
+  if (instance.cd > 0) return 'CD 未轉好';
+  if (instance.chargesLeft !== undefined && instance.chargesLeft <= 0) return '次數已用盡';
+  // TODO(M10): 搬運目標時能量消耗 ×carrierEnergyCostMult
+  if (caster.energy < def.cost) return '能量不足';
+  return null;
 }
 
 export function castSkill(
@@ -45,44 +42,57 @@ export function castSkill(
   skillId: string,
   target: Pos | string,
 ): { ok: boolean; error?: string } {
-  const instance = caster.skills.find((s) => s.skillId === skillId);
-  if (!instance) return { ok: false, error: '單位未持有此技能' };
+  const blocked = castBlockReason(caster, skillId);
+  if (blocked) return { ok: false, error: blocked };
   const def = skillDef(skillId);
+  const instance = caster.skills.find((s) => s.skillId === skillId);
+  if (def.kind !== 'active' || !instance) return { ok: false, error: '技能無法施放' };
 
-  if (def.kind !== 'active') return { ok: false, error: '被動技不可主動施放' };
-  if (instance.cd > 0) return { ok: false, error: 'CD 未轉好' };
-  if (instance.chargesLeft !== undefined && instance.chargesLeft <= 0) {
-    return { ok: false, error: '次數已用盡' };
-  }
-  if (caster.energy < def.cost) return { ok: false, error: '能量不足' };
-  // TODO(3.8 搶奪戰): 搬運目標時能量消耗 ×carrierEnergyCostMult
-
-  // 解析目標
   const targetUnit = typeof target === 'string' ? unitById(state, target) : undefined;
-  const targetPos: Pos | undefined = typeof target === 'string' ? targetUnit?.pos : target;
-  if (!targetPos) return { ok: false, error: '目標無效' };
+  let center: Pos | undefined = typeof target === 'string' ? targetUnit?.pos : target;
+  if (def.targeting.type === 'self') center = caster.pos;
+  if (!center) return { ok: false, error: '目標無效' };
+  center = { ...center };
 
-  if (def.targeting.type !== 'self') {
-    if (distance(caster.pos, targetPos, state.config.rangeMetric) > def.targeting.range) {
-      return { ok: false, error: '超出施放距離' };
-    }
-    if (def.targeting.needsVision && !canSee(state, caster.owner, targetPos)) {
-      return { ok: false, error: '看不見目標' };
+  const tileError = targetTileError(state, caster, def, center, perspectiveOf(state, caster.owner));
+  if (tileError) return { ok: false, error: tileError };
+  if (def.targeting.type === 'unit') {
+    if (!targetUnit || !isAlive(targetUnit)) return { ok: false, error: '此技能需指定單位目標' };
+    if (def.targeting.needsVision && !canSeeUnit(state, caster.owner, targetUnit)) return { ok: false, error: '看不見目標' };
+    if (!affectsUnit(def, caster, targetUnit)) {
+      return { ok: false, error: `此技能只能指定${def.targeting.affects === 'allies' ? '友軍' : '敵人'}` };
     }
   }
-  // TODO(M7): area 形狀（diamond/line/cross + radius）展開多目標
+  if (teleports(def) && !canStandOn(state, center, caster)) return { ok: false, error: '目標格無法站立' };
 
-  // 消耗
   caster.energy -= def.cost;
   instance.cd = def.cd;
   if (instance.chargesLeft !== undefined) instance.chargesLeft -= 1;
 
+  const tiles = affectedTiles(state, caster, def, center);
+  const units = affectedUnits(state, caster, def, tiles);
+  // 範圍技以落點為中心推拉，其餘以施放者為準
+  const origin = def.targeting.type === 'area' && def.targeting.shape !== 'line' ? center : { ...caster.pos };
+
   for (const effect of def.effects) {
-    applyEffect(state, effect, caster, {
-      unit: def.targeting.type === 'self' ? caster : targetUnit,
-      pos: targetPos,
-    });
+    if (effect.on === 'self') {
+      applyEffect(state, effect, { caster, unit: caster, pos: caster.pos, origin });
+    } else if (effect.type === 'zone') {
+      applyEffect(state, effect, { caster, pos: center, origin, tiles });
+    } else if (effect.type === 'terrainTransform') {
+      for (const pos of tiles) applyEffect(state, effect, { caster, pos, origin });
+    } else if (effect.type === 'displace' && effect.mode === 'teleport') {
+      applyEffect(state, effect, { caster, pos: center, origin });
+    } else {
+      const ordered = [...units];
+      if (effect.type === 'displace') {
+        // 推要從最外圍、拉要從最內圈開始，同一直線上的單位才不會互相卡住
+        const sign = effect.mode === 'push' ? -1 : 1;
+        ordered.sort((a, b) => sign * (manhattan(a.pos, origin) - manhattan(b.pos, origin)));
+      }
+      for (const unit of ordered) applyEffect(state, effect, { caster, unit, pos: unit.pos, origin });
+    }
   }
-  state.events.emit('skillCast', { caster, skillId, target }, state);
+  state.events.emit('skillCast', { caster, skillId, target, tiles }, state);
   return { ok: true };
 }

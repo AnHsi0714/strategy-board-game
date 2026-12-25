@@ -1,25 +1,137 @@
-// 被動技：訂閱事件 → 條件 → 效果。每角色 1 個固定被動；
-// 種族連容效果、裝備附帶被動也走同一套機制。（計畫書 3.5）
+// 特性的事件掛勾：被動技、狀態、種族陣容效果都由此訂閱事件 → 判定條件 → 執行效果。（計畫書 3.5）
 
-import type { GameEventName } from '../events';
+import { distance } from '../grid';
 import type { GameState } from '../state';
-import type { EffectDef } from './effects';
+import { aliveUnits, tileAt, unitById } from '../state';
+import type { PlayerId, Unit } from '../unit';
+import { effectiveStats, isAlive, syncMaxHp } from '../unit';
+import type { ConditionDef, DamageModDef, StatusDef, TriggerDef } from './defs';
+import { skillDef, statusDef } from './defs';
+import { applyEffect, endStatus } from './effects';
+import { isStealthed, refreshRaceCounts, traitsOf } from './traits';
+import { clearZonesOf, tickZones } from './zones';
 
-export interface TriggerDef {
-  event: GameEventName;
-  /** 條件識別字＋參數，由 condition registry 解讀。TODO(M7) 定義條件詞彙表 */
-  condition?: { id: string; params?: Record<string, unknown> };
-  effects: EffectDef[];
+function conditionMet(state: GameState, c: ConditionDef | undefined, holder: Unit, other?: Unit): boolean {
+  if (!c) return true;
+  if (c.hpBelowPct !== undefined && (holder.hp / effectiveStats(holder, state).maxHp) * 100 >= c.hpBelowPct) return false;
+  if (c.onTerrain && !c.onTerrain.includes(tileAt(state, holder.pos).terrainId)) return false;
+  if (c.stealthed !== undefined && isStealthed(holder) !== c.stealthed) return false;
+  if (c.minDistance !== undefined) {
+    if (!other || distance(holder.pos, other.pos, state.config.rangeMetric) < c.minDistance) return false;
+  }
+  return true;
 }
 
-export interface PassiveDef {
-  id: string;
-  name: string;
-  trigger: TriggerDef;
+function runTriggers(state: GameState, when: TriggerDef['when'], holder: Unit, other?: Unit): void {
+  for (const { trait, source } of traitsOf(state, holder)) {
+    for (const trigger of trait.triggers ?? []) {
+      if (trigger.when !== when) continue;
+      for (const effect of trigger.effects) {
+        if (!isAlive(holder)) return;
+        if (!conditionMet(state, trigger.condition, holder, other)) break;
+        const unit = effect.on === 'other' ? other : holder;
+        applyEffect(state, effect, { caster: source, unit, pos: unit?.pos, indirect: true });
+      }
+    }
+  }
 }
 
-/**
- * TODO(M7): 載入被動定義、為每個持有單位訂閱對應事件、
- * 條件判定後以 applyEffect 執行；單位陣亡時解除訂閱。
- */
-export function registerPassives(_state: GameState): void {}
+function damagePct(state: GameState, role: DamageModDef['role'], kind: string, holder: Unit, other?: Unit): number {
+  let pct = 0;
+  for (const { trait } of traitsOf(state, holder)) {
+    for (const mod of trait.damageMods ?? []) {
+      if (mod.role !== role || (mod.kind && mod.kind !== kind)) continue;
+      if (conditionMet(state, mod.condition, holder, other)) pct += mod.pct;
+    }
+  }
+  return pct;
+}
+
+/** 倒數屬於此時機的狀態（tick 省略＝整輪結束），到期者結束 */
+function tickStatuses(state: GameState, unit: Unit, tick?: StatusDef['tick']): void {
+  // 先全部倒數再逐一結束：結束效果新加上的狀態不該在同一時機就被扣掉
+  const due = unit.statuses.filter((s) => s.duration > 0 && statusDef(s.id).tick === tick);
+  for (const s of due) s.duration -= 1;
+  for (const s of due) if (s.duration === 0) endStatus(state, unit, s);
+}
+
+function clearDeadLeaders(state: GameState): void {
+  for (const owner of ['A', 'B'] satisfies PlayerId[]) {
+    const leaderId = state.leaders[owner];
+    const leader = leaderId ? unitById(state, leaderId) : undefined;
+    if (leader && !isAlive(leader)) {
+      delete state.leaders[owner];
+      for (const u of aliveUnits(state)) syncMaxHp(state, u);
+    }
+  }
+}
+
+/** 需在第一輪開始前、registerVisionMemory 之前呼叫：首輪的護盾才會計入種族陣容加成，開局效果（如視野降低）也不會先被記進地形記憶 */
+export function registerPassives(state: GameState): void {
+  refreshRaceCounts(state);
+  for (const u of aliveUnits(state)) syncMaxHp(state, u);
+  for (const u of aliveUnits(state)) runTriggers(state, 'battleStart', u);
+
+  state.events.on('beforeDamage', (ev, s) => {
+    if (traitsOf(s, ev.target).some(({ trait }) => trait.invulnerable)) {
+      ev.cancelled = true;
+      return;
+    }
+    if (ev.kind === 'true') return;
+    let pct = damagePct(s, 'taken', ev.kind, ev.target, ev.source);
+    // 灼燒等間接傷害不是施放者當下打出的，不吃「造成傷害」加成
+    if (ev.source && !ev.indirect) pct += damagePct(s, 'dealt', ev.kind, ev.source, ev.target);
+    if (pct !== 0) ev.amount = Math.max(0, Math.round(ev.amount * (1 + pct / 100)));
+  });
+
+  state.events.on('lethalDamage', (ev, s) => {
+    for (const inst of ev.target.skills) {
+      const def = skillDef(inst.skillId);
+      if (def.kind !== 'passive' || !def.onLethal || inst.cd > 0) continue;
+      ev.prevented = true;
+      inst.cd = def.cd ?? 0;
+      for (const effect of def.onLethal) {
+        applyEffect(s, effect, { caster: ev.target, unit: ev.target, pos: ev.target.pos, indirect: true });
+      }
+      return;
+    }
+  });
+
+  state.events.on('basicAttacked', ({ attacker, target }, s) => runTriggers(s, 'basicAttack', attacker, target));
+  state.events.on('unitRevived', ({ unit }, s) => runTriggers(s, 'revive', unit));
+  state.events.on('beforeTurnStart', ({ unit }, s) => {
+    tickStatuses(s, unit, 'turnStart');
+    tickZones(s, unit);
+  });
+  state.events.on('skillCast', ({ caster }, s) => {
+    if (caster && isAlive(caster)) runTriggers(s, 'skillCast', caster);
+  });
+  state.events.on('unitTurnStart', ({ unit }, s) => runTriggers(s, 'turnStart', unit));
+  state.events.on('unitKilled', ({ unit, killer }, s) => {
+    clearZonesOf(s, unit.id);
+    if (killer && killer.owner !== unit.owner) runTriggers(s, 'kill', killer, unit);
+  });
+
+  state.events.on('barrierBroken', ({ unit, status }, s) => {
+    const onBreak = statusDef(status.id).onBreak;
+    if (!onBreak || (status.turnsHeld ?? 0) < onBreak.afterTurns) return;
+    const caster = status.sourceId ? unitById(s, status.sourceId) : undefined;
+    for (const effect of onBreak.effects) applyEffect(s, effect, { caster, unit, pos: unit.pos, indirect: true });
+  });
+
+  state.events.on('unitTurnEnd', ({ unit }, s) => {
+    for (const st of unit.statuses) if (statusDef(st.id).onBreak) st.turnsHeld = (st.turnsHeld ?? 0) + 1;
+    runTriggers(s, 'turnEnd', unit);
+    unit.statuses = unit.statuses.filter((st) => !statusDef(st.id).endsAfterTurn);
+    tickStatuses(s, unit, 'turnEnd');
+    clearDeadLeaders(s);
+  });
+
+  // 先觸發再倒數，持續 N 輪的灼燒才會確實燒 N 次；最後才依存活數更新陣容
+  state.events.on('roundEnd', (_ev, s) => {
+    for (const u of aliveUnits(s)) runTriggers(s, 'roundEnd', u);
+    for (const u of aliveUnits(s)) tickStatuses(s, u);
+    refreshRaceCounts(s);
+    clearDeadLeaders(s);
+  });
+}

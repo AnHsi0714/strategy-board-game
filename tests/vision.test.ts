@@ -156,7 +156,7 @@ describe('M6 迷霧資訊不外洩', () => {
     // 兩人所站的格子在迷霧中（只有記憶），其餘看得見
     const visible = new Set(['0,0', '3,0', '4,0', '5,0']);
     const memory = new Map(['1,0', '2,0'].map((k) => [k, { ...state.map.tiles[0][Number(k[0])] }]));
-    expect(effectiveWindAt(state, { x: 3, y: 0 }, { perspective: { visible, memory } })!.level).toBe(4);
+    expect(effectiveWindAt(state, { x: 3, y: 0 }, { perspective: { owner: 'A', visible, trueSight: new Set(), memory } })!.level).toBe(4);
   });
 
   it('看不見時發生的地形變化不會更新記憶，重新看見才更新', () => {

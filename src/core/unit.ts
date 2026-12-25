@@ -3,6 +3,8 @@
 import type { Pos } from './grid';
 import type { GameState } from './state';
 import { terrainSpeedModifier } from './terrain/snow';
+import type { LeaderEffectDef } from './skills/defs';
+import { traitsOf } from './skills/traits';
 
 export type PlayerId = 'A' | 'B';
 
@@ -21,9 +23,16 @@ export interface UnitStats {
 
 export interface StatusInstance {
   id: string;
-  /** 剩餘輪數；-1 = 永久 */
+  /** 剩餘輪數（狀態定義有 tick 時為持有者的回合數）；-1 = 永久 */
   duration: number;
-  data?: Record<string, unknown>;
+  /** 可疊加狀態的層數；省略 = 1 */
+  stacks?: number;
+  /** 施加者（持續傷害的擊殺歸屬） */
+  sourceId?: string;
+  /** 剩餘的特殊護盾量（見 StatusDef.barrier） */
+  barrier?: number;
+  /** 帶 onBreak 的狀態已經過持有者幾個回合結束 */
+  turnsHeld?: number;
 }
 
 export interface SkillInstance {
@@ -50,6 +59,16 @@ export interface Unit {
   statuses: StatusInstance[];
   skills: SkillInstance[];
   passiveIds: string[];
+  /** 普攻消耗的能量 */
+  attackCost: number;
+  /** 每回合回復的能量；省略＝config.energyRegenPerTurn */
+  energyRegen?: number;
+  /** 嘲諷值：規則未定，目前只供顯示 */
+  taunt: number;
+  /** 擔任隊長時的光環（見 GameState.leaders） */
+  leaderEffect?: LeaderEffectDef;
+  /** 上次同步時的生命上限，用來算出上限的變化量（見 syncMaxHp） */
+  syncedMaxHp: number;
   gold: number; // 金幣歸屬方式為開放問題（計畫書第 9 節），暫記在單位上
   items: string[];
   drownCount: number;
@@ -61,7 +80,8 @@ export interface Unit {
 let unitSeq = 0;
 
 export function createUnit(
-  params: Pick<Unit, 'owner' | 'name' | 'race' | 'base' | 'pos'> & Partial<Pick<Unit, 'id' | 'skills' | 'passiveIds' | 'classId'>>,
+  params: Pick<Unit, 'owner' | 'name' | 'race' | 'base' | 'pos'> & 
+    Partial<Pick<Unit, 'id' | 'skills' | 'passiveIds' | 'classId' | 'attackCost' | 'energyRegen' | 'taunt' | 'leaderEffect'>>,
 ): Unit {
   return {
     id: params.id ?? `u${++unitSeq}`,
@@ -78,6 +98,11 @@ export function createUnit(
     statuses: [],
     skills: params.skills ?? [],
     passiveIds: params.passiveIds ?? [],
+    attackCost: params.attackCost ?? 0,
+    energyRegen: params.energyRegen,
+    taunt: params.taunt ?? 0,
+    leaderEffect: params.leaderEffect,
+    syncedMaxHp: params.base.maxHp,
     gold: 0,
     items: [],
     drownCount: 0,
@@ -88,17 +113,57 @@ export function isAlive(u: Unit): boolean {
   return u.hp > 0;
 }
 
+/** 身上所有特殊護盾的剩餘總量 */
+export function barrierTotal(u: Unit): number {
+  return u.statuses.reduce((sum, s) => sum + (s.barrier ?? 0), 0);
+}
+
 /**
  * 最終屬性 = base → 裝備 → 被動 → 狀態 → 地形，疊加順序固定。
  * TODO(M8): 裝備 modifiers 疊加
- * TODO(M7): 被動技屬性修正
- * TODO(M7): 狀態（buff/debuff）修正
+ * 被動（含種族陣容、隊長光環）與狀態的修正由 traitsOf 依序提供。
  * 地形修正：冰 +10 速度、雪 −10/−20/−30（依站立格）。TODO(M10): 搬運目標 −10
  */
 export function effectiveStats(u: Unit, state: GameState): UnitStats {
   const s = { ...u.base };
-  s.speed = Math.max(0, s.speed + terrainSpeedModifier(state, u.pos));
+  for (const { trait, stacks } of traitsOf(state, u)) {
+    const m = trait.modifiers;
+    if (!m) continue;
+    s.maxHp += (m.maxHp ?? 0) * stacks;
+    s.pAtk += (m.pAtk ?? 0) * stacks;
+    s.mAtk += (m.mAtk ?? 0) * stacks;
+    s.pDef += (m.pDef ?? 0) * stacks;
+    s.mDef += (m.mDef ?? 0) * stacks;
+    s.speed += (m.speed ?? 0) * stacks;
+    s.atkRange += (m.atkRange ?? 0) * stacks;
+    s.vision += (m.vision ?? 0) * stacks;
+  }
+  s.speed += terrainSpeedModifier(state, u.pos);
+
+  s.maxHp = Math.max(1, s.maxHp);
+  s.pAtk = Math.max(0, s.pAtk);
+  s.mAtk = Math.max(0, s.mAtk);
+  s.pDef = Math.max(0, s.pDef);
+  s.mDef = Math.max(0, s.mDef);
+  s.speed = Math.max(0, s.speed);
+  s.atkRange = clampRadius(s.atkRange);
+  s.vision = clampRadius(s.vision);
   return s;
+}
+
+/** 生命上限改變後調整目前生命：上限增加時同量增加，減少時只截掉超出的部分 */
+export function syncMaxHp(state: GameState, unit: Unit): void {
+  if (!isAlive(unit)) return;
+  const { maxHp } = effectiveStats(unit, state);
+  unit.hp = Math.min(maxHp, unit.hp + Math.max(0, maxHp - unit.syncedMaxHp));
+  unit.syncedMaxHp = maxHp;
+}
+
+/** 攻擊範圍與視野的上限（計畫書 3.1） */
+const MAX_RADIUS = 6;
+
+function clampRadius(v: number): number {
+  return Math.max(0, Math.min(MAX_RADIUS, v));
 }
 
 /** 每回合移動點數（浮點）：speed / 10 */

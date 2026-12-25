@@ -119,13 +119,16 @@ export function startNextRound(state: GameState): void {
 
 /** 單人回合開始：技能 CD−1、護盾重置、能量自動回復 */
 export function beginUnitTurn(state: GameState, unit: Unit): void {
+  state.events.emit('beforeTurnStart', { unit }, state);
   for (const s of unit.skills) {
     if (s.cd > 0) s.cd -= 1;
   }
   resetTurnShields(state, unit);
   const stats = effectiveStats(unit, state);
-  unit.energy = Math.min(stats.maxEnergy, unit.energy + state.config.energyRegenPerTurn);
+  unit.energy = Math.min(stats.maxEnergy, unit.energy + (unit.energyRegen ?? state.config.energyRegenPerTurn));
   state.events.emit('unitTurnStart', { unit }, state);
+  // 回合開始的觸發效果可能致死，輪到死者會卡住流程
+  if (!isAlive(unit)) endUnitTurn(state);
 }
 
 /**

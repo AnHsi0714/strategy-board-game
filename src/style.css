@@ -285,6 +285,8 @@ body {
 .chip-done { color: #c0c6d0; background: #3a3030; }
 .chip-race { color: #c8d0dc; }
 .chip-warn { color: #ffd0a0; background: #4a2e1a; }
+.chip-buff { color: #b0f0c0; background: #1e3d2a; }
+.chip-debuff { color: #ffb0a8; background: #4a2020; }
 .chips { flex-wrap: wrap; }
 
 .bar {
@@ -357,9 +359,10 @@ body {
 
 .skill-btn {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 2px 8px;
   padding: 7px 10px;
   background: linear-gradient(180deg, #2f3846, #262d38);
   color: var(--text);
@@ -385,6 +388,8 @@ body {
 }
 .skill-btn.ult { border-color: #a07ad8; }
 .skill-name { font-weight: 700; }
+.skill-name small { margin-left: 6px; font-size: 10px; font-weight: 400; color: #b79ae8; }
+.skill-desc { flex-basis: 100%; font-size: 11px; line-height: 1.45; color: var(--muted); }
 .skill-info {
   display: flex;
   gap: 6px;
@@ -394,9 +399,10 @@ body {
 .skill-info .cost { color: #ffe680; }
 .skill-info .cd.on { color: #ff9a8a; }
 .skill-passive {
+  display: flex;
+  flex-wrap: wrap;
   font-size: 12px;
-  color: var(--muted);
-  padding: 2px 4px;
+  padding: 4px 10px;
 }
 
 #hud-endturn {

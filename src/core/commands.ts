@@ -12,7 +12,10 @@ import type { MoveInterruptReason } from './events';
 import { attackObstacle, basicAttack } from './combat';
 import { endUnitTurn } from './turnOrder';
 import { castSkill } from './skills/skillSystem';
-import { canSee } from './vision';
+import { endStatus } from './skills/effects';
+import { statusDef } from './skills/defs';
+import { isStealthed, preventingStatus } from './skills/traits';
+import { canSee, canSeeUnit } from './vision';
 
 export type Command =
   | { kind: 'move'; unitId: string; path: Pos[] }
@@ -20,6 +23,8 @@ export type Command =
   | { kind: 'attackTile'; unitId: string; pos: Pos }
   | { kind: 'skill'; unitId: string; skillId: string; target: Pos | string }
   | { kind: 'fieldSkill'; player: PlayerId; skillId: string; target: Pos | string }
+  /** 提前結束隱身，不耗行動 */
+  | { kind: 'endStealth'; unitId: string }
   | { kind: 'endTurn'; unitId: string };
 
 export interface CommandResult {
@@ -33,6 +38,13 @@ export interface TurnContext {
   hasActed: boolean; // 普攻或主動技擇一
 }
 
+/** 不論目標為何，此單位目前無法普攻的原因；可普攻則為 null */
+export function attackBlockReason(unit: Unit): string | null {
+  const status = preventingStatus(unit, 'attack');
+  if (status) return `${status.name}中，無法攻擊`;
+  return unit.energy < unit.attackCost ? '能量不足' : null;
+}
+
 export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext): CommandResult {
   // TODO(M9): 於此檢查「時空干涉」中斷請求佇列
 
@@ -40,6 +52,8 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
     case 'move': {
       const unit = unitById(state, cmd.unitId);
       if (!unit || !isAlive(unit)) return { ok: false, error: '單位不存在或已陣亡' };
+      const rooted = preventingStatus(unit, 'move');
+      if (rooted) return { ok: false, error: `${rooted.name}中，無法移動` };
       if (cmd.path.length < 2) return { ok: false, error: '路徑無效' };
       if (!eq(cmd.path[0], unit.pos)) return { ok: false, error: '路徑起點不符' };
 
@@ -87,12 +101,15 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
       if (!unit || !isAlive(unit)) return { ok: false, error: '單位不存在或已陣亡' };
       if (!target || !isAlive(target)) return { ok: false, error: '目標不存在或已陣亡' };
       if (ctx.hasActed) return { ok: false, error: '本回合已行動' };
+      const blocked = attackBlockReason(unit);
+      if (blocked) return { ok: false, error: blocked };
       const stats = effectiveStats(unit, state);
       if (stats.atkRange <= 0) return { ok: false, error: '此單位無法攻擊' };
       if (distance(unit.pos, target.pos, state.config.rangeMetric) > stats.atkRange) {
         return { ok: false, error: '超出攻擊範圍' };
       }
-      if (!canSee(state, unit.owner, target.pos)) return { ok: false, error: '看不見目標' };
+      if (!canSeeUnit(state, unit.owner, target)) return { ok: false, error: '看不見目標' };
+      unit.energy -= unit.attackCost;
       basicAttack(state, unit, target);
       ctx.hasActed = true;
       return { ok: true };
@@ -102,6 +119,8 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
       const unit = unitById(state, cmd.unitId);
       if (!unit || !isAlive(unit)) return { ok: false, error: '單位不存在或已陣亡' };
       if (ctx.hasActed) return { ok: false, error: '本回合已行動' };
+      const blocked = attackBlockReason(unit);
+      if (blocked) return { ok: false, error: blocked };
       if (!inBounds(cmd.pos, state.map.width, state.map.height)) return { ok: false, error: '座標出界' };
       if (tileAt(state, cmd.pos).terrainId !== 'obstacle') return { ok: false, error: '該格不是障礙物' };
       const stats = effectiveStats(unit, state);
@@ -110,6 +129,7 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
         return { ok: false, error: '超出攻擊範圍' };
       }
       if (!canSee(state, unit.owner, cmd.pos)) return { ok: false, error: '看不見目標' };
+      unit.energy -= unit.attackCost;
       attackObstacle(state, unit, cmd.pos);
       ctx.hasActed = true;
       return { ok: true };
@@ -121,12 +141,22 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
       if (ctx.hasActed) return { ok: false, error: '本回合已行動' };
       const result = castSkill(state, unit, cmd.skillId, cmd.target);
       if (result.ok) ctx.hasActed = true;
+      // 技能效果可能作用於自己而致死，輪到死者會卡住流程
+      if (!isAlive(unit)) endUnitTurn(state);
       return result;
     }
 
     case 'fieldSkill': {
       // TODO(M9): 戰場技能（治療／傳送／時空干涉…），次數與能量檢查
       return { ok: false, error: '戰場技能尚未實作' };
+    }
+
+    case 'endStealth': {
+      const unit = unitById(state, cmd.unitId);
+      if (!unit || !isAlive(unit)) return { ok: false, error: '單位不存在或已陣亡' };
+      if (!isStealthed(unit)) return { ok: false, error: '目前沒有隱身' };
+      for (const s of unit.statuses.filter((st) => statusDef(st.id).stealth)) endStatus(state, unit, s);
+      return { ok: true };
     }
 
     case 'endTurn': {

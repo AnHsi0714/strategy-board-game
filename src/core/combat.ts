@@ -7,14 +7,16 @@ import type { DamageKind } from './events';
 import type { Pos } from './grid';
 import type { GameState } from './state';
 import { tileAt } from './state';
-import type { Unit } from './unit';
-import { effectiveStats, isAlive } from './unit';
+import type { StatusInstance, Unit } from './unit';
+import { barrierTotal, effectiveStats, isAlive } from './unit';
 
 export interface DamageInput {
   source?: Unit;
   target: Unit;
   kind: DamageKind;
   amount: number;
+  /** 由被動或狀態觸發（如灼燒），非直接攻擊 */
+  indirect?: boolean;
 }
 
 export interface DamageResult {
@@ -38,6 +40,7 @@ export function resolveDamage(state: GameState, input: DamageInput): DamageResul
     kind: input.kind,
     amount: input.amount,
     cancelled: false,
+    indirect: input.indirect,
   };
   state.events.emit('beforeDamage', ev, state);
   if (ev.cancelled) {
@@ -48,14 +51,38 @@ export function resolveDamage(state: GameState, input: DamageInput): DamageResul
   let remaining = Math.max(0, ev.amount);
   let shieldAbsorbed = 0;
 
+  const barrier = ev.kind === 'true' ? 0 : barrierTotal(target);
+  const shield = barrier + (ev.kind === 'physical' ? target.pShield : ev.kind === 'magic' ? target.mShield : 0);
+  if (remaining > 0 && remaining - shield >= target.hp) {
+    const lethal = { source: ev.source, target, prevented: false };
+    state.events.emit('lethalDamage', lethal, state);
+    if (lethal.prevented) return { shieldAbsorbed: 0, hpDamage: 0, killed: false, cancelled: true };
+  }
+
+  // 特殊護盾先扣（先獲得的先扣），打光的直接移除
+  const broken: StatusInstance[] = [];
+  if (barrier > 0) {
+    for (const s of target.statuses) {
+      if (!s.barrier || remaining <= 0) continue;
+      const absorbed = Math.min(s.barrier, remaining);
+      s.barrier -= absorbed;
+      shieldAbsorbed += absorbed;
+      remaining -= absorbed;
+      if (s.barrier === 0) broken.push(s);
+    }
+    target.statuses = target.statuses.filter((s) => s.barrier !== 0);
+  }
+
   if (ev.kind === 'physical') {
-    shieldAbsorbed = Math.min(target.pShield, remaining);
-    target.pShield -= shieldAbsorbed;
-    remaining -= shieldAbsorbed;
+    const absorbed = Math.min(target.pShield, remaining);
+    target.pShield -= absorbed;
+    shieldAbsorbed += absorbed;
+    remaining -= absorbed;
   } else if (ev.kind === 'magic') {
-    shieldAbsorbed = Math.min(target.mShield, remaining);
-    target.mShield -= shieldAbsorbed;
-    remaining -= shieldAbsorbed;
+    const absorbed = Math.min(target.mShield, remaining);
+    target.mShield -= absorbed;
+    shieldAbsorbed += absorbed;
+    remaining -= absorbed;
   }
   // true damage：無視護盾直接扣血
 
@@ -64,7 +91,7 @@ export function resolveDamage(state: GameState, input: DamageInput): DamageResul
 
   state.events.emit(
     'afterDamage',
-    { source: ev.source, target, kind: ev.kind, hpDamage, shieldAbsorbed },
+    { source: ev.source, target, kind: ev.kind, hpDamage, shieldAbsorbed, indirect: ev.indirect },
     state,
   );
 
@@ -73,6 +100,7 @@ export function resolveDamage(state: GameState, input: DamageInput): DamageResul
     state.turnQueue.remove(target.id);
     state.events.emit('unitKilled', { unit: target, killer: ev.source }, state);
   }
+  for (const status of broken) state.events.emit('barrierBroken', { unit: target, status }, state);
   return { shieldAbsorbed, hpDamage, killed, cancelled: false };
 }
 
@@ -84,6 +112,7 @@ export function basicAttack(state: GameState, attacker: Unit, target: Unit): Dam
   if (isAlive(target)) {
     results.push(resolveDamage(state, { source: attacker, target, kind: 'magic', amount: stats.mAtk }));
   }
+  state.events.emit('basicAttacked', { attacker, target }, state);
   return results;
 }
 

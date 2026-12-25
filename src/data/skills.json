@@ -1,46 +1,288 @@
 [
   {
+    "id": "aquatic",
+    "name": "適水",
+    "description": "在水中不會落水",
+    "kind": "passive"
+  },
+
+  {
+    "id": "ironWill",
+    "name": "堅毅",
+    "description": "生命低於 50% 時，受到的物理與魔法傷害 −20%",
+    "kind": "passive",
+    "damageMods": [{ "role": "taken", "pct": -20, "condition": { "hpBelowPct": 50 } }]
+  },
+  {
+    "id": "shieldBash",
+    "name": "盾擊",
+    "description": "對相鄰敵人造成物理傷害並擊退 2 格",
+    "kind": "active",
+    "cost": 20,
+    "cd": 2,
+    "targeting": { "type": "unit", "range": 1, "needsVision": true, "affects": "enemies" },
+    "effects": [
+      { "type": "damage", "dmg": "physical", "amount": { "flat": 10, "pAtkScale": 0.8 } },
+      { "type": "displace", "mode": "push", "distance": 2 }
+    ]
+  },
+  {
+    "id": "warCry",
+    "name": "戰吼",
+    "description": "自身半徑 2 內的友軍獲得 10 點物理護盾，並激昂 2 輪（雙攻 +8）",
+    "kind": "active",
+    "cost": 25,
+    "cd": 4,
+    "targeting": { "type": "self", "range": 0, "shape": "diamond", "radius": 2, "needsVision": false, "affects": "allies" },
+    "effects": [
+      { "type": "shield", "which": "p", "amount": { "flat": 10 } },
+      { "type": "status", "statusId": "inspired", "duration": 2 }
+    ]
+  },
+  {
+    "id": "judgement",
+    "name": "裁決",
+    "description": "對相鄰敵人造成大量物理傷害，之後目標生命低於 20% 則直接斬殺",
+    "kind": "active",
+    "isUltimate": true,
+    "cost": 60,
+    "cd": 5,
+    "targeting": { "type": "unit", "range": 1, "needsVision": true, "affects": "enemies" },
+    "effects": [
+      { "type": "damage", "dmg": "physical", "amount": { "flat": 10, "pAtkScale": 1.8 } },
+      { "type": "execute", "hpThresholdPct": 20 }
+    ]
+  },
+
+  {
+    "id": "longShot",
+    "name": "遠射",
+    "description": "對距離 3 格以上的目標，造成的物理與魔法傷害 +20%",
+    "kind": "passive",
+    "damageMods": [{ "role": "dealt", "pct": 20, "condition": { "minDistance": 3 } }]
+  },
+  {
+    "id": "piercingArrow",
+    "name": "穿雲箭",
+    "description": "朝一個方向射出 6 格，貫穿路徑上所有敵人，遇障礙物停止；可射入迷霧",
+    "kind": "active",
+    "cost": 25,
+    "cd": 2,
+    "targeting": { "type": "area", "range": 6, "shape": "line", "needsVision": false, "affects": "enemies" },
+    "effects": [
+      { "type": "damage", "dmg": "physical", "amount": { "flat": 5, "pAtkScale": 1.0 } }
+    ]
+  },
+  {
+    "id": "eagleEye",
+    "name": "鷹眼",
+    "description": "視野 +1",
+    "kind": "passive",
+    "modifiers": { "vision": 1 }
+  },
+  {
+    "id": "arrowRain",
+    "name": "箭雨",
+    "description": "半徑 2 內的敵人受到物理傷害，並遲緩 2 輪（速度 −10）",
+    "kind": "active",
+    "isUltimate": true,
+    "cost": 50,
+    "cd": 4,
+    "charges": 2,
+    "targeting": { "type": "area", "range": 5, "shape": "diamond", "radius": 2, "needsVision": true, "affects": "enemies" },
+    "effects": [
+      { "type": "damage", "dmg": "physical", "amount": { "flat": 10, "pAtkScale": 1.0 } },
+      { "type": "status", "statusId": "slow", "duration": 2 }
+    ]
+  },
+
+  {
+    "id": "soulSiphon",
+    "name": "奧術汲取",
+    "description": "擊殺敵人時回復 30 能量",
+    "kind": "passive",
+    "triggers": [{ "when": "kill", "effects": [{ "type": "energy", "amount": { "flat": 30 } }] }]
+  },
+  {
     "id": "fireball",
     "name": "火球",
+    "description": "對敵人造成魔法傷害並灼燒 2 輪，融化其腳下的冰雪",
     "kind": "active",
     "cost": 30,
     "cd": 2,
-    "targeting": {
-      "type": "unit",
-      "range": 4,
-      "needsVision": true
-    },
+    "targeting": { "type": "unit", "range": 4, "needsVision": true, "affects": "enemies" },
     "effects": [
-      {
-        "type": "damage",
-        "dmg": "magic",
-        "amount": {
-          "flat": 15,
-          "mAtkScale": 1.0
-        }
-      },
-      {
-        "type": "terrainTransform",
-        "tag": "heat"
-      }
+      { "type": "damage", "dmg": "magic", "amount": { "flat": 15, "mAtkScale": 1.0 } },
+      { "type": "status", "statusId": "burn", "duration": 2 },
+      { "type": "terrainTransform", "tag": "heat" }
+    ]
+  },
+  {
+    "id": "frostNova",
+    "name": "冰霜新星",
+    "description": "自身半徑 2 內的敵人受到魔法傷害並定身，範圍內的水結冰",
+    "kind": "active",
+    "cost": 30,
+    "cd": 3,
+    "targeting": { "type": "self", "range": 0, "shape": "diamond", "radius": 2, "needsVision": false, "affects": "enemies" },
+    "effects": [
+      { "type": "damage", "dmg": "magic", "amount": { "flat": 5, "mAtkScale": 0.5 } },
+      { "type": "status", "statusId": "root", "duration": 2 },
+      { "type": "terrainTransform", "tag": "freeze" }
+    ]
+  },
+  {
+    "id": "meteor",
+    "name": "隕石",
+    "description": "十字 2 格內的敵人受到大量魔法傷害並灼燒 2 輪，擊碎障礙物、融化冰雪",
+    "kind": "active",
+    "isUltimate": true,
+    "cost": 70,
+    "cd": 5,
+    "targeting": { "type": "area", "range": 5, "shape": "cross", "radius": 2, "needsVision": true, "affects": "enemies" },
+    "effects": [
+      { "type": "damage", "dmg": "magic", "amount": { "flat": 20, "mAtkScale": 1.3 } },
+      { "type": "status", "statusId": "burn", "duration": 2 },
+      { "type": "terrainTransform", "tag": "destroy" },
+      { "type": "terrainTransform", "tag": "heat" }
+    ]
+  },
+
+  {
+    "id": "tidewalker",
+    "name": "潮行",
+    "description": "回合開始時若站在水中，回復 10 生命",
+    "kind": "passive",
+    "triggers": [
+      { "when": "turnStart", "condition": { "onTerrain": ["water"] }, "effects": [{ "type": "heal", "amount": { "flat": 10 } }] }
     ]
   },
   {
     "id": "frostTouch",
     "name": "冰封",
+    "description": "使一格水面結冰",
     "kind": "active",
     "cost": 20,
     "cd": 2,
-    "targeting": {
-      "type": "tile",
-      "range": 3,
-      "needsVision": true
-    },
+    "targeting": { "type": "tile", "range": 3, "needsVision": true },
+    "effects": [{ "type": "terrainTransform", "tag": "freeze" }]
+  },
+  {
+    "id": "tideLeap",
+    "name": "躍浪",
+    "description": "瞬間移動到 3 格內看得見的空格，並獲得 8 點物理護盾",
+    "kind": "active",
+    "cost": 25,
+    "cd": 3,
+    "targeting": { "type": "tile", "range": 3, "needsVision": true },
     "effects": [
-      {
-        "type": "terrainTransform",
-        "tag": "freeze"
-      }
+      { "type": "displace", "mode": "teleport" },
+      { "type": "shield", "which": "p", "amount": { "flat": 8 }, "on": "self" }
     ]
+  },
+  {
+    "id": "whirlpool",
+    "name": "漩渦",
+    "description": "半徑 2 內的敵人受到魔法傷害、被拉向中心 1 格並沉默",
+    "kind": "active",
+    "isUltimate": true,
+    "cost": 55,
+    "cd": 5,
+    "targeting": { "type": "area", "range": 4, "shape": "diamond", "radius": 2, "needsVision": true, "affects": "enemies" },
+    "effects": [
+      { "type": "damage", "dmg": "magic", "amount": { "flat": 15, "pAtkScale": 0.5, "mAtkScale": 1.0 } },
+      { "type": "displace", "mode": "pull", "distance": 1 },
+      { "type": "status", "statusId": "silence", "duration": 2 }
+    ]
+  },
+
+  {
+    "id": "darkFear",
+    "name": "闇黑恐懼",
+    "description": "普攻會標記敵人 1 次，同一敵人第 5 次時標記爆開，恐懼 2 回合",
+    "kind": "passive",
+    "triggers": [
+      { "when": "basicAttack", "effects": [{ "type": "status", "statusId": "darkMark", "duration": -1, "on": "other" }] }
+    ]
+  },
+  {
+    "id": "vanish",
+    "name": "銷聲匿跡",
+    "description": "隱身 3 回合，可提前結束；結束的回合與之後 2 回合物攻 +10。隱身中每回合結束回復 3 生命",
+    "kind": "active",
+    "cost": 60,
+    "cd": 6,
+    "targeting": { "type": "self", "range": 0, "needsVision": false },
+    "effects": [{ "type": "status", "statusId": "vanished", "duration": 3, "on": "self" }],
+    "triggers": [
+      { "when": "turnEnd", "condition": { "stealthed": true }, "effects": [{ "type": "heal", "amount": { "flat": 3 } }] }
+    ]
+  },
+  {
+    "id": "rebirth",
+    "name": "死而復生",
+    "description": "受到致死傷害時抵免該次傷害，隱身 3 回合且雙防 +10（第 1 回合無敵）；隱身解除時對 3 格內敵人造成 8 點物理傷害（至尊帝王每層 +6）",
+    "kind": "passive",
+    "cd": 13,
+    "onLethal": [
+      { "type": "status", "statusId": "reborn", "duration": 3 },
+      { "type": "status", "statusId": "invincible", "duration": 1 },
+      { "type": "shield", "which": "p", "amount": { "flat": 10 } },
+      { "type": "shield", "which": "m", "amount": { "flat": 10 } }
+    ]
+  },
+  {
+    "id": "supremeEmperor",
+    "name": "至尊帝王",
+    "description": "每次復活後，物攻 +6、物防 +8、最大生命 +10（永久，可疊加）",
+    "kind": "passive",
+    "isUltimate": true,
+    "triggers": [{ "when": "revive", "effects": [{ "type": "status", "statusId": "supreme", "duration": -1 }] }]
+  },
+
+  {
+    "id": "nightfall",
+    "name": "黑夜降臨",
+    "description": "開場起 10 輪內，全體敵軍視野 −1（無法清除）",
+    "kind": "passive",
+    "triggers": [
+      { "when": "battleStart", "effects": [{ "type": "status", "statusId": "nightfall", "duration": 10, "allEnemies": true }] }
+    ]
+  },
+  {
+    "id": "blizzard",
+    "name": "暴風雪",
+    "description": "在看得見的位置召喚半徑 4 的暴風雪，持續 3 回合：落下時範圍內敵人速度 −15（3 回合，可疊加）；施放當下與之後 2 個回合開始時，對範圍內敵人造成 9 點魔法傷害",
+    "kind": "active",
+    "cost": 40,
+    "cd": 2,
+    "targeting": { "type": "area", "shape": "diamond", "radius": 4, "needsVision": true, "affects": "enemies" },
+    "effects": [
+      { "type": "damage", "dmg": "magic", "amount": { "flat": 9 } },
+      { "type": "status", "statusId": "frostbite", "duration": 3 },
+      { "type": "zone", "name": "暴風雪", "duration": 3, "pulse": [{ "type": "damage", "dmg": "magic", "amount": { "flat": 9 } }] }
+    ]
+  },
+  {
+    "id": "insight",
+    "name": "靈光一閃",
+    "description": "選定任意位置（可在迷霧中）半徑 2 的區域，獲得該區域 2 回合的視野並速度 +2，對區域內敵人造成 10 點魔法傷害",
+    "kind": "active",
+    "cost": 10,
+    "cd": 0,
+    "targeting": { "type": "area", "shape": "diamond", "radius": 2, "needsVision": false, "affects": "enemies" },
+    "effects": [
+      { "type": "damage", "dmg": "magic", "amount": { "flat": 10 } },
+      { "type": "zone", "name": "靈光", "duration": 2, "reveal": true },
+      { "type": "status", "statusId": "insight", "duration": 2, "on": "self" }
+    ]
+  },
+  {
+    "id": "darkOverload",
+    "name": "黑暗超載",
+    "description": "每施放 3 次主動技，獲得一層 3 點特殊護盾（同時擋物理與魔法、比一般護盾先扣，存在直到被打破，最多 3 層）；護盾撐過 3 個回合後被打破時，對 4 格內敵人造成 6 點真實傷害（無視牆壁）",
+    "kind": "passive",
+    "isUltimate": true,
+    "triggers": [{ "when": "skillCast", "effects": [{ "type": "status", "statusId": "darkCharge", "duration": -1 }] }]
   }
 ]

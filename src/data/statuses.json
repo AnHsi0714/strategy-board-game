@@ -1,0 +1,142 @@
+[
+  {
+    "id": "burn",
+    "name": "灼燒",
+    "description": "整輪結束時受到 5 點真實傷害",
+    "kind": "debuff",
+    "triggers": [
+      { "when": "roundEnd", "effects": [{ "type": "damage", "dmg": "true", "amount": { "flat": 5 } }] }
+    ]
+  },
+  {
+    "id": "slow",
+    "name": "遲緩",
+    "description": "速度 −10",
+    "kind": "debuff",
+    "modifiers": { "speed": -10 }
+  },
+  {
+    "id": "root",
+    "name": "定身",
+    "description": "無法移動與使用位移技能，行動完一回合後解除",
+    "kind": "debuff",
+    "prevents": ["move"],
+    "endsAfterTurn": true
+  },
+  {
+    "id": "silence",
+    "name": "沉默",
+    "description": "無法施放技能，行動完一回合後解除",
+    "kind": "debuff",
+    "prevents": ["skill"],
+    "endsAfterTurn": true
+  },
+  {
+    "id": "inspired",
+    "name": "激昂",
+    "description": "物理攻擊與魔法攻擊 +8",
+    "kind": "buff",
+    "modifiers": { "pAtk": 8, "mAtk": 8 }
+  },
+  {
+    "id": "fear",
+    "name": "恐懼",
+    "description": "無法普攻與施放技能，仍可移動",
+    "kind": "debuff",
+    "tick": "turnEnd",
+    "prevents": ["attack", "skill"]
+  },
+  {
+    "id": "darkMark",
+    "name": "闇黑標記",
+    "description": "累積 5 層時爆開，恐懼 2 回合",
+    "kind": "debuff",
+    "stacking": { "burstAt": 5, "onBurst": [{ "type": "status", "statusId": "fear", "duration": 2 }] }
+  },
+  {
+    "id": "vanished",
+    "name": "隱身",
+    "description": "敵方看不見也無法指定，但仍會被範圍技命中；解除後伏擊 3 回合（含當回合）",
+    "kind": "buff",
+    "tick": "turnStart",
+    "stealth": true,
+    "onEnd": [{ "type": "status", "statusId": "ambush", "duration": 3 }]
+  },
+  {
+    "id": "ambush",
+    "name": "伏擊",
+    "description": "物理攻擊 +10",
+    "kind": "buff",
+    "tick": "turnEnd",
+    "modifiers": { "pAtk": 10 }
+  },
+  {
+    "id": "reborn",
+    "name": "復生",
+    "description": "隱身且雙防 +10；解除時對 3 格內敵人造成物理傷害",
+    "kind": "buff",
+    "tick": "turnStart",
+    "stealth": true,
+    "modifiers": { "pDef": 10, "mDef": 10 },
+    "onEnd": [
+      { "type": "damage", "dmg": "physical", "amount": { "flat": 8, "perStack": { "statusId": "supreme", "amount": 6 } }, "enemiesWithin": 3 },
+      { "type": "revive" }
+    ]
+  },
+  {
+    "id": "invincible",
+    "name": "無敵",
+    "description": "免疫所有傷害",
+    "kind": "buff",
+    "tick": "turnStart",
+    "invulnerable": true
+  },
+  {
+    "id": "supreme",
+    "name": "至尊帝王",
+    "description": "每層物攻 +6、物防 +8、最大生命 +10",
+    "kind": "buff",
+    "stacking": {},
+    "modifiers": { "pAtk": 6, "pDef": 8, "maxHp": 10 }
+  },
+  {
+    "id": "nightfall",
+    "name": "黑夜",
+    "description": "視野 −1（無法清除）",
+    "kind": "debuff",
+    "modifiers": { "vision": -1 }
+  },
+  {
+    "id": "frostbite",
+    "name": "凍傷",
+    "description": "每層速度 −15",
+    "kind": "debuff",
+    "tick": "turnEnd",
+    "stacking": {},
+    "modifiers": { "speed": -15 }
+  },
+  {
+    "id": "insight",
+    "name": "靈光",
+    "description": "速度 +2",
+    "kind": "buff",
+    "tick": "turnStart",
+    "modifiers": { "speed": 2 }
+  },
+  {
+    "id": "darkCharge",
+    "name": "黑暗充能",
+    "description": "施放主動技累積，滿 3 層獲得超載護盾",
+    "kind": "buff",
+    "stacking": { "burstAt": 3, "onBurst": [{ "type": "status", "statusId": "overloadShield", "duration": -1 }] }
+  },
+  {
+    "id": "overloadShield",
+    "name": "超載護盾",
+    "description": "3 點特殊護盾，同時擋物理與魔法、比一般護盾先扣，存在直到被打破；撐過 3 個回合後被打破時，對 4 格內敵人造成 6 點真實傷害",
+    "kind": "buff",
+    "barrier": 3,
+    "maxCopies": 3,
+    "onBreak": { "afterTurns": 3, "effects": [{ "type": "damage", "dmg": "true", "amount": { "flat": 6 }, "enemiesWithin": 4 }] }
+  }
+]

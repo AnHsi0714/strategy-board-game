@@ -6,6 +6,8 @@ import type { Pos } from '../core/grid';
 import { manhattan, posKey } from '../core/grid';
 import type { GameState } from '../core/state';
 import type { PlayerId, Unit } from '../core/unit';
+import type { ActiveSkillDef } from '../core/skills/defs';
+import { skillDef, statusDef } from '../core/skills/defs';
 
 export interface FloatText {
   x: number; // 格座標（浮點，格中心 = x + 0.5）
@@ -98,8 +100,10 @@ export class FxLayer {
       this.moves.set(unit.id, { path: path.map((p) => ({ ...p })), t: 0 });
     });
 
-    ev.on('afterDamage', ({ source, target, kind, hpDamage, shieldAbsorbed }) => {
-      const impact = this.playAttack(source?.id, source?.pos, target.pos, source ? attackKind(source) : 'bolt');
+    ev.on('afterDamage', ({ source, target, kind, hpDamage, shieldAbsorbed, indirect }) => {
+      // 灼燒等間接傷害不是當下出手，不播攻擊動作
+      const attacker = indirect ? undefined : source;
+      const impact = this.playAttack(attacker?.id, attacker?.pos, target.pos, attacker ? attackKind(attacker) : 'bolt');
       const tp = target.pos;
       if (hpDamage > 0) {
         this.addFloat(tp, `-${hpDamage}`, DMG_COLORS[kind], kind === 'true' ? 0.42 : 0.36, impact);
@@ -145,6 +149,29 @@ export class FxLayer {
       }
     });
 
+    ev.on('unitHealed', ({ unit, amount }) => {
+      this.addFloat(unit.pos, `+${amount}`, '#8df09a', 0.34, 0.05);
+      this.burst(unit.pos, '#8df09a', 8, 0.05, 1.4, -1);
+    });
+
+    ev.on('shieldGained', ({ unit, which, amount }) => {
+      this.addFloat(unit.pos, `+${amount} ${which === 'p' ? '物盾' : '魔盾'}`, which === 'p' ? '#a8d4ff' : '#b9a8ff', 0.26, 0.05);
+    });
+
+    ev.on('statusApplied', ({ unit, statusId }) => {
+      const def = statusDef(statusId);
+      this.addFloat(unit.pos, def.name, def.kind === 'buff' ? '#a8f0b0' : '#ff9a8a', 0.26, 0.2);
+    });
+
+    ev.on('skillCast', ({ caster, skillId, tiles }) => {
+      const def = skillDef(skillId);
+      if (def.kind !== 'active') return;
+      if (caster) this.addFloat(caster.pos, def.name, def.isUltimate ? '#ffd966' : '#ffffff', def.isUltimate ? 0.38 : 0.28, 0);
+      const color = skillColor(def);
+      for (const p of tiles) this.burst(p, color, def.isUltimate ? 10 : 5, 0.1, 2);
+      if (def.isUltimate) this.shake = Math.max(this.shake, 0.3);
+    });
+
     ev.on('moveInterrupted', ({ unit, at, reason }) => {
       // 等走路動畫播完才跳出提示
       const walking = this.moves.get(unit.id);
@@ -156,6 +183,7 @@ export class FxLayer {
 
     ev.on('unitPushed', ({ unit, from, to, cause }) => {
       this.moves.set(unit.id, { path: [{ ...from }, { ...to }], t: 0, speed: 3 });
+      if (cause === 'skill') return;
       this.addFloat(to, cause === 'wind' ? '被風吹動' : '被水流沖走', cause === 'wind' ? '#e8f4ff' : '#8fd0ff', 0.24, 0.05);
       if (cause === 'wind') {
         for (let i = 0; i < 10; i++) {
@@ -326,6 +354,14 @@ function attackKind(u: Unit): Projectile['kind'] {
   if (u.classId === 'mage') return 'orb';
   if (u.classId === 'archer') return 'arrow';
   return u.base.mAtk > u.base.pAtk ? 'orb' : 'arrow';
+}
+
+function skillColor(def: ActiveSkillDef): string {
+  for (const e of def.effects) {
+    if (e.type === 'terrainTransform') return { heat: '#ff9a4a', freeze: '#a8ecff', destroy: '#ff9a4a' }[e.tag];
+  }
+  if (def.targeting.affects === 'allies') return '#ffe08a';
+  return def.effects.some((e) => e.type === 'damage' && e.dmg === 'magic') ? '#8fb8ff' : '#e8f0ff';
 }
 
 function easeInOut(t: number): number {

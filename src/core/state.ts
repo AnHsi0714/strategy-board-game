@@ -10,6 +10,7 @@ import { Rng } from './rng';
 import { TurnQueue } from './turnOrder';
 import { Scheduler } from './scheduler';
 import { config, type GameConfig } from '../data/config';
+import type { Zone } from './skills/zones';
 
 // ── 地圖 ──────────────────────────────────────────
 
@@ -108,12 +109,18 @@ export interface GameState {
    * 迷霧下看不見的格子依快照顯示，看不到之後發生的地形變化。
    */
   explored: Record<PlayerId, Map<string, TileState>>;
+  /** 雙方各種族的存活數（每輪結束更新），決定種族陣容效果 */
+  raceCounts: Record<PlayerId, Record<string, number>>;
+  /** 雙方隊長的單位 id；隊長陣亡的那個回合結束後移除，光環隨之消失 */
+  leaders: Partial<Record<PlayerId, string>>;
+  /** 地圖上的持續區域（見 skills/zones.ts） */
+  zones: Zone[];
 }
 
 export function createGameState(
   map: MapData,
   units: Unit[],
-  opts: { seed?: number; modeId?: GameState['modeId'] } = {},
+  opts: { seed?: number; modeId?: GameState['modeId']; leaders?: GameState['leaders'] } = {},
 ): GameState {
   return {
     map,
@@ -127,6 +134,9 @@ export function createGameState(
     config: { ...config },
     modeId: opts.modeId ?? 'annihilation',
     explored: { A: new Map(), B: new Map() },
+    raceCounts: { A: {}, B: {} },
+    leaders: { ...opts.leaders },
+    zones: [],
   };
 }
 

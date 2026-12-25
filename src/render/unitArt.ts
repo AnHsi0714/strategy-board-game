@@ -281,6 +281,30 @@ export function drawToken(ctx: CanvasRenderingContext2D, cx: number, cy: number,
   ctx.restore();
 }
 
+/** 棋子右上角的狀態標記：增益為綠色上箭頭、減益為紅色下箭頭，由上往下排 */
+export function drawStatusPips(ctx: CanvasRenderingContext2D, cx: number, top: number, r: number, kinds: ('buff' | 'debuff')[]): void {
+  const s = r * 0.2;
+  kinds.forEach((kind, i) => {
+    const x = cx + r * 0.95;
+    const y = top + s + i * s * 2.3;
+    const up = kind === 'buff' ? -1 : 1;
+    ctx.fillStyle = kind === 'buff' ? '#2f9a4a' : '#b8322a';
+    ctx.strokeStyle = 'rgba(10,12,16,0.85)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(x, y, s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(x, y + up * s * 0.6);
+    ctx.lineTo(x - s * 0.55, y - up * s * 0.35);
+    ctx.lineTo(x + s * 0.55, y - up * s * 0.35);
+    ctx.closePath();
+    ctx.fill();
+  });
+}
+
 /** 棋子下方的橢圓投影 */
 export function drawTokenShadow(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, lift: number): void {
   ctx.fillStyle = `rgba(0,0,0,${0.38 - lift * 0.01})`;
