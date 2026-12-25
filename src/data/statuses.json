@@ -138,5 +138,61 @@
     "barrier": 3,
     "maxCopies": 3,
     "onBreak": { "afterTurns": 3, "effects": [{ "type": "damage", "dmg": "true", "amount": { "flat": 6 }, "enemiesWithin": 4 }] }
+  },
+  {
+    "id": "afterimage",
+    "name": "殘影",
+    "description": "吸收下一次敵方普攻（該次攻擊落空）",
+    "kind": "buff",
+    "blocksBasicAttack": [{ "type": "status", "statusId": "afterimageCooldown", "duration": 3 }]
+  },
+  {
+    "id": "afterimageCooldown",
+    "name": "殘影冷卻",
+    "description": "烈魂殘影冷卻中，移動不會留下殘影",
+    "kind": "debuff",
+    "tick": "turnStart"
+  },
+  {
+    "id": "stun",
+    "name": "暈眩",
+    "description": "無法移動、普攻與施放技能，行動完一回合後解除",
+    "kind": "debuff",
+    "prevents": ["move", "attack", "skill"],
+    "endsAfterTurn": true
+  },
+  {
+    "id": "bleed",
+    "name": "流血",
+    "description": "每次回合開始受到 120 點真實傷害",
+    "kind": "debuff",
+    "tick": "turnEnd",
+    "triggers": [{ "when": "turnStart", "effects": [{ "type": "damage", "dmg": "true", "amount": { "flat": 120 } }] }]
+  },
+  {
+    "id": "soulMark",
+    "name": "靈魂印記",
+    "description": "每層受到的真實傷害 +5%（最多 3 層，不分施加者）",
+    "kind": "debuff",
+    "stacking": { "max": 3, "shared": true },
+    "damageMods": [{ "role": "taken", "kind": "true", "pct": 5 }]
+  },
+  {
+    "id": "beastForm",
+    "name": "靈獸型態",
+    "description": "攻擊距離 −1、普攻吸血 30%、技能換成靈獸撕咬與踐踏狂襲、生命 +500、速度 +15",
+    "kind": "buff",
+    "tick": "turnStart",
+    "modifiers": { "atkRange": -1, "maxHp": 500, "speed": 15 },
+    "basicAttackLifestealPct": 30,
+    "replacesSkills": { "soulBind": "beastBite", "soulBurn": "stampede" }
+  },
+  {
+    "id": "sluggish",
+    "name": "緩速",
+    "description": "速度 −10，持續到自己下一個回合結束",
+    "kind": "debuff",
+    "tick": "turnEnd",
+    "modifiers": { "speed": -10 }
   }
 ]

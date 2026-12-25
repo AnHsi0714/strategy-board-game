@@ -1,7 +1,7 @@
 // 效果原子：技能以效果組合的資料描述（skills.json），此檔負責逐一執行。
 
 import type { Pos } from '../grid';
-import { DIR_VECTORS, add, distance } from '../grid';
+import { DIR_VECTORS, add, distance, eq, manhattan } from '../grid';
 import type { GameState } from '../state';
 import { aliveUnits, unitById } from '../state';
 import type { StatusInstance, Unit } from '../unit';
@@ -9,27 +9,32 @@ import { effectiveStats, isAlive, syncMaxHp } from '../unit';
 import { resolveDamage } from '../combat';
 import type { DamageKind } from '../events';
 import { canStandOn, transformTerrain } from '../terrain/terrain';
-import { statusDef } from './defs';
+import type { ConditionDef } from './defs';
+import { createSkillInstance, statusDef } from './defs';
+import { conditionMet } from './conditions';
 import { dominantDir } from './targeting';
 
-/** 數值公式：固定值＋攻擊力係數＋施放者身上某狀態的每層加值 */
+/** 數值公式：固定值＋攻擊力係數＋施放者身上某狀態的每層加值＋目標身上某狀態的每層加值 */
 export interface Formula {
   flat: number;
   pAtkScale?: number;
   mAtkScale?: number;
   perStack?: { statusId: string; amount: number };
+  perTargetStack?: { statusId: string; amount: number };
 }
 
-export function evalFormula(f: Formula, caster: Unit | undefined, state: GameState): number {
+function stacksOf(unit: Unit, statusId: string): number {
+  return unit.statuses.filter((s) => s.id === statusId).reduce((sum, s) => sum + (s.stacks ?? 1), 0);
+}
+
+export function evalFormula(f: Formula, caster: Unit | undefined, state: GameState, target?: Unit): number {
   let v = f.flat;
+  if (target && f.perTargetStack) v += f.perTargetStack.amount * stacksOf(target, f.perTargetStack.statusId);
   if (caster) {
     const stats = effectiveStats(caster, state);
     v += (f.pAtkScale ?? 0) * stats.pAtk + (f.mAtkScale ?? 0) * stats.mAtk;
     const { perStack } = f;
-    if (perStack) {
-      const status = caster.statuses.find((s) => s.id === perStack.statusId);
-      if (status) v += perStack.amount * (status.stacks ?? 1);
-    }
+    if (perStack) v += perStack.amount * stacksOf(caster, perStack.statusId);
   }
   return Math.round(v);
 }
@@ -41,13 +46,19 @@ export type EffectDef = {
   enemiesWithin?: number;
   /** 改為作用於全場與原目標敵對的所有單位 */
   allEnemies?: boolean;
+  /** 以作用對象為主體（施放者為另一方）判定，不成立就跳過此效果 */
+  condition?: ConditionDef;
 } & (
-  | { type: 'damage'; dmg: DamageKind; amount: Formula }
+  /** lifestealPct：施放者回復造成傷害（含被護盾吸收的部分）的百分比 */
+  | { type: 'damage'; dmg: DamageKind; amount: Formula; lifestealPct?: number }
   | { type: 'heal'; amount: Formula }
   | { type: 'energy'; amount: Formula }
   | { type: 'shield'; which: 'p' | 'm'; amount: Formula }
   | { type: 'displace'; mode: 'push' | 'pull'; distance: number }
   | { type: 'displace'; mode: 'teleport' } // 施放者移到目標格
+  | { type: 'displace'; mode: 'dash' } // 施放者突進到目標單位旁（見 dashDestination）
+  | { type: 'breakShields' } // 回合護盾歸零並移除所有特殊護盾
+  | { type: 'removeStatus'; statusId: string } // 移除此狀態的所有層（視同提前結束）
   | { type: 'status'; statusId: string; duration: number }
   | { type: 'terrainTransform'; tag: 'heat' | 'freeze' | 'destroy' } // 冰→水、雪降級、毀障礙
   | { type: 'execute'; hpThresholdPct: number }
@@ -96,9 +107,45 @@ function pushOrPull(state: GameState, unit: Unit, mode: 'push' | 'pull', steps: 
   }
 }
 
+/**
+ * 突進落點：目標上下左右可站立的格子中離施放者最近者（等距依北東南西）；
+ * 施放者已在目標旁則原地不動；四周都站不了回傳 null。
+ */
+export function dashDestination(state: GameState, caster: Unit, target: Unit): Pos | null {
+  const sides = (['N', 'E', 'S', 'W'] as const).map((d) => add(target.pos, DIR_VECTORS[d]));
+  if (sides.some((p) => eq(p, caster.pos))) return { ...caster.pos };
+  const open = sides.filter((p) => canStandOn(state, p, caster));
+  open.sort((a, b) => manhattan(a, caster.pos) - manhattan(b, caster.pos));
+  return open[0] ?? null;
+}
+
+/** 回復生命（不超過上限），回傳實際回復量 */
+export function healUnit(state: GameState, unit: Unit, amount: number): number {
+  // TODO(M9): 治療遞減追蹤（healDiminishRounds 內再次使用 −50%）
+  const healed = Math.min(effectiveStats(unit, state).maxHp - unit.hp, amount);
+  if (healed <= 0 || !isAlive(unit)) return 0;
+  unit.hp += healed;
+  state.events.emit('unitHealed', { unit, amount: healed }, state);
+  return healed;
+}
+
+/** 依型態狀態換技能；toForm=false 為換回。被換下的技能保留冷卻，換回時沿用 */
+function swapSkills(unit: Unit, statusId: string, toForm: boolean): void {
+  for (const [from, to] of Object.entries(statusDef(statusId).replacesSkills ?? {})) {
+    const [out, back] = toForm ? [from, to] : [to, from];
+    const i = unit.skills.findIndex((s) => s.skillId === out);
+    if (i === -1) continue;
+    const j = unit.stashedSkills.findIndex((s) => s.skillId === back);
+    const incoming = j === -1 ? createSkillInstance(back) : unit.stashedSkills.splice(j, 1)[0];
+    unit.stashedSkills.push(unit.skills[i]);
+    unit.skills[i] = incoming;
+  }
+}
+
 /** 移除狀態並執行其結束效果 */
 export function endStatus(state: GameState, unit: Unit, status: StatusInstance): void {
   unit.statuses = unit.statuses.filter((s) => s !== status);
+  swapSkills(unit, status.id, false);
   syncMaxHp(state, unit);
   const caster = status.sourceId ? unitById(state, status.sourceId) : undefined;
   for (const effect of statusDef(status.id).onEnd ?? []) {
@@ -110,17 +157,18 @@ function applyStatus(state: GameState, unit: Unit, statusId: string, duration: n
   const { stacking, barrier, maxCopies } = statusDef(statusId);
   if (maxCopies !== undefined && unit.statuses.filter((s) => s.id === statusId).length >= maxCopies) return;
   let status = maxCopies === undefined
-    ? unit.statuses.find((s) => s.id === statusId && (!stacking || s.sourceId === caster?.id))
+    ? unit.statuses.find((s) => s.id === statusId && (!stacking || stacking.shared || s.sourceId === caster?.id))
     : undefined;
   if (status) {
     // 不疊加的狀態只刷新成較長的持續時間
     status.duration = status.duration < 0 || duration < 0 ? -1 : Math.max(status.duration, duration);
     status.sourceId = caster?.id;
-    if (stacking) status.stacks = (status.stacks ?? 1) + 1;
+    if (stacking) status.stacks = Math.min(stacking.max ?? Infinity, (status.stacks ?? 1) + 1);
   } else {
     status = { id: statusId, duration, sourceId: caster?.id };
     if (barrier !== undefined) status.barrier = barrier;
     unit.statuses.push(status);
+    swapSkills(unit, statusId, true);
   }
   syncMaxHp(state, unit);
   state.events.emit('statusApplied', { unit, statusId }, state);
@@ -157,6 +205,7 @@ export function applyEffect(state: GameState, effect: EffectDef, ctx: EffectCont
   }
 
   if (!unit || !isAlive(unit)) return;
+  if (effect.condition && !conditionMet(state, effect.condition, unit, caster)) return;
   const { enemiesWithin, allEnemies } = effect;
   if (enemiesWithin !== undefined || allEnemies) {
     const targets = aliveUnits(state).filter(
@@ -169,24 +218,25 @@ export function applyEffect(state: GameState, effect: EffectDef, ctx: EffectCont
     return;
   }
   switch (effect.type) {
-    case 'damage':
-      resolveDamage(state, {
+    case 'damage': {
+      const result = resolveDamage(state, {
         source: caster,
         target: unit,
         kind: effect.dmg,
-        amount: evalFormula(effect.amount, caster, state),
+        amount: evalFormula(effect.amount, caster, state, unit),
         indirect: ctx.indirect,
       });
-      return;
-    case 'heal': {
-      // TODO(M9): 治療遞減追蹤（healDiminishRounds 內再次使用 −50%）
-      const missing = effectiveStats(unit, state).maxHp - unit.hp;
-      const amount = Math.min(missing, evalFormula(effect.amount, caster, state));
-      if (amount <= 0) return;
-      unit.hp += amount;
-      state.events.emit('unitHealed', { unit, amount }, state);
+      if (caster && effect.lifestealPct) {
+        healUnit(state, caster, Math.round(((result.hpDamage + result.shieldAbsorbed) * effect.lifestealPct) / 100));
+      }
       return;
     }
+    case 'heal':
+      healUnit(state, unit, evalFormula(effect.amount, caster, state, unit));
+      return;
+    case 'removeStatus':
+      for (const s of unit.statuses.filter((st) => st.id === effect.statusId)) endStatus(state, unit, s);
+      return;
     case 'energy': {
       const missing = effectiveStats(unit, state).maxEnergy - unit.energy;
       const amount = Math.min(missing, evalFormula(effect.amount, caster, state));
@@ -208,9 +258,28 @@ export function applyEffect(state: GameState, effect: EffectDef, ctx: EffectCont
     case 'revive':
       state.events.emit('unitRevived', { unit }, state);
       return;
-    case 'displace':
-      pushOrPull(state, unit, effect.mode, effect.distance, ctx.origin ?? caster?.pos ?? unit.pos);
+    case 'displace': {
+      if (effect.mode !== 'dash') {
+        pushOrPull(state, unit, effect.mode, effect.distance, ctx.origin ?? caster?.pos ?? unit.pos);
+        return;
+      }
+      if (!caster) return;
+      const to = dashDestination(state, caster, unit);
+      if (!to || eq(to, caster.pos)) return;
+      const from = { ...caster.pos };
+      caster.pos = to;
+      state.events.emit('tileEntered', { unit: caster, pos: { ...to } }, state);
+      state.events.emit('unitMoved', { unit: caster, from, to: { ...to }, path: [from, { ...to }] }, state);
       return;
+    }
+    case 'breakShields': {
+      unit.pShield = 0;
+      unit.mShield = 0;
+      const broken = unit.statuses.filter((s) => s.barrier !== undefined);
+      unit.statuses = unit.statuses.filter((s) => s.barrier === undefined);
+      for (const status of broken) state.events.emit('barrierBroken', { unit, status }, state);
+      return;
+    }
     case 'execute':
       // TODO(M9): 戰場技能「斬殺」成功後的雙攻加成（executeAtkBonus）
       if ((unit.hp / effectiveStats(unit, state).maxHp) * 100 < effect.hpThresholdPct) {

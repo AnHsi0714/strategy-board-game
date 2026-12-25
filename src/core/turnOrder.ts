@@ -120,7 +120,7 @@ export function startNextRound(state: GameState): void {
 /** 單人回合開始：技能 CD−1、護盾重置、能量自動回復 */
 export function beginUnitTurn(state: GameState, unit: Unit): void {
   state.events.emit('beforeTurnStart', { unit }, state);
-  for (const s of unit.skills) {
+  for (const s of [...unit.skills, ...unit.stashedSkills]) {
     if (s.cd > 0) s.cd -= 1;
   }
   resetTurnShields(state, unit);

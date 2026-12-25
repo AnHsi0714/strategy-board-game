@@ -106,13 +106,20 @@ export function resolveDamage(state: GameState, input: DamageInput): DamageResul
 
 /** 普攻：同時造成物理與魔法兩段傷害，各等於對應攻擊值 */
 export function basicAttack(state: GameState, attacker: Unit, target: Unit): DamageResult[] {
+  const before = { attacker, target, cancelled: false };
+  state.events.emit('beforeBasicAttack', before, state);
+  if (before.cancelled) {
+    state.events.emit('basicAttackBlocked', { attacker, target }, state);
+    return [];
+  }
   const stats = effectiveStats(attacker, state);
   const results: DamageResult[] = [];
   results.push(resolveDamage(state, { source: attacker, target, kind: 'physical', amount: stats.pAtk }));
   if (isAlive(target)) {
     results.push(resolveDamage(state, { source: attacker, target, kind: 'magic', amount: stats.mAtk }));
   }
-  state.events.emit('basicAttacked', { attacker, target }, state);
+  const damage = results.reduce((sum, r) => sum + r.hpDamage + r.shieldAbsorbed, 0);
+  state.events.emit('basicAttacked', { attacker, target, damage }, state);
   return results;
 }
 

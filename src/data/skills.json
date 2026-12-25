@@ -284,5 +284,126 @@
     "kind": "passive",
     "isUltimate": true,
     "triggers": [{ "when": "skillCast", "effects": [{ "type": "status", "statusId": "darkCharge", "duration": -1 }] }]
+  },
+
+  {
+    "id": "phantomAfterimage",
+    "name": "烈魂殘影",
+    "description": "移動後留下殘影，吸收下一次敵方普攻（該次攻擊落空）；吸收後冷卻 3 回合，冷卻中移動不會留下殘影",
+    "kind": "passive",
+    "triggers": [
+      { "when": "move", "condition": { "lacksStatus": "afterimageCooldown" }, "effects": [{ "type": "status", "statusId": "afterimage", "duration": -1 }] }
+    ]
+  },
+  {
+    "id": "phantomSlash",
+    "name": "幽魂斬",
+    "description": "朝一個方向斬出 2 格，對路徑上所有敵人造成 300 物理傷害，之後破壞其全部物理與魔法護盾（含特殊護盾）",
+    "kind": "active",
+    "cost": 50,
+    "cd": 3,
+    "targeting": { "type": "area", "range": 2, "shape": "line", "needsVision": false, "affects": "enemies" },
+    "effects": [
+      { "type": "damage", "dmg": "physical", "amount": { "flat": 300 } },
+      { "type": "breakShields" }
+    ]
+  },
+  {
+    "id": "flameRaid",
+    "name": "靈焰破襲",
+    "description": "突進到 2 格內指定敵人的身旁，造成 250 物理傷害與 100 魔法傷害，並暈眩 1 回合",
+    "kind": "active",
+    "cost": 60,
+    "cd": 4,
+    "targeting": { "type": "unit", "range": 2, "needsVision": true, "affects": "enemies" },
+    "effects": [
+      { "type": "displace", "mode": "dash" },
+      { "type": "damage", "dmg": "physical", "amount": { "flat": 250 } },
+      { "type": "damage", "dmg": "magic", "amount": { "flat": 100 } },
+      { "type": "status", "statusId": "stun", "duration": 2 }
+    ]
+  },
+  {
+    "id": "soulseverArray",
+    "name": "斷魂之陣",
+    "description": "自身 2 格內所有敵人流血 2 回合，每次回合開始受到 120 點真實傷害",
+    "kind": "active",
+    "isUltimate": true,
+    "cost": 100,
+    "cd": 5,
+    "targeting": { "type": "self", "range": 0, "shape": "diamond", "radius": 2, "needsVision": false, "affects": "enemies" },
+    "effects": [{ "type": "status", "statusId": "bleed", "duration": 2 }]
+  },
+
+  {
+    "id": "soulImprint",
+    "name": "靈魂印記",
+    "description": "祭司型態下，主動技命中的敵人獲得 1 層靈魂印記（最多 3 層，每層受到的真實傷害 +5%）",
+    "kind": "passive",
+    "triggers": [
+      { "when": "skillHit", "condition": { "lacksStatus": "beastForm" }, "effects": [{ "type": "status", "statusId": "soulMark", "duration": -1, "on": "other" }] }
+    ]
+  },
+  {
+    "id": "soulBind",
+    "name": "靈咒束縛",
+    "description": "使 3 格內 1 名敵人定身 1 回合；若目標身上已有靈魂印記，額外沉默 1 回合",
+    "kind": "active",
+    "cost": 40,
+    "cd": 3,
+    "targeting": { "type": "unit", "range": 3, "needsVision": true, "affects": "enemies" },
+    "effects": [
+      { "type": "status", "statusId": "root", "duration": 2 },
+      { "type": "status", "statusId": "silence", "duration": 2, "condition": { "hasStatus": "soulMark" } }
+    ]
+  },
+  {
+    "id": "soulBurn",
+    "name": "魂灼",
+    "description": "對 3 格內 1 名敵人造成【靈魂印記層數 × 100】點真實傷害，並移除其所有印記",
+    "kind": "active",
+    "cost": 60,
+    "cd": 3,
+    "targeting": { "type": "unit", "range": 3, "needsVision": true, "affects": "enemies" },
+    "effects": [
+      { "type": "damage", "dmg": "true", "amount": { "flat": 0, "perTargetStack": { "statusId": "soulMark", "amount": 100 } } },
+      { "type": "removeStatus", "statusId": "soulMark" }
+    ]
+  },
+  {
+    "id": "berserkShift",
+    "name": "狂化變形",
+    "description": "化為靈獸型態 3 回合：攻擊距離 −1（近戰）、普攻吸血 30%、技能換成靈獸型技能、生命 +500、速度 +15",
+    "kind": "active",
+    "isUltimate": true,
+    "cost": 100,
+    "cd": 6,
+    "targeting": { "type": "self", "range": 0, "needsVision": false },
+    "effects": [{ "type": "status", "statusId": "beastForm", "duration": 3, "on": "self" }]
+  },
+  {
+    "id": "beastBite",
+    "name": "靈獸撕咬",
+    "description": "對相鄰 1 名敵人造成 250 物理傷害，並回復造成傷害的 30%",
+    "kind": "active",
+    "cost": 30,
+    "cd": 2,
+    "targeting": { "type": "unit", "range": 1, "needsVision": true, "affects": "enemies" },
+    "effects": [{ "type": "damage", "dmg": "physical", "amount": { "flat": 250 }, "lifestealPct": 30 }]
+  },
+  {
+    "id": "stampede",
+    "name": "踐踏狂襲",
+    "description": "突進到 2 格內指定敵人的身旁，造成 200 物理傷害與 100 魔法傷害，並緩速 1 回合",
+    "kind": "active",
+    "cost": 50,
+    "cd": 3,
+    "targeting": { "type": "unit", "range": 2, "needsVision": true, "affects": "enemies" },
+    "effects": [
+      { "type": "displace", "mode": "dash" },
+      { "type": "damage", "dmg": "physical", "amount": { "flat": 200 } },
+      { "type": "damage", "dmg": "magic", "amount": { "flat": 100 } },
+      { "type": "status", "statusId": "sluggish", "duration": 1 }
+    ]
   }
 ]

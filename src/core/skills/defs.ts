@@ -19,19 +19,25 @@ export interface ConditionDef {
   minDistance?: number;
   /** 隱身中 */
   stealthed?: boolean;
+  /** 身上有此狀態 */
+  hasStatus?: string;
+  /** 身上沒有此狀態（用狀態當作冷卻計時） */
+  lacksStatus?: string;
+  /** 對方（傷害的另一方）目前有任何護盾（回合護盾或特殊護盾） */
+  otherShielded?: boolean;
 }
 
-/** 傷害修正（beforeDamage）。真實傷害一律不受修正。 */
+/** 傷害修正（beforeDamage），依層數倍增。省略 kind 只修正物理與魔法；真實傷害只吃 kind: 'true' 的修正。 */
 export interface DamageModDef {
   role: 'dealt' | 'taken';
-  kind?: Exclude<DamageKind, 'true'>;
+  kind?: DamageKind;
   pct: number;
   condition?: ConditionDef;
 }
 
 export interface TriggerDef {
-  /** 開局（第一輪前）／持有者回合開始／回合結束／整輪結束／持有者擊殺單位／持有者普攻後／持有者復活完畢／持有者施放主動技後 */
-  when: 'battleStart' | 'turnStart' | 'turnEnd' | 'roundEnd' | 'kill' | 'basicAttack' | 'revive' | 'skillCast';
+  /** 開局（第一輪前）／持有者回合開始／回合結束／整輪結束／持有者擊殺單位／持有者普攻後／持有者復活完畢／持有者施放主動技後／持有者自行移動後（含突進、瞬移，不含被推動）／持有者的主動技命中敵人後（每個敵人各一次，對方＝被命中者） */
+  when: 'battleStart' | 'turnStart' | 'turnEnd' | 'roundEnd' | 'kill' | 'basicAttack' | 'revive' | 'skillCast' | 'move' | 'skillHit';
   condition?: ConditionDef;
   /** 預設作用於持有者；on: 'other' 改為對方（被攻擊者、被擊殺者） */
   effects: EffectDef[];
@@ -44,13 +50,19 @@ export interface TraitDef {
   triggers?: TriggerDef[];
   /** 免疫所有傷害 */
   invulnerable?: boolean;
+  /** 普攻吸血：回復該次普攻造成傷害（含被護盾吸收的部分）的百分比 */
+  basicAttackLifestealPct?: number;
 }
 
-/** 隊長光環：只影響與隊長同種族的其他單位 */
+/** 隊長光環：只影響與隊長同種族的單位（預設不含隊長自己） */
 export interface LeaderEffectDef {
   description: string;
-  allies?: StatModifiers;
-  enemies?: StatModifiers;
+  allies?: TraitDef;
+  enemies?: TraitDef;
+  /** 隊長自己也套用 allies */
+  includeSelf?: boolean;
+  /** 不限種族：影響全體友軍／敵軍 */
+  allRaces?: boolean;
 }
 
 export interface StatusDef extends TraitDef {
@@ -68,8 +80,11 @@ export interface StatusDef extends TraitDef {
   tick?: 'turnStart' | 'turnEnd';
   /** 敵方看不見也無法指定；持有者可提前結束 */
   stealth?: boolean;
-  /** 重複施加時疊層（不同施加者分開計），修正值依層數倍增；達 burstAt 層即移除並執行 onBurst */
-  stacking?: { burstAt?: number; onBurst?: EffectDef[] };
+  /**
+   * 重複施加時疊層，修正值依層數倍增；不同施加者分開計，shared 則不分施加者共用一份。
+   * 最多 max 層；達 burstAt 層即移除並執行 onBurst
+   */
+  stacking?: { burstAt?: number; onBurst?: EffectDef[]; max?: number; shared?: boolean };
   /** 到期或提前結束時執行（陣亡不觸發；barrier 被打光而移除也不觸發） */
   onEnd?: EffectDef[];
   /** 特殊護盾量：同時吸收物理與魔法傷害，比回合護盾先扣；打光即移除 */
@@ -78,6 +93,10 @@ export interface StatusDef extends TraitDef {
   onBreak?: { afterTurns: number; effects: EffectDef[] };
   /** 每次施加都是獨立的一份（各自計時、各自的護盾量），同時最多這麼多份，已滿時不再施加 */
   maxCopies?: number;
+  /** 持有期間把技能（鍵）換成另一個技能（值），結束時換回；被換下的技能照常冷卻 */
+  replacesSkills?: Record<string, string>;
+  /** 使下一次針對持有者的敵方普攻完全落空（含普攻附帶效果），之後移除此狀態並執行這些效果 */
+  blocksBasicAttack?: EffectDef[];
 }
 
 export interface TargetingDef {

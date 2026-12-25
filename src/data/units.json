@@ -10,8 +10,8 @@
     "skillIds": ["vanish", "rebirth", "supremeEmperor"], "passiveIds": ["darkFear"],
     "leaderEffect": {
       "description": "同種族隊友物攻 +4、物防 +4、最大生命 +8；同種族敵軍物攻 −3（自身除外）",
-      "allies": {"pAtk": 4, "pDef": 4, "maxHp": 8},
-      "enemies": {"pAtk": -3}
+      "allies": {"modifiers": {"pAtk": 4, "pDef": 4, "maxHp": 8}},
+      "enemies": {"modifiers": {"pAtk": -3}}
     }
   },
   {
@@ -21,7 +21,47 @@
     "skillIds": ["blizzard", "insight", "darkOverload"], "passiveIds": ["nightfall"],
     "leaderEffect": {
       "description": "同種族隊友速度 +15（自身除外）",
-      "allies": {"speed": 15}
+      "allies": {"modifiers": {"speed": 15}}
+    }
+  },
+  {
+    "id": "lykaen", "name": "萊卡恩", "race": "dark",
+    "stats": {"maxHp": 2800, "pAtk": 360, "mAtk": 50, "pDef": 200, "mDef": 80, "speed": 90, "atkRange": 1, "vision": 2, "maxEnergy": 100},
+    "initialEnergy": 60, "attackCost": 20, "energyRegen": 30,
+    "skillIds": ["phantomSlash", "flameRaid", "soulseverArray"], "passiveIds": ["phantomAfterimage"],
+    "leaderEffect": {
+      "description": "所有闇黑族角色（含自身）對有護盾的敵人造成的傷害 +15%",
+      "includeSelf": true,
+      "allies": {"damageMods": [{"role": "dealt", "pct": 15, "condition": {"otherShielded": true}}]}
+    },
+    "lore": {
+      "title": "幽魂劍士",
+      "englishName": "Lykaen, the Phantom Blade",
+      "role": "戰士 / 護盾破壞 / 範圍傷害 / 前排核心",
+      "background": "他曾是傳奇的暗黑軍團劍士，被敵軍以火焚身，卻以靈魂之怒歸來。他揮舞魂焰大劍，以殘影穿越敵軍，斬碎一切護盾與信仰。",
+      "personality": "憤怒、沉重、沉默寡言、榮譽感強",
+      "quote": "萊卡恩從地獄中歸來，背負著不死之痛。他拒絕同情，卻默默守護隊友後方。他的怒火專屬於斬敵之刃，不容質疑。"
+    }
+  },
+  {
+    "id": "mazoul", "name": "瑪咒", "race": "dark",
+    "stats": {"maxHp": 2200, "pAtk": 80, "mAtk": 300, "pDef": 60, "mDef": 200, "speed": 85, "atkRange": 2, "vision": 3, "maxEnergy": 100},
+    "attackCost": 15, "energyRegen": 45,
+    "skillIds": ["soulBind", "soulBurn", "berserkShift"], "passiveIds": ["soulImprint"],
+    "leaderEffect": {
+      "description": "敵人受到的真實傷害 +10%；所有友方（含自身）的主動技命中敵人後，施加 1 層靈魂印記",
+      "includeSelf": true,
+      "allRaces": true,
+      "allies": {"triggers": [{"when": "skillHit", "effects": [{"type": "status", "statusId": "soulMark", "duration": -1, "on": "other"}]}]},
+      "enemies": {"damageMods": [{"role": "taken", "kind": "true", "pct": 10}]}
+    },
+    "lore": {
+      "title": "拘魂祭司",
+      "englishName": "Mazoul, the Soulbinder",
+      "role": "雙形態（控制+刺殺） / 靈魂印記 / 轉化系統 / 真傷輸出",
+      "background": "深淵中的雙面者。白日為儀式女巫，黑夜為野獸獵魂者。她玩弄靈魂與型態，將敵人化作獻祭品。凡黯信任她的力量，也忌憚她的瘋狂。",
+      "personality": "瘋狂、神祕、雙重人格、情緒不穩",
+      "quote": "瑪咒一半時間是溫柔低語的靈媒，另一半時間則化為嗜血野獸。她喜歡折磨，也喜歡傾聽死者的低語。她是死亡的藝術家。"
     }
   }
 ]

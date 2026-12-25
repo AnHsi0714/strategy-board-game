@@ -11,12 +11,16 @@ import { canStandOn } from '../terrain/terrain';
 import { canSeeUnit, perspectiveOf } from '../vision';
 import type { ActiveSkillDef } from './defs';
 import { skillDef } from './defs';
-import { applyEffect } from './effects';
+import { applyEffect, dashDestination } from './effects';
 import { affectedTiles, affectedUnits, affectsUnit, targetTileError } from './targeting';
 import { preventingStatus } from './traits';
 
 function teleports(def: ActiveSkillDef): boolean {
   return def.effects.some((e) => e.type === 'displace' && e.mode === 'teleport');
+}
+
+function dashes(def: ActiveSkillDef): boolean {
+  return def.effects.some((e) => e.type === 'displace' && e.mode === 'dash');
 }
 
 /** 不論目標為何，此技能目前無法施放的原因；可施放則為 null */
@@ -27,7 +31,7 @@ export function castBlockReason(caster: Unit, skillId: string): string | null {
   if (def.kind !== 'active') return '被動技不可主動施放';
   const silenced = preventingStatus(caster, 'skill');
   if (silenced) return `${silenced.name}中，無法施放技能`;
-  const rooted = teleports(def) ? preventingStatus(caster, 'move') : undefined;
+  const rooted = teleports(def) || dashes(def) ? preventingStatus(caster, 'move') : undefined;
   if (rooted) return `${rooted.name}中，無法位移`;
   if (instance.cd > 0) return 'CD 未轉好';
   if (instance.chargesLeft !== undefined && instance.chargesLeft <= 0) return '次數已用盡';
@@ -64,6 +68,7 @@ export function castSkill(
     }
   }
   if (teleports(def) && !canStandOn(state, center, caster)) return { ok: false, error: '目標格無法站立' };
+  if (dashes(def) && targetUnit && !dashDestination(state, caster, targetUnit)) return { ok: false, error: '目標旁沒有可站立的位置' };
 
   caster.energy -= def.cost;
   instance.cd = def.cd;
@@ -92,6 +97,9 @@ export function castSkill(
       }
       for (const unit of ordered) applyEffect(state, effect, { caster, unit, pos: unit.pos, origin });
     }
+  }
+  for (const unit of units) {
+    if (unit.owner !== caster.owner && isAlive(unit)) state.events.emit('skillHit', { caster, target: unit, skillId }, state);
   }
   state.events.emit('skillCast', { caster, skillId, target, tiles }, state);
   return { ok: true };

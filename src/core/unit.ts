@@ -58,6 +58,8 @@ export interface Unit {
   mShield: number;
   statuses: StatusInstance[];
   skills: SkillInstance[];
+  /** 被型態狀態換下、暫時不能用的技能（見 StatusDef.replacesSkills） */
+  stashedSkills: SkillInstance[];
   passiveIds: string[];
   /** 普攻消耗的能量 */
   attackCost: number;
@@ -81,7 +83,10 @@ let unitSeq = 0;
 
 export function createUnit(
   params: Pick<Unit, 'owner' | 'name' | 'race' | 'base' | 'pos'> & 
-    Partial<Pick<Unit, 'id' | 'skills' | 'passiveIds' | 'classId' | 'attackCost' | 'energyRegen' | 'taunt' | 'leaderEffect'>>,
+    Partial<Pick<Unit, 'id' | 'skills' | 'passiveIds' | 'classId' | 'attackCost' | 'energyRegen' | 'taunt' | 'leaderEffect'>> & {
+      /** 開局能量；省略＝能量上限 */
+      initialEnergy?: number;
+    },
 ): Unit {
   return {
     id: params.id ?? `u${++unitSeq}`,
@@ -92,11 +97,12 @@ export function createUnit(
     base: { ...params.base },
     pos: { ...params.pos },
     hp: params.base.maxHp,
-    energy: params.base.maxEnergy,
+    energy: Math.min(params.initialEnergy ?? params.base.maxEnergy, params.base.maxEnergy),
     pShield: 0,
     mShield: 0,
     statuses: [],
     skills: params.skills ?? [],
+    stashedSkills: [],
     passiveIds: params.passiveIds ?? [],
     attackCost: params.attackCost ?? 0,
     energyRegen: params.energyRegen,
@@ -111,6 +117,11 @@ export function createUnit(
 
 export function isAlive(u: Unit): boolean {
   return u.hp > 0;
+}
+
+/** 是否有任何護盾（回合護盾或特殊護盾） */
+export function hasShield(u: Unit): boolean {
+  return u.pShield > 0 || u.mShield > 0 || barrierTotal(u) > 0;
 }
 
 /** 身上所有特殊護盾的剩餘總量 */

@@ -149,6 +149,11 @@ export class FxLayer {
       }
     });
 
+    ev.on('basicAttackBlocked', ({ target }) => {
+      this.addFloat(target.pos, '殘影吸收・落空', '#d8c8ff', 0.28, 0.05);
+      this.burst(target.pos, '#b9a8ff', 10, 0.05, 1.6);
+    });
+
     ev.on('unitHealed', ({ unit, amount }) => {
       this.addFloat(unit.pos, `+${amount}`, '#8df09a', 0.34, 0.05);
       this.burst(unit.pos, '#8df09a', 8, 0.05, 1.4, -1);

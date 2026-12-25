@@ -33,9 +33,11 @@ export function traitsOf(state: GameState, unit: Unit): ActiveTrait[] {
   if (combo) out.push({ trait: combo.trait, source: unit, stacks: 1 });
   for (const leaderId of Object.values(state.leaders)) {
     const leader = unitById(state, leaderId);
-    if (!leader?.leaderEffect || leader.id === unit.id || leader.race !== unit.race) continue;
-    const modifiers = leader.owner === unit.owner ? leader.leaderEffect.allies : leader.leaderEffect.enemies;
-    if (modifiers) out.push({ trait: { modifiers }, source: leader, stacks: 1 });
+    const effect = leader?.leaderEffect;
+    if (!leader || !effect || (!effect.allRaces && leader.race !== unit.race)) continue;
+    if (leader.id === unit.id && !effect.includeSelf) continue;
+    const trait = leader.owner === unit.owner ? effect.allies : effect.enemies;
+    if (trait) out.push({ trait, source: leader, stacks: 1 });
   }
   for (const s of unit.statuses) {
     out.push({ trait: statusDef(s.id), source: s.sourceId ? unitById(state, s.sourceId) : undefined, stacks: s.stacks ?? 1 });

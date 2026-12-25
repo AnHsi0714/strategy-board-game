@@ -20,8 +20,14 @@ export interface EventPayloads {
   afterDamage: { source?: Unit; target: Unit; kind: DamageKind; hpDamage: number; shieldAbsorbed: number; indirect?: boolean };
   /** 傷害即將致死；監聽者設 prevented=true 可抵免整次傷害 */
   lethalDamage: { source?: Unit; target: Unit; prevented: boolean };
-  /** 普攻結算完畢（被護盾擋下也算） */
-  basicAttacked: { attacker: Unit; target: Unit };
+  /** 普攻結算前；監聽者設 cancelled=true 使整次普攻落空 */
+  beforeBasicAttack: { attacker: Unit; target: Unit; cancelled: boolean };
+  /** 普攻落空（被殘影等吸收） */
+  basicAttackBlocked: { attacker: Unit; target: Unit };
+  /** 普攻結算完畢（被護盾擋下也算）；damage＝扣血＋被護盾吸收的總量 */
+  basicAttacked: { attacker: Unit; target: Unit; damage: number };
+  /** 主動技的效果全部執行完後，對每個受影響且存活的敵人各發一次 */
+  skillHit: { caster: Unit; target: Unit; skillId: string };
   /** 復活完畢 */
   unitRevived: { unit: Unit };
   unitKilled: { unit: Unit; killer?: Unit };

@@ -1,26 +1,15 @@
 // 特性的事件掛勾：被動技、狀態、種族陣容效果都由此訂閱事件 → 判定條件 → 執行效果。（計畫書 3.5）
 
-import { distance } from '../grid';
 import type { GameState } from '../state';
-import { aliveUnits, tileAt, unitById } from '../state';
+import { aliveUnits, unitById } from '../state';
 import type { PlayerId, Unit } from '../unit';
-import { effectiveStats, isAlive, syncMaxHp } from '../unit';
-import type { ConditionDef, DamageModDef, StatusDef, TriggerDef } from './defs';
+import { isAlive, syncMaxHp } from '../unit';
+import type { DamageModDef, StatusDef, TriggerDef } from './defs';
 import { skillDef, statusDef } from './defs';
-import { applyEffect, endStatus } from './effects';
-import { isStealthed, refreshRaceCounts, traitsOf } from './traits';
+import { conditionMet } from './conditions';
+import { applyEffect, endStatus, healUnit } from './effects';
+import { refreshRaceCounts, traitsOf } from './traits';
 import { clearZonesOf, tickZones } from './zones';
-
-function conditionMet(state: GameState, c: ConditionDef | undefined, holder: Unit, other?: Unit): boolean {
-  if (!c) return true;
-  if (c.hpBelowPct !== undefined && (holder.hp / effectiveStats(holder, state).maxHp) * 100 >= c.hpBelowPct) return false;
-  if (c.onTerrain && !c.onTerrain.includes(tileAt(state, holder.pos).terrainId)) return false;
-  if (c.stealthed !== undefined && isStealthed(holder) !== c.stealthed) return false;
-  if (c.minDistance !== undefined) {
-    if (!other || distance(holder.pos, other.pos, state.config.rangeMetric) < c.minDistance) return false;
-  }
-  return true;
-}
 
 function runTriggers(state: GameState, when: TriggerDef['when'], holder: Unit, other?: Unit): void {
   for (const { trait, source } of traitsOf(state, holder)) {
@@ -38,10 +27,11 @@ function runTriggers(state: GameState, when: TriggerDef['when'], holder: Unit, o
 
 function damagePct(state: GameState, role: DamageModDef['role'], kind: string, holder: Unit, other?: Unit): number {
   let pct = 0;
-  for (const { trait } of traitsOf(state, holder)) {
+  for (const { trait, stacks } of traitsOf(state, holder)) {
     for (const mod of trait.damageMods ?? []) {
-      if (mod.role !== role || (mod.kind && mod.kind !== kind)) continue;
-      if (conditionMet(state, mod.condition, holder, other)) pct += mod.pct;
+      if (mod.role !== role) continue;
+      if (kind === 'true' ? mod.kind !== 'true' : mod.kind && mod.kind !== kind) continue;
+      if (conditionMet(state, mod.condition, holder, other)) pct += mod.pct * stacks;
     }
   }
   return pct;
@@ -77,7 +67,6 @@ export function registerPassives(state: GameState): void {
       ev.cancelled = true;
       return;
     }
-    if (ev.kind === 'true') return;
     let pct = damagePct(s, 'taken', ev.kind, ev.target, ev.source);
     // 灼燒等間接傷害不是施放者當下打出的，不吃「造成傷害」加成
     if (ev.source && !ev.indirect) pct += damagePct(s, 'dealt', ev.kind, ev.source, ev.target);
@@ -97,7 +86,23 @@ export function registerPassives(state: GameState): void {
     }
   });
 
-  state.events.on('basicAttacked', ({ attacker, target }, s) => runTriggers(s, 'basicAttack', attacker, target));
+  state.events.on('basicAttacked', ({ attacker, target, damage }, s) => {
+    const pct = traitsOf(s, attacker).reduce((sum, { trait }) => sum + (trait.basicAttackLifestealPct ?? 0), 0);
+    if (pct > 0) healUnit(s, attacker, Math.round((damage * pct) / 100));
+    runTriggers(s, 'basicAttack', attacker, target);
+  });
+  state.events.on('skillHit', ({ caster, target }, s) => runTriggers(s, 'skillHit', caster, target));
+  state.events.on('unitMoved', ({ unit }, s) => runTriggers(s, 'move', unit));
+  state.events.on('beforeBasicAttack', (ev, s) => {
+    if (ev.cancelled || ev.attacker.owner === ev.target.owner) return;
+    const status = ev.target.statuses.find((st) => statusDef(st.id).blocksBasicAttack);
+    if (!status) return;
+    ev.cancelled = true;
+    ev.target.statuses = ev.target.statuses.filter((st) => st !== status);
+    for (const effect of statusDef(status.id).blocksBasicAttack ?? []) {
+      applyEffect(s, effect, { caster: ev.target, unit: ev.target, pos: ev.target.pos, indirect: true });
+    }
+  });
   state.events.on('unitRevived', ({ unit }, s) => runTriggers(s, 'revive', unit));
   state.events.on('beforeTurnStart', ({ unit }, s) => {
     tickStatuses(s, unit, 'turnStart');

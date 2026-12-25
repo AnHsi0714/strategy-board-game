@@ -34,6 +34,7 @@ interface UnitTemplate {
   stats: UnitStats;
   skillIds: string[];
   passiveIds: string[];
+  initialEnergy?: number;
   attackCost?: number;
   energyRegen?: number;
   taunt?: number;
@@ -54,6 +55,7 @@ function spawn(templateId: string, owner: PlayerId, pos: Pos): Unit {
     pos,
     skills: tpl.skillIds.map(createSkillInstance),
     passiveIds: tpl.passiveIds,
+    initialEnergy: tpl.initialEnergy,
     attackCost: tpl.attackCost,
     energyRegen: tpl.energyRegen,
     taunt: tpl.taunt,
@@ -74,11 +76,15 @@ const units: Unit[] = [
   spawn('archer', 'A', { x: 0, y: 6 }),
   spawn('mage', 'A', { x: 1, y: 8 }),
   spawn('nightWitch', 'A', { x: 1, y: 0 }),
+  spawn('lykaen', 'A', { x: 1, y: 6 }),
+  spawn('mazoul', 'A', { x: 0, y: 4 }),
   spawn('scout', 'B', { x: 11, y: 9 }),
   spawn('warrior', 'B', { x: 10, y: 7 }),
   spawn('archer', 'B', { x: 11, y: 5 }),
   spawn('mage', 'B', { x: 10, y: 3 }),
   spawn('nightWitch', 'B', { x: 10, y: 11 }),
+  spawn('lykaen', 'B', { x: 10, y: 5 }),
+  spawn('mazoul', 'B', { x: 11, y: 7 }),
 ];
 
 const state: GameState = createGameState(map, units, { seed: 42, leaders: { A: leaderA.id, B: leaderB.id } });
