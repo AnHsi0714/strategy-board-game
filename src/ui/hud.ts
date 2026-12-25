@@ -90,7 +90,7 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
   const drown = unit.drownCount > 0 ? `<span class="chip chip-warn">落水 ${unit.drownCount}/${state.config.drownDeathCount}</span>` : '';
   const inWater =
     tileAt(state, unit.pos).terrainId === 'water' && !aquatic
-      ? '<span class="chip chip-warn">在水中！回合結束將落水</span>'
+      ? '<span class="chip chip-warn">在水中！本輪結束將落水</span>'
       : '';
   return `
     <div class="unit-head team-${unit.owner}">

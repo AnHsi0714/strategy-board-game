@@ -42,7 +42,7 @@ export function allTerrains(): TerrainDef[] {
 /**
  * 單位進入某格的基礎成本；Infinity = 不可通行。
  * 障礙物被打爆後已轉為碎石（combat.attackObstacle），此處不需另判 hp。
- * 水格人人可進入（計畫書第 5 節），非適水性的懲罰在回合結束結算（water.settleDrowning）。
+ * 水格人人可進入（計畫書第 5 節），非適水性的懲罰在整輪結束時結算（water.settleDrowning）。
  */
 export function terrainEntryCost(state: GameState, pos: Pos, _unit: Unit): number {
   const def = terrainDef(tileAt(state, pos).terrainId);
@@ -97,7 +97,7 @@ export function registerTerrainRules(state: GameState): void {
   state.events.on('roundEnd', (_ev, s) => tickStationCooldowns(s));
 }
 
-// ── 回合結束結算與強制位移（M5） ──────────────────────
+// ── 輪末地形結算與強制位移（M5） ──────────────────────
 
 /** 該格能否被「推入」：在界內、可通行、沒有其他存活單位 */
 export function canStandOn(state: GameState, pos: Pos, unit: Unit): boolean {
@@ -118,22 +118,43 @@ export function pushUnit(state: GameState, unit: Unit, dir: Dir, cause: 'wind' |
   return true;
 }
 
-/**
- * 單人回合結束時結算自身所站地形（計畫書 3.2）：
- *   1. 落水：非適水性停在水中 → 扣血＋累計（可能陣亡）
- *   2. 強制位移（每回合至多一次）：水中有流向 → 順流推一格；否則位於強風(3–4) → 順風推一格
- */
-export function settleTurnEndTerrain(state: GameState, unit: Unit): void {
-  if (!isAlive(unit)) return;
-  settleDrowning(state, unit);
-  if (!isAlive(unit)) return;
+/** 輪末強制位移方向（每輪至多一次）：水中有流向 → 順流；否則位於強風(3–4) → 順風 */
+function forcedPush(state: GameState, unit: Unit): { dir: Dir; cause: 'wind' | 'flow' } | null {
   const tile = tileAt(state, unit.pos);
-  if (tile.terrainId === 'water' && tile.flow) {
-    pushUnit(state, unit, tile.flow.dir, 'flow');
-    return;
-  }
+  if (tile.terrainId === 'water' && tile.flow) return { dir: tile.flow.dir, cause: 'flow' };
   const windDir = windPushDir(state, unit.pos);
-  if (windDir) pushUnit(state, unit, windDir, 'wind');
+  return windDir ? { dir: windDir, cause: 'wind' } : null;
+}
+
+/**
+ * 整輪結束時結算所有存活單位所站的地形：先落水，再強制位移。
+ * 等所有人都行動完才結算，玩家在自己回合內離開水域或強風就能避開懲罰。
+ * 推動方向一律以推動前的站位計算，避免先被推走的人改變後面的人感受到的風級。
+ * 被擋住的人會在前方的人移開後重試（連鎖推動），結果才不會因結算先後而不同；
+ * 兩人被推向同一格時，依行動順序由先行動者占位。
+ */
+export function settleRoundEndTerrain(state: GameState, order: string[]): void {
+  const rank = (u: Unit) => {
+    const i = order.indexOf(u.id);
+    return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+  };
+  const units = state.units.filter(isAlive).sort((a, b) => rank(a) - rank(b));
+  for (const u of units) settleDrowning(state, u);
+
+  let pending = units.filter(isAlive).flatMap((unit) => {
+    const push = forcedPush(state, unit);
+    return push ? [{ unit, push }] : [];
+  });
+  let progressed = true;
+  while (progressed && pending.length > 0) {
+    progressed = false;
+    const blocked: typeof pending = [];
+    for (const p of pending) {
+      if (pushUnit(state, p.unit, p.push.dir, p.push.cause)) progressed = true;
+      else blocked.push(p);
+    }
+    pending = blocked;
+  }
 }
 
 /**

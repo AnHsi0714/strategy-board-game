@@ -1,5 +1,5 @@
 // 水：水流方向成本修正、非適水性單位落水結算。（計畫書 3.7、5）
-// 依計畫書第 5 節定案：水格所有單位皆可進入（成本 1.0），懲罰只在回合結束結算。
+// 依計畫書第 5 節定案：水格所有單位皆可進入（成本 1.0），懲罰只在整輪結束時結算。
 
 import type { Dir } from '../grid';
 import { oppositeDir } from '../grid';
@@ -26,8 +26,8 @@ export function flowStepModifier(stepDir: Dir, flow: { dir: Dir } | null): numbe
 }
 
 /**
- * 單人回合結束結算：非適水性單位若停在水中，扣除 drownDamage（真實傷害）並累計落水，
- * 累計達 config.drownDeathCount 直接陣亡。每回合只在結束時結算一次＝至多落水一次。
+ * 輪末結算：非適水性單位若停在水中，扣除 drownDamage（真實傷害）並累計落水，
+ * 累計達 config.drownDeathCount 直接陣亡。每輪只在結束時結算一次＝至多落水一次。
  * 回傳是否發生落水。
  */
 export function settleDrowning(state: GameState, unit: Unit): boolean {

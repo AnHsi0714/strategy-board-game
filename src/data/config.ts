@@ -10,7 +10,7 @@ export const config = {
   stationRechargeRounds: 3,
 
   // ── 水 ──
-  /** 非適水性回合結束在水中扣血 */
+  /** 非適水性輪末在水中扣血 */
   drownDamage: 20,
   /** 累計落水次數達此值陣亡 */
   drownDeathCount: 3,

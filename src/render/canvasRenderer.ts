@@ -189,7 +189,7 @@ export class CanvasRenderer {
     if (view.reachable && view.hover && current) {
       const path = tracePath(view.reachable, view.hover);
       if (path && path.length > 1) {
-        // 終點地形警示：非適水性停在水中會落水；強風格回合結束會被吹走
+        // 終點地形警示：非適水性停在水中會落水；強風格輪末會被吹走
         const end = tileAt(state, view.hover);
         const warns: string[] = [];
         if (end.terrainId === 'water' && !isAquatic(current)) warns.push('落水');

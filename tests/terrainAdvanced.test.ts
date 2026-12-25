@@ -6,7 +6,7 @@ import { computeReachable, stepCost } from '../src/core/movement';
 import { effectiveStats, movePoints } from '../src/core/unit';
 import { effectiveWindAt, windStepModifier } from '../src/core/terrain/wind';
 import { flowStepModifier, isAquatic, settleDrowning } from '../src/core/terrain/water';
-import { registerTerrainRules, settleTurnEndTerrain, transformTerrain } from '../src/core/terrain/terrain';
+import { registerTerrainRules, settleRoundEndTerrain, transformTerrain } from '../src/core/terrain/terrain';
 import { endUnitTurn, startNextRound } from '../src/core/turnOrder';
 import { applyEffect } from '../src/core/skills/effects';
 import { executeCommand } from '../src/core/commands';
@@ -62,19 +62,19 @@ describe('M5 風場有效等級', () => {
     expect(reach.get('4,0')!.cost).toBe(0);
   });
 
-  it('回合結束位於強風格被吹一格；弱風不吹；目標不可站立不吹', () => {
+  it('輪末位於強風格被吹一格；弱風不吹；目標不可站立不吹', () => {
     const u = makeUnit('A', { x: 1, y: 0 });
     const state = makeState(['...#'], [u]);
     setWind(state, 0, 3, 0, 'E', 3);
-    settleTurnEndTerrain(state, u);
+    settleRoundEndTerrain(state, [u.id]);
     expect(u.pos).toEqual({ x: 2, y: 0 });
-    settleTurnEndTerrain(state, u); // 前方是障礙
+    settleRoundEndTerrain(state, [u.id]); // 前方是障礙
     expect(u.pos).toEqual({ x: 2, y: 0 });
 
     const v = makeUnit('A', { x: 0, y: 0 });
     const weak = makeState(['...'], [v]);
     setWind(weak, 0, 2, 0, 'E', 2);
-    settleTurnEndTerrain(weak, v);
+    settleRoundEndTerrain(weak, [v.id]);
     expect(v.pos).toEqual({ x: 0, y: 0 });
   });
 });
@@ -121,19 +121,59 @@ describe('M5 水與落水', () => {
     const state = makeState(['~', '~'], [u]);
     state.map.tiles[0][0].flow = { dir: 'S' };
     state.map.tiles[0][0].wind = { dir: 'E', level: 4 };
-    settleTurnEndTerrain(state, u);
+    settleRoundEndTerrain(state, [u.id]);
     expect(u.hp).toBe(80);
     expect(u.pos).toEqual({ x: 0, y: 1 });
   });
 
-  it('整合：endUnitTurn 觸發地形結算', () => {
+  it('地形在整輪結束才結算，不在個人回合結束時', () => {
     const u = makeUnit('A', { x: 0, y: 0 }, { speed: 40 });
     const other = makeUnit('B', { x: 2, y: 0 }, { speed: 20 });
     const state = makeState(['~..'], [u, other]);
     startNextRound(state);
     expect(state.turnQueue.currentUnitId()).toBe(u.id);
     endUnitTurn(state);
+    expect(u.drownCount).toBe(0);
+    expect(u.hp).toBe(100);
+    endUnitTurn(state); // 最後一人結束 → 輪末結算
     expect(u.drownCount).toBe(1);
+    expect(u.hp).toBe(80);
+    expect(state.round).toBe(2);
+  });
+
+  it('輪末前離開水域就不會落水', () => {
+    const walker = makeUnit('A', { x: 0, y: 0 }, { speed: 40 });
+    const other = makeUnit('B', { x: 2, y: 1 }, { speed: 20 });
+    const state = makeState(['~..', '...'], [walker, other]);
+    startNextRound(state);
+    const ctx = { movePointsLeft: 4, hasActed: false };
+    const res = executeCommand(state, { kind: 'move', unitId: walker.id, path: [{ x: 0, y: 0 }, { x: 0, y: 1 }] }, ctx);
+    expect(res.ok).toBe(true);
+    endUnitTurn(state);
+    endUnitTurn(state); // 輪末結算
+    expect(walker.drownCount).toBe(0);
+    expect(walker.hp).toBe(100);
+  });
+
+  it('輪末連鎖推動：前方的人被推走後，後方的人也跟著被推', () => {
+    const back = makeUnit('A', { x: 0, y: 0 });
+    const front = makeUnit('B', { x: 1, y: 0 });
+    const state = makeState(['....'], [back, front]);
+    setWind(state, 0, 2, 0, 'E', 4);
+    settleRoundEndTerrain(state, [back.id, front.id]); // 後方的人先結算也一樣
+    expect(back.pos).toEqual({ x: 1, y: 0 });
+    expect(front.pos).toEqual({ x: 2, y: 0 });
+  });
+
+  it('輪末依行動順序結算：兩人被推向同一格時由先行動者占位', () => {
+    const fast = makeUnit('A', { x: 0, y: 0 }, { speed: 40 });
+    const slow = makeUnit('B', { x: 2, y: 0 }, { speed: 20 });
+    const state = makeState(['...'], [fast, slow]);
+    setWind(state, 0, 0, 0, 'E', 4);
+    setWind(state, 2, 2, 0, 'W', 4);
+    settleRoundEndTerrain(state, [fast.id, slow.id]);
+    expect(fast.pos).toEqual({ x: 1, y: 0 });
+    expect(slow.pos).toEqual({ x: 2, y: 0 });
   });
 });
 

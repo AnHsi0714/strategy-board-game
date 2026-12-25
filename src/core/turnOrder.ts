@@ -9,7 +9,7 @@ import { aliveUnits, unitById } from './state';
 import type { Unit } from './unit';
 import { effectiveStats, isAlive } from './unit';
 import { resetTurnShields } from './combat';
-import { settleTurnEndTerrain } from './terrain/terrain';
+import { settleRoundEndTerrain } from './terrain/terrain';
 
 interface TurnNode {
   unitId: string;
@@ -94,6 +94,11 @@ export class TurnQueue {
     this.current.next = node;
   }
 
+  /** 本輪快照的完整順序（不受行動進度影響），供輪末結算排序 */
+  roundOrder(): string[] {
+    return [...this.lastOrder];
+  }
+
   /** 本輪剩餘順序（含目前行動者），供 UI 順序條顯示 */
   toArray(): string[] {
     const out: string[] = [];
@@ -129,15 +134,14 @@ export function beginUnitTurn(state: GameState, unit: Unit): void {
 }
 
 /**
- * 單人回合結束：結算自身所站地形（落水／吹動）→ 前進佇列；
- * 佇列耗盡則整輪結束（全場結算 TODO）並開啟下一輪。
+ * 單人回合結束：前進佇列；佇列耗盡則整輪結束：
+ * 地形結算（落水／吹動）→ roundEnd（全場結算）→ 開啟下一輪。
  */
 export function endUnitTurn(state: GameState): void {
   const currentId = state.turnQueue.currentUnitId();
   if (currentId) {
     const unit = unitById(state, currentId)!;
     state.events.emit('unitTurnEnd', { unit }, state);
-    settleTurnEndTerrain(state, unit); // 落水、強風／水流吹動
     state.scheduler.tick(state);
   }
   let nextId = state.turnQueue.advance();
@@ -150,8 +154,8 @@ export function endUnitTurn(state: GameState): void {
   if (nextId) {
     beginUnitTurn(state, unitById(state, nextId)!);
   } else {
+    settleRoundEndTerrain(state, state.turnQueue.roundOrder());
     state.events.emit('roundEnd', { round: state.round }, state);
-    // TODO(M5+): 雪級成長、能量站冷卻、縮圈、復活等整輪結算（各自訂閱 roundEnd）
     startNextRound(state);
   }
 }

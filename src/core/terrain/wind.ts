@@ -14,7 +14,7 @@ export interface WindInfo {
   level: 0 | 1 | 2 | 3 | 4;
 }
 
-/** 強風門檻：3–4 級為強風（成本 0／2、回合結束吹動） */
+/** 強風門檻：3–4 級為強風（成本 0／2、輪末吹動） */
 export const STRONG_WIND = 3;
 
 /**
@@ -52,7 +52,7 @@ export function windStepModifier(stepDir: Dir, wind: WindInfo | null): number {
   return 0;
 }
 
-/** 回合結束時若位於強風格，回傳應被吹往的方向；否則 null */
+/** 輪末時若位於強風格，回傳應被吹往的方向；否則 null */
 export function windPushDir(state: GameState, pos: Pos): Dir | null {
   const w = effectiveWindAt(state, pos);
   return w && w.level >= STRONG_WIND ? w.dir : null;

@@ -28,9 +28,9 @@ export interface EventPayloads {
   tileChanged: { pos: Pos };
   /** 單位獲得能量（能量站、技能等；回合自動回復不發此事件） */
   energyGained: { unit: Unit; amount: number; source: 'station' | 'skill' | 'other' };
-  /** 被強風或水流推動一格（回合結束結算） */
+  /** 被強風或水流推動一格（輪末結算） */
   unitPushed: { unit: Unit; from: Pos; to: Pos; cause: 'wind' | 'flow' };
-  /** 非適水性單位回合結束落水（count = 累計次數；fatal = 達上限直接陣亡） */
+  /** 非適水性單位輪末落水（count = 累計次數；fatal = 達上限直接陣亡） */
   unitDrowned: { unit: Unit; count: number; fatal: boolean };
 }
 
