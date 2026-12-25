@@ -1,0 +1,267 @@
+// HUD（HTML 疊層）：輪次、行動順序條（頭像）、目前/選取單位卡（血量·護盾·能量條、屬性）、
+// 技能列（主動技可點擊）、hover 格子資訊、地形圖例（程序化縮圖）、操作按鈕。
+
+import type { Pos } from '../core/grid';
+import type { GameState } from '../core/state';
+import { tileAt, unitById } from '../core/state';
+import { effectiveStats } from '../core/unit';
+import type { PlayerId, Unit } from '../core/unit';
+import { skillDef } from '../core/skills/skillSystem';
+import { terrainDef, allTerrains } from '../core/terrain/terrain';
+import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
+import { isAquatic } from '../core/terrain/water';
+import { raceDef } from '../data/races';
+import { terrainThumb } from '../render/terrainArt';
+import { TEAM_NAMES, unitPortrait } from '../render/unitArt';
+
+export interface HudCallbacks {
+  onEndTurn(): void;
+  onToggleFog(enabled: boolean): void;
+  /** 點擊主動技（再點一次可取消瞄準） */
+  onSkillClick(skillId: string): void;
+}
+
+export interface HudFrame {
+  selectedUnitId: string | null;
+  /** 選取單位＝目前行動者時的剩餘移動點，否則 null */
+  movePointsLeft: number | null;
+  /** 瞄準中的技能（高亮該按鈕） */
+  pendingSkillId: string | null;
+  /** 選取單位本回合是否還能出手（普攻/主動技擇一） */
+  canAct: boolean;
+  /** 滑鼠所在格（顯示地形資訊） */
+  hoverPos: Pos | null;
+  winner: PlayerId | null;
+}
+
+export interface Hud {
+  update(state: GameState, frame: HudFrame): void;
+}
+
+const DIR_NAMES: Record<string, string> = { N: '北', E: '東', S: '南', W: '西' };
+const LEVEL_NAMES = ['零', '一', '二', '三', '四'];
+
+/** 格子資訊描述，例如「平地　三級北風」「雪地（2 級）」「障礙物（生命 50）」 */
+export function describeTile(state: GameState, pos: Pos): string {
+  const tile = tileAt(state, pos);
+  const parts: string[] = [terrainDef(tile.terrainId).name];
+  if (tile.obstacleHp !== undefined) parts.push(`生命 ${tile.obstacleHp}`);
+  if (tile.terrainId === 'snow') {
+    const lv = tile.snowLevel ?? 1;
+    const penalty = state.config.snowSpeedPenalty[lv];
+    parts.push(`積雪 ${lv} 級${penalty ? `（速度 ${penalty}）` : '（薄霜）'}`);
+    parts.push(`踩踏 ${tile.snowPasses ?? 0}/${state.config.snowPassDowngrade}`);
+  }
+  if (tile.terrainId === 'ice') parts.push(`速度 +${state.config.iceSpeedBonus}`);
+  if (tile.wind) {
+    const eff = effectiveWindAt(state, pos)?.level ?? 0;
+    const kind = eff >= STRONG_WIND ? '強風' : eff > 0 ? '弱風' : '無風';
+    const decay = eff !== tile.wind.level ? `（基礎 ${tile.wind.level} 級，被擋衰減）` : '';
+    parts.push(eff > 0 ? `${LEVEL_NAMES[eff]}級${DIR_NAMES[tile.wind.dir]}風・${kind}${decay}` : `${DIR_NAMES[tile.wind.dir]}風被擋住${decay}`);
+  }
+  if (tile.flow && tile.terrainId === 'water') parts.push(`水流向${DIR_NAMES[tile.flow.dir]}`);
+  if (tile.terrainId === 'station') {
+    parts.push(tile.stationCooldown ? `充能中（${tile.stationCooldown} 輪）` : '可補充能量');
+  }
+  return parts.join('　');
+}
+
+function bar(cls: string, value: number, max: number, label: string, extra = ''): string {
+  const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
+  return `
+    <div class="bar ${cls}">
+      <div class="bar-fill" style="width:${pct.toFixed(1)}%"></div>
+      ${extra}
+      <span class="bar-label">${label}</span>
+    </div>`;
+}
+
+function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
+  const s = effectiveStats(unit, state);
+  const shieldMax = s.pDef + s.mDef;
+  const portrait = unitPortrait(unit.owner, unit.classId, unit.name.charAt(0), 56);
+  const move =
+    frame.movePointsLeft !== null
+      ? `<span class="chip chip-move">移動點 ${frame.movePointsLeft.toFixed(1)}</span>`
+      : '';
+  const acted = frame.movePointsLeft !== null && !frame.canAct ? '<span class="chip chip-done">已行動</span>' : '';
+  const aquatic = isAquatic(unit);
+  const raceChip = `<span class="chip chip-race">${raceDef(unit.race)?.name ?? unit.race}${aquatic ? '・適水' : ''}</span>`;
+  const drown = unit.drownCount > 0 ? `<span class="chip chip-warn">落水 ${unit.drownCount}/${state.config.drownDeathCount}</span>` : '';
+  const inWater =
+    tileAt(state, unit.pos).terrainId === 'water' && !aquatic
+      ? '<span class="chip chip-warn">在水中！回合結束將落水</span>'
+      : '';
+  return `
+    <div class="unit-head team-${unit.owner}">
+      <img class="portrait" src="${portrait}" alt="" />
+      <div class="unit-title">
+        <strong>${unit.name}</strong>
+        <span class="team-tag team-${unit.owner}">${TEAM_NAMES[unit.owner]}</span>
+        <div class="chips">${raceChip}${move}${acted}${drown}${inWater}</div>
+      </div>
+    </div>
+    ${bar('bar-hp', unit.hp, s.maxHp, `生命 ${unit.hp} / ${s.maxHp}`)}
+    ${bar('bar-shield', unit.pShield + unit.mShield, shieldMax, `物盾 ${unit.pShield}　魔盾 ${unit.mShield}`)}
+    ${bar('bar-energy', unit.energy, s.maxEnergy, `能量 ${unit.energy} / ${s.maxEnergy}`)}
+    <div class="stat-grid">
+      <span title="物理攻擊"><i class="ico ico-patk"></i>${s.pAtk}</span>
+      <span title="魔法攻擊"><i class="ico ico-matk"></i>${s.mAtk}</span>
+      <span title="攻擊射程"><i class="ico ico-range"></i>${s.atkRange}</span>
+      <span title="物理防禦"><i class="ico ico-pdef"></i>${s.pDef}</span>
+      <span title="魔法防禦"><i class="ico ico-mdef"></i>${s.mDef}</span>
+      <span title="速度"><i class="ico ico-speed"></i>${s.speed}</span>
+      <span title="視野"><i class="ico ico-vision"></i>${s.vision}</span>
+      <span title="金幣"><i class="ico ico-gold"></i>${unit.gold}</span>
+    </div>`;
+}
+
+function skillListHtml(unit: Unit, frame: HudFrame): string {
+  if (unit.skills.length === 0 && unit.passiveIds.length === 0) {
+    return '<div class="empty">此角色尚無技能</div>';
+  }
+  const rows = unit.skills.map((inst) => {
+    const def = skillDef(inst.skillId);
+    const info: string[] = [`<span class="cost">⚡${def.cost}</span>`];
+    info.push(inst.cd > 0 ? `<span class="cd on">冷卻 ${inst.cd}</span>` : `<span class="cd">CD ${def.cd}</span>`);
+    if (inst.chargesLeft !== undefined) info.push(`剩 ${inst.chargesLeft} 次`);
+
+    const usable =
+      frame.canAct &&
+      def.kind === 'active' &&
+      inst.cd === 0 &&
+      unit.energy >= def.cost &&
+      (inst.chargesLeft === undefined || inst.chargesLeft > 0);
+    const pending = frame.pendingSkillId === inst.skillId;
+    return `
+      <button class="skill-btn${pending ? ' pending' : ''}${def.isUltimate ? ' ult' : ''}" data-skill="${inst.skillId}"
+        ${usable ? '' : 'disabled'}>
+        <span class="skill-name">${def.name}</span>
+        <span class="skill-info">${info.join('')}</span>
+      </button>`;
+  });
+  const passives = unit.passiveIds.map((id) => `<span class="skill-passive">◇ ${id}（被動）</span>`);
+  return rows.join('') + passives.join('');
+}
+
+export function initHud(container: HTMLElement, callbacks: HudCallbacks, initialFogOn: boolean): Hud {
+  const legendHtml = allTerrains()
+    .map(
+      (t) => `
+      <span class="legend-item">
+        <img class="legend-swatch" src="${terrainThumb(t.id)}" alt="" />${t.name}
+      </span>`,
+    )
+    .join('');
+
+  container.innerHTML = `
+    <header class="hud-header">
+      <h2>戰棋遊戲</h2>
+      <span class="version">M5 · 進階地形</span>
+    </header>
+    <div class="round-row">
+      <div id="hud-round"></div>
+      <label class="fog-toggle">
+        <input type="checkbox" id="hud-fog" ${initialFogOn ? 'checked' : ''} />
+        <span class="switch"></span>
+        <span id="hud-fog-label"></span>
+      </label>
+    </div>
+    <section class="panel">
+      <h3>行動順序</h3>
+      <div id="hud-order"></div>
+    </section>
+    <section class="panel" id="hud-unit"></section>
+    <section class="panel">
+      <h3>技能</h3>
+      <div id="hud-skills"></div>
+    </section>
+    <button id="hud-endturn">結束回合 <kbd>Space</kbd></button>
+    <div id="hud-tile" class="tile-info"></div>
+    <section class="panel">
+      <h3>地形</h3>
+      <div class="legend">${legendHtml}</div>
+    </section>
+    <p class="hint">
+      <kbd>左鍵</kbd> 選取／移動　<kbd>右鍵</kbd> 攻擊（含障礙物）<br>
+      點技能後 <kbd>左鍵</kbd> 目標施放，<kbd>右鍵</kbd>/<kbd>Esc</kbd> 取消
+    </p>
+  `;
+  const endBtn = container.querySelector<HTMLButtonElement>('#hud-endturn')!;
+  endBtn.addEventListener('click', () => callbacks.onEndTurn());
+
+  const roundEl = container.querySelector<HTMLElement>('#hud-round')!;
+  const orderEl = container.querySelector<HTMLElement>('#hud-order')!;
+  const unitEl = container.querySelector<HTMLElement>('#hud-unit')!;
+  const skillsEl = container.querySelector<HTMLElement>('#hud-skills')!;
+  const tileEl = container.querySelector<HTMLElement>('#hud-tile')!;
+  const fogInput = container.querySelector<HTMLInputElement>('#hud-fog')!;
+  const fogLabel = container.querySelector<HTMLElement>('#hud-fog-label')!;
+
+  const syncFogLabel = () => {
+    fogLabel.textContent = fogInput.checked ? '迷霧開' : '迷霧關（除錯）';
+  };
+  syncFogLabel();
+  fogInput.addEventListener('change', () => {
+    syncFogLabel();
+    callbacks.onToggleFog(fogInput.checked);
+  });
+
+  // 技能按鈕以事件代理處理（每幀可能重建 innerHTML，直接掛按鈕會掉監聽）
+  skillsEl.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-skill]');
+    if (btn && !btn.disabled) callbacks.onSkillClick(btn.dataset.skill!);
+  });
+
+  // 每幀重設 innerHTML 會打斷點擊，內容沒變就不動 DOM
+  const last = { round: '', unit: '', skills: '', order: '', tile: '' };
+  const setHtml = (el: HTMLElement, key: keyof typeof last, html: string) => {
+    if (last[key] !== html) {
+      el.innerHTML = html;
+      last[key] = html;
+    }
+  };
+
+  return {
+    update(state, frame) {
+      const currentId = state.turnQueue.currentUnitId();
+      const current = currentId ? unitById(state, currentId) : undefined;
+      const roundHtml = frame.winner
+        ? `<span class="winner team-${frame.winner}">${TEAM_NAMES[frame.winner]}獲勝！</span>`
+        : `<span class="round-badge">第 ${state.round} 輪</span>${
+            current ? `<span class="turn-of team-${current.owner}">${TEAM_NAMES[current.owner]}・${current.name}</span>` : ''
+          }`;
+      setHtml(roundEl, 'round', roundHtml);
+      endBtn.disabled = !!frame.winner;
+
+      // 行動順序條（本輪剩餘）
+      const order = state.turnQueue
+        .toArray()
+        .map((id) => unitById(state, id))
+        .filter((u) => u !== undefined)
+        .map((u, i) => {
+          const img = unitPortrait(u.owner, u.classId, u.name.charAt(0), 30);
+          return `<span class="order-chip team-${u.owner}${i === 0 ? ' active' : ''}" title="${u.name}（速度 ${effectiveStats(u, state).speed}）">
+              <img src="${img}" alt="" /><span>${u.name}</span></span>`;
+        })
+        .join('<span class="order-sep">›</span>');
+      setHtml(orderEl, 'order', `<div class="order-bar">${order}</div>`);
+
+      // hover 格子資訊
+      const tileHtml = frame.hoverPos
+        ? `<img class="legend-swatch" src="${terrainThumb(tileAt(state, frame.hoverPos).terrainId)}" alt="" />
+           <span class="coord">${frame.hoverPos.x},${frame.hoverPos.y}</span>${describeTile(state, frame.hoverPos)}`
+        : '<em>滑鼠移到格子上查看地形</em>';
+      setHtml(tileEl, 'tile', tileHtml);
+
+      const unit = frame.selectedUnitId ? unitById(state, frame.selectedUnitId) : undefined;
+      if (!unit) {
+        setHtml(unitEl, 'unit', '<div class="empty">未選取單位</div>');
+        setHtml(skillsEl, 'skills', '');
+        return;
+      }
+      setHtml(unitEl, 'unit', unitCardHtml(state, unit, frame));
+      setHtml(skillsEl, 'skills', skillListHtml(unit, frame));
+    },
+  };
+}

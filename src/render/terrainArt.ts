@@ -1,0 +1,630 @@
+// 地形美術：全部以 Canvas 程序化繪製，不依賴外部圖檔。
+// 分兩層：
+//   drawTerrainBase  —— 靜態底圖（草地紋理、岩石、冰面…），由 renderer 快取到離屏畫布
+//   drawTerrainAnim  —— 每幀疊加的動態效果（水波、霧氣流動、能量站脈動、障礙物裂痕）
+// 只讀取 TileState，不改動核心狀態。
+
+import type { Dir, Pos } from '../core/grid';
+import type { TileState } from '../core/state';
+
+// ── 決定性雜訊：同一格每次重畫都長得一樣 ─────────────
+
+export function hash2(x: number, y: number, salt = 0): number {
+  let h = (x * 374761393 + y * 668265263 + salt * 2147483647) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967295;
+}
+
+function rng(x: number, y: number) {
+  let i = 0;
+  return () => hash2(x, y, ++i);
+}
+
+function shade(hex: string, amt: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  const r = clamp(((n >> 16) & 255) + amt);
+  const g = clamp(((n >> 8) & 255) + amt);
+  const b = clamp((n & 255) + amt);
+  return `rgb(${r},${g},${b})`;
+}
+
+/** 地形代表色（圖例縮圖失敗時的後備色、小地圖等用途） */
+export const TERRAIN_BASE_COLORS: Record<string, string> = {
+  plain: '#5a8a46',
+  obstacle: '#7a7468',
+  rubble: '#7a6648',
+  water: '#2a6a9a',
+  ice: '#bfe6f2',
+  snow: '#e6edf2',
+  fog: '#7d8790',
+  station: '#5e6670',
+};
+
+type NeighborFn = (dx: number, dy: number) => TileState | undefined;
+
+// ── 各地形底圖 ────────────────────────────────────
+
+function grass(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number) {
+  const r = rng(x, y);
+  const checker = (x + y) % 2 === 0 ? 4 : -2;
+  const base = shade('#557f40', checker + (r() - 0.5) * 10);
+  ctx.fillStyle = base;
+  ctx.fillRect(px, py, ts, ts);
+  // 斑駁色塊
+  for (let i = 0; i < 4; i++) {
+    ctx.fillStyle = r() > 0.5 ? 'rgba(120,170,80,0.18)' : 'rgba(40,70,30,0.16)';
+    ctx.beginPath();
+    ctx.ellipse(px + r() * ts, py + r() * ts, ts * (0.12 + r() * 0.18), ts * (0.08 + r() * 0.12), r() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // 草葉
+  ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(1, ts / 40);
+  for (let i = 0; i < 7; i++) {
+    const gx = px + 4 + r() * (ts - 8);
+    const gy = py + 6 + r() * (ts - 8);
+    const h = ts * (0.06 + r() * 0.06);
+    ctx.strokeStyle = r() > 0.5 ? 'rgba(150,200,100,0.55)' : 'rgba(35,65,28,0.5)';
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx - h * 0.4, gy - h);
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx + h * 0.3, gy - h * 0.9);
+    ctx.stroke();
+  }
+  // 偶爾一朵小花
+  if (r() > 0.72) {
+    const fx = px + 6 + r() * (ts - 12);
+    const fy = py + 6 + r() * (ts - 12);
+    ctx.fillStyle = ['#f4e27a', '#f2f2f2', '#e8a0c8'][Math.floor(r() * 3)];
+    for (let k = 0; k < 4; k++) {
+      const a = (k * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.arc(fx + Math.cos(a) * 1.6, fy + Math.sin(a) * 1.6, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#c98a2a';
+    ctx.beginPath();
+    ctx.arc(fx, fy, 1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function rock(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number) {
+  const r = rng(x, y + 991);
+  const cx = px + ts / 2 + (r() - 0.5) * ts * 0.06;
+  const cy = py + ts / 2 + ts * 0.04;
+  // 投影
+  ctx.fillStyle = 'rgba(0,0,0,0.32)';
+  ctx.beginPath();
+  ctx.ellipse(cx + ts * 0.05, cy + ts * 0.26, ts * 0.4, ts * 0.13, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // 岩塊輪廓
+  const pts: Pos[] = [];
+  const n = 9;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 - Math.PI / 2;
+    const rad = ts * (0.36 + r() * 0.08) * (Math.sin(a) > 0 ? 0.82 : 1);
+    pts.push({ x: cx + Math.cos(a) * rad, y: cy + Math.sin(a) * rad * 0.92 - ts * 0.04 });
+  }
+  const g = ctx.createLinearGradient(px, py, px + ts, py + ts);
+  g.addColorStop(0, '#a49e90');
+  g.addColorStop(0.55, '#7a7468');
+  g.addColorStop(1, '#4e4a42');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#3a372f';
+  ctx.lineWidth = Math.max(1, ts / 32);
+  ctx.stroke();
+  // 稜面高光與暗面
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.beginPath();
+  ctx.moveTo(pts[7].x, pts[7].y);
+  ctx.lineTo(pts[8].x, pts[8].y);
+  ctx.lineTo(pts[0].x, pts[0].y);
+  ctx.lineTo(cx - ts * 0.04, cy - ts * 0.06);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  ctx.beginPath();
+  ctx.moveTo(pts[2].x, pts[2].y);
+  ctx.lineTo(pts[3].x, pts[3].y);
+  ctx.lineTo(pts[4].x, pts[4].y);
+  ctx.lineTo(cx + ts * 0.02, cy);
+  ctx.closePath();
+  ctx.fill();
+  // 苔蘚
+  ctx.fillStyle = 'rgba(110,150,70,0.55)';
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.arc(cx + (r() - 0.6) * ts * 0.35, cy - ts * 0.2 + r() * ts * 0.08, ts * (0.03 + r() * 0.03), 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function rubble(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number) {
+  const r = rng(x, y + 313);
+  ctx.fillStyle = shade('#6e5c42', (r() - 0.5) * 10);
+  ctx.fillRect(px, py, ts, ts);
+  // 泥土斑
+  for (let i = 0; i < 5; i++) {
+    ctx.fillStyle = r() > 0.5 ? 'rgba(150,125,90,0.25)' : 'rgba(50,38,25,0.25)';
+    ctx.beginPath();
+    ctx.ellipse(px + r() * ts, py + r() * ts, ts * 0.15, ts * 0.09, r() * 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // 碎石
+  for (let i = 0; i < 9; i++) {
+    const sx = px + 4 + r() * (ts - 8);
+    const sy = py + 4 + r() * (ts - 8);
+    const s = ts * (0.04 + r() * 0.07);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(sx + 1, sy + s * 0.6, s, s * 0.45, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = shade('#8a8478', (r() - 0.5) * 40);
+    ctx.beginPath();
+    ctx.moveTo(sx - s, sy);
+    ctx.lineTo(sx - s * 0.3, sy - s * 0.8);
+    ctx.lineTo(sx + s * 0.8, sy - s * 0.5);
+    ctx.lineTo(sx + s, sy + s * 0.3);
+    ctx.lineTo(sx, sy + s * 0.6);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+function water(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number, nb: NeighborFn) {
+  const g = ctx.createLinearGradient(px, py, px, py + ts);
+  g.addColorStop(0, '#2d75a8');
+  g.addColorStop(1, '#1f5a88');
+  ctx.fillStyle = g;
+  ctx.fillRect(px, py, ts, ts);
+  const r = rng(x, y + 77);
+  for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = 'rgba(20,50,90,0.25)';
+    ctx.beginPath();
+    ctx.ellipse(px + r() * ts, py + r() * ts, ts * 0.2, ts * 0.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // 岸邊：與非水格相鄰的邊畫沙岸與浪花
+  const edges: [number, number, (w: number) => void][] = [
+    [0, -1, (w) => ctx.fillRect(px, py, ts, w)],
+    [0, 1, (w) => ctx.fillRect(px, py + ts - w, ts, w)],
+    [-1, 0, (w) => ctx.fillRect(px, py, w, ts)],
+    [1, 0, (w) => ctx.fillRect(px + ts - w, py, w, ts)],
+  ];
+  for (const [dx, dy, fill] of edges) {
+    const n = nb(dx, dy);
+    if (!n || n.terrainId === 'water') continue;
+    ctx.fillStyle = 'rgba(120,180,215,0.45)';
+    fill(Math.max(4, ts * 0.14));
+    ctx.fillStyle = 'rgba(200,180,120,0.9)';
+    fill(Math.max(2, ts * 0.05));
+  }
+}
+
+function ice(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number) {
+  const g = ctx.createLinearGradient(px, py, px + ts, py + ts);
+  g.addColorStop(0, '#e2f6fc');
+  g.addColorStop(0.5, '#b4e0ef');
+  g.addColorStop(1, '#8fc7de');
+  ctx.fillStyle = g;
+  ctx.fillRect(px, py, ts, ts);
+  // 反光斜線
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(px, py, ts, ts);
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+  ctx.lineWidth = ts * 0.06;
+  ctx.beginPath();
+  ctx.moveTo(px + ts * 0.1, py + ts * 0.55);
+  ctx.lineTo(px + ts * 0.55, py + ts * 0.1);
+  ctx.stroke();
+  ctx.lineWidth = ts * 0.025;
+  ctx.beginPath();
+  ctx.moveTo(px + ts * 0.3, py + ts * 0.72);
+  ctx.lineTo(px + ts * 0.72, py + ts * 0.3);
+  ctx.stroke();
+  ctx.restore();
+  // 冰裂紋
+  const r = rng(x, y + 555);
+  ctx.strokeStyle = 'rgba(70,130,160,0.45)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  let cx = px + ts * (0.3 + r() * 0.4);
+  let cy = py + ts * (0.3 + r() * 0.4);
+  ctx.moveTo(cx, cy);
+  for (let i = 0; i < 4; i++) {
+    cx += (r() - 0.5) * ts * 0.4;
+    cy += (r() - 0.5) * ts * 0.4;
+    ctx.lineTo(cx, cy);
+  }
+  ctx.stroke();
+}
+
+function snow(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number, level: number) {
+  // 底下透出的草地（積雪越淺越明顯）
+  grass(ctx, x, y, ts, px, py);
+  const r = rng(x, y + 4242);
+  const coverage = [0.3, 0.62, 0.84, 0.96][level] ?? 0.62;
+  ctx.fillStyle = `rgba(236,242,247,${coverage})`;
+  ctx.fillRect(px, py, ts, ts);
+  // 雪堆：底部藍灰陰影＋頂部亮面，形成柔和起伏
+  for (let i = 0; i < (level === 0 ? 0 : 1 + level); i++) {
+    const sx = px + ts * 0.15 + r() * ts * 0.7;
+    const sy = py + ts * 0.2 + r() * ts * 0.65;
+    const w = ts * (0.18 + r() * 0.14);
+    const h = w * 0.45;
+    ctx.fillStyle = 'rgba(150,172,200,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(sx + 1, sy + h * 0.4, w, h, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(252,254,255,0.9)';
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, w * 0.92, h * 0.85, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // 藍色陰影點
+  ctx.fillStyle = 'rgba(150,175,205,0.35)';
+  for (let i = 0; i < 6; i++) {
+    ctx.beginPath();
+    ctx.arc(px + r() * ts, py + r() * ts, 1 + r() * 1.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function station(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number) {
+  grass(ctx, x, y, ts, px, py);
+  const cx = px + ts / 2;
+  const cy = py + ts / 2;
+  // 石砌八角平台
+  const rad = ts * 0.42;
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const fn = i === 0 ? 'moveTo' : 'lineTo';
+    ctx[fn](cx + Math.cos(a) * rad + 1.5, cy + Math.sin(a) * rad * 0.9 + 2.5);
+  }
+  ctx.closePath();
+  ctx.fill();
+  const g = ctx.createLinearGradient(px, py, px, py + ts);
+  g.addColorStop(0, '#8b929c');
+  g.addColorStop(1, '#5a616b');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const fn = i === 0 ? 'moveTo' : 'lineTo';
+    ctx[fn](cx + Math.cos(a) * rad, cy + Math.sin(a) * rad * 0.9);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#3d434b';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  // 符文刻痕
+  ctx.strokeStyle = 'rgba(40,45,52,0.6)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(cx, cy, ts * 0.27, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+function fogBase(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number) {
+  grass(ctx, x, y, ts, px, py);
+  ctx.fillStyle = 'rgba(150,160,172,0.5)';
+  ctx.fillRect(px, py, ts, ts);
+}
+
+/** 靜態底圖。nb(dx,dy) 取鄰格（出界回傳 undefined），供岸線等接縫判定 */
+export function drawTerrainBase(
+  ctx: CanvasRenderingContext2D,
+  tile: TileState,
+  x: number,
+  y: number,
+  ts: number,
+  px: number,
+  py: number,
+  nb: NeighborFn,
+): void {
+  switch (tile.terrainId) {
+    case 'obstacle':
+      grass(ctx, x, y, ts, px, py);
+      rock(ctx, x, y, ts, px, py);
+      break;
+    case 'rubble':
+      rubble(ctx, x, y, ts, px, py);
+      break;
+    case 'water':
+      water(ctx, x, y, ts, px, py, nb);
+      break;
+    case 'ice':
+      ice(ctx, x, y, ts, px, py);
+      break;
+    case 'snow':
+      snow(ctx, x, y, ts, px, py, tile.snowLevel ?? 1);
+      break;
+    case 'fog':
+      fogBase(ctx, x, y, ts, px, py);
+      break;
+    case 'station':
+      station(ctx, x, y, ts, px, py);
+      break;
+    default:
+      grass(ctx, x, y, ts, px, py);
+  }
+  // 棋盤格的淡淡斜角，讓每格像一塊地磚
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  ctx.fillRect(px, py, ts, 1);
+  ctx.fillRect(px, py, 1, ts);
+  ctx.fillStyle = 'rgba(0,0,0,0.14)';
+  ctx.fillRect(px, py + ts - 1, ts, 1);
+  ctx.fillRect(px + ts - 1, py, 1, ts);
+}
+
+// ── 動態疊加層 ────────────────────────────────────
+
+const DIR_ANGLE: Record<Dir, number> = { E: 0, S: Math.PI / 2, W: Math.PI, N: -Math.PI / 2 };
+
+function chevrons(ctx: CanvasRenderingContext2D, px: number, py: number, ts: number, dir: Dir, t: number, color: string, count: number) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(px, py, ts, ts);
+  ctx.clip();
+  ctx.translate(px + ts / 2, py + ts / 2);
+  ctx.rotate(DIR_ANGLE[dir]);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(1.5, ts / 22);
+  ctx.lineCap = 'round';
+  for (let i = 0; i < count; i++) {
+    const off = ((t * 0.6 + i / count) % 1) * ts - ts / 2;
+    const alpha = Math.sin(((off + ts / 2) / ts) * Math.PI);
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.moveTo(off - ts * 0.08, -ts * 0.12);
+    ctx.lineTo(off + ts * 0.04, 0);
+    ctx.lineTo(off - ts * 0.08, ts * 0.12);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** 每幀疊加。t = 秒 */
+export function drawTerrainAnim(
+  ctx: CanvasRenderingContext2D,
+  tile: TileState,
+  x: number,
+  y: number,
+  ts: number,
+  px: number,
+  py: number,
+  t: number,
+  maxObstacleHp: number,
+  /** 有效風級（含阻擋衰減）；未提供時用地圖基礎風級 */
+  windLevel?: number,
+): void {
+  switch (tile.terrainId) {
+    case 'water': {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(px, py, ts, ts);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(190,225,255,0.35)';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < 3; i++) {
+        const phase = hash2(x, y, i + 10) * Math.PI * 2;
+        const wy = py + ts * (0.25 + i * 0.25);
+        const wx = px + ((t * 8 + hash2(x, y, i) * ts) % (ts * 1.4)) - ts * 0.2;
+        ctx.globalAlpha = 0.5 + 0.5 * Math.sin(t * 2 + phase);
+        ctx.beginPath();
+        ctx.moveTo(wx - ts * 0.15, wy);
+        ctx.quadraticCurveTo(wx, wy - ts * 0.06, wx + ts * 0.15, wy);
+        ctx.stroke();
+      }
+      ctx.restore();
+      if (tile.flow) chevrons(ctx, px, py, ts, tile.flow.dir, t, 'rgba(220,240,255,0.7)', 2);
+      break;
+    }
+    case 'fog': {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(px, py, ts, ts);
+      ctx.clip();
+      for (let i = 0; i < 4; i++) {
+        const ph = hash2(x, y, i + 30) * Math.PI * 2;
+        const fx = px + ts * 0.5 + Math.sin(t * 0.35 + ph) * ts * 0.35;
+        const fy = py + ts * (0.2 + i * 0.22) + Math.cos(t * 0.25 + ph) * ts * 0.08;
+        const r = ts * (0.28 + hash2(x, y, i + 40) * 0.18);
+        const g = ctx.createRadialGradient(fx, fy, 0, fx, fy, r);
+        g.addColorStop(0, 'rgba(225,230,238,0.55)');
+        g.addColorStop(1, 'rgba(225,230,238,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(px, py, ts, ts);
+      }
+      ctx.restore();
+      break;
+    }
+    case 'station': {
+      const cx = px + ts / 2;
+      const cy = py + ts / 2;
+      const ready = !tile.stationCooldown;
+      const pulse = 0.5 + 0.5 * Math.sin(t * 3 + x + y);
+      if (ready) {
+        const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, ts * 0.45);
+        glow.addColorStop(0, `rgba(110,230,255,${0.35 + pulse * 0.25})`);
+        glow.addColorStop(1, 'rgba(110,230,255,0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(px, py, ts, ts);
+      }
+      // 浮空水晶
+      const bob = ready ? Math.sin(t * 2 + x) * ts * 0.04 : 0;
+      const h = ts * 0.26;
+      const w = ts * 0.13;
+      const top = cy - h * 0.75 + bob;
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + ts * 0.12, w * 0.9, w * 0.35, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const cg = ctx.createLinearGradient(cx - w, top, cx + w, top + h);
+      if (ready) {
+        cg.addColorStop(0, '#e8fdff');
+        cg.addColorStop(0.5, '#5fd6f5');
+        cg.addColorStop(1, '#1a7fb0');
+      } else {
+        cg.addColorStop(0, '#9aa3ad');
+        cg.addColorStop(1, '#4f5760');
+      }
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.moveTo(cx, top - h * 0.25);
+      ctx.lineTo(cx + w, top + h * 0.35);
+      ctx.lineTo(cx, top + h);
+      ctx.lineTo(cx - w, top + h * 0.35);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = ready ? 'rgba(220,250,255,0.9)' : 'rgba(60,66,74,0.9)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.beginPath();
+      ctx.moveTo(cx, top - h * 0.25);
+      ctx.lineTo(cx - w, top + h * 0.35);
+      ctx.lineTo(cx - w * 0.2, top + h * 0.35);
+      ctx.closePath();
+      ctx.fill();
+      if (!ready) {
+        // 冷卻倒數徽章
+        const bx = px + ts - ts * 0.17;
+        const by = py + ts * 0.17;
+        ctx.fillStyle = 'rgba(20,24,30,0.85)';
+        ctx.beginPath();
+        ctx.arc(bx, by, ts * 0.13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#9fdcf0';
+        ctx.font = `bold ${Math.floor(ts * 0.18)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(tile.stationCooldown), bx, by + 0.5);
+      }
+      break;
+    }
+    case 'obstacle': {
+      // 受損裂痕：生命越低裂得越多
+      if (tile.obstacleHp === undefined || tile.obstacleHp >= maxObstacleHp) break;
+      const dmg = 1 - tile.obstacleHp / maxObstacleHp;
+      const cracks = Math.ceil(dmg * 4);
+      ctx.strokeStyle = 'rgba(30,26,20,0.85)';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < cracks; i++) {
+        let cx = px + ts / 2 + (hash2(x, y, i + 60) - 0.5) * ts * 0.2;
+        let cy = py + ts / 2 + (hash2(x, y, i + 70) - 0.5) * ts * 0.2;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        for (let k = 0; k < 3; k++) {
+          cx += (hash2(x, y, i * 10 + k + 80) - 0.5) * ts * 0.3;
+          cy += (hash2(x, y, i * 10 + k + 90) - 0.5) * ts * 0.3;
+          ctx.lineTo(cx, cy);
+        }
+        ctx.stroke();
+      }
+      // 生命小條
+      const bw = ts * 0.6;
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(px + (ts - bw) / 2, py + ts - 7, bw, 4);
+      ctx.fillStyle = '#c9b08a';
+      ctx.fillRect(px + (ts - bw) / 2, py + ts - 7, bw * (1 - dmg), 4);
+      break;
+    }
+  }
+  if (tile.wind) windStreaks(ctx, x, y, px, py, ts, tile.wind.dir, windLevel ?? tile.wind.level, t);
+}
+
+/**
+ * 風：沿風向流動的氣流線。條數與速度隨有效風級增加；強風(3–4)更白更快，
+ * 0 級（被擋到無風）只留下淡淡的方向記號。相位以全域座標計算，相鄰格的氣流可以接上。
+ */
+function windStreaks(ctx: CanvasRenderingContext2D, x: number, y: number, px: number, py: number, ts: number, dir: Dir, level: number, t: number) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(px, py, ts, ts);
+  ctx.clip();
+  ctx.translate(px + ts / 2, py + ts / 2);
+  ctx.rotate(DIR_ANGLE[dir]);
+  // 旋轉後「沿風向」= +x。tileStart = 此格在全域「沿風向座標」上的起點，
+  // 同一列（同 across）的格子共用相位，氣流線可以跨格連續。
+  const tileStart = (dir === 'E' ? x : dir === 'W' ? -(x + 1) : dir === 'S' ? y : -(y + 1)) * ts;
+  const across = dir === 'E' || dir === 'W' ? y : x;
+  if (level <= 0) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-ts * 0.1, -ts * 0.08);
+    ctx.lineTo(ts * 0.02, 0);
+    ctx.lineTo(-ts * 0.1, ts * 0.08);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+  const strong = level >= 3;
+  const speed = (0.5 + level * 0.35) * ts;
+  const lanes = level + 1;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < lanes; i++) {
+    const laneY = ((i + 0.5) / lanes - 0.5) * ts * 0.8 + (hash2(across, i, 7) - 0.5) * ts * 0.12;
+    const period = ts * 2.2;
+    const len = ts * (strong ? 0.55 : 0.4);
+    const base = (((t * speed + hash2(across, i, 9) * period) % period) + period) % period;
+    for (let head = base + Math.floor((tileStart - base) / period) * period; head < tileStart + ts + len; head += period) {
+      const local = head - tileStart - ts / 2;
+      const g = ctx.createLinearGradient(local - len, 0, local, 0);
+      g.addColorStop(0, 'rgba(255,255,255,0)');
+      g.addColorStop(1, strong ? 'rgba(255,255,255,0.75)' : 'rgba(225,240,255,0.5)');
+      ctx.strokeStyle = g;
+      ctx.lineWidth = strong ? 2.2 : 1.5;
+      ctx.beginPath();
+      const wob = Math.sin(t * 3 + i + across) * ts * 0.03;
+      ctx.moveTo(local - len, laneY - wob);
+      ctx.quadraticCurveTo(local - len / 2, laneY + wob, local, laneY);
+      ctx.stroke();
+    }
+  }
+  // 角落風級標記
+  ctx.restore();
+  ctx.save();
+  ctx.fillStyle = strong ? 'rgba(255,255,255,0.8)' : 'rgba(220,235,255,0.55)';
+  for (let k = 0; k < level; k++) {
+    ctx.beginPath();
+    ctx.arc(px + 5 + k * 5, py + 5, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ── 圖例縮圖（HUD 用） ─────────────────────────────
+
+const thumbCache = new Map<string, string>();
+
+export function terrainThumb(terrainId: string, size = 18): string {
+  const key = `${terrainId}@${size}`;
+  const hit = thumbCache.get(key);
+  if (hit) return hit;
+  const scale = 3; // 以較大尺寸繪製後縮小，細節較清楚
+  const c = document.createElement('canvas');
+  c.width = c.height = size * scale;
+  const ctx = c.getContext('2d')!;
+  const ts = size * scale;
+  const tile: TileState = { terrainId, obstacleHp: undefined };
+  drawTerrainBase(ctx, tile, 3, 5, ts, 0, 0, () => undefined);
+  drawTerrainAnim(ctx, tile, 3, 5, ts, 0, 0, 0.6, 1);
+  const url = c.toDataURL();
+  thumbCache.set(key, url);
+  return url;
+}

@@ -1,0 +1,572 @@
+// Canvas 繪製：地形（靜態快取＋動態疊加）、部署區、迷霧、移動／技能範圍、
+// 路徑預覽、可攻擊目標準星、單位棋子與血條、FX（飄字、粒子、投射物、橫幅）。
+// 只讀取 GameState、ViewState 與 FxLayer，不改動任何核心狀態。
+
+import type { Pos } from '../core/grid';
+import { distance, parseKey, posKey } from '../core/grid';
+import type { GameState } from '../core/state';
+import { aliveUnits, tileAt, unitById } from '../core/state';
+import type { ReachNode } from '../core/movement';
+import type { PlayerId } from '../core/unit';
+import { effectiveStats } from '../core/unit';
+import { teamVision } from '../core/vision';
+import type { Camera } from './camera';
+import type { FxLayer } from './animations';
+import { drawTerrainAnim, drawTerrainBase } from './terrainArt';
+import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
+import { isAquatic } from '../core/terrain/water';
+import { TEAM_NAMES, TEAM_PALETTES, drawToken, drawTokenShadow, drawUnitBars, roundRect } from './unitArt';
+
+/** 純 UI 層的暫態（選取、hover、預覽），與核心狀態分離 */
+export interface ViewState {
+  hover: Pos | null;
+  selectedUnitId: string | null;
+  reachable: Map<string, ReachNode> | null;
+  /** 瞄準中技能的可施放格（posKey 集合）；null = 未瞄準 */
+  skillRange: Set<string> | null;
+  /** 目前行動者本回合還能普攻（顯示可攻擊目標準星） */
+  canAttack: boolean;
+  winner: PlayerId | null;
+}
+
+export class CanvasRenderer {
+  private ctx: CanvasRenderingContext2D;
+  private terrainCache: HTMLCanvasElement | null = null;
+  private dpr = 1;
+  private maxObstacleHp = 50;
+  private width = 0;
+  private height = 0;
+
+  constructor(
+    private canvas: HTMLCanvasElement,
+    private camera: Camera,
+    private fx: FxLayer,
+  ) {
+    this.ctx = canvas.getContext('2d')!;
+  }
+
+  /** 地形改變（障礙物被毀等）時重建靜態快取 */
+  attach(state: GameState): void {
+    state.events.on('tileChanged', () => this.invalidateTerrain());
+    for (const row of state.map.tiles)
+      for (const t of row) if (t.obstacleHp !== undefined) this.maxObstacleHp = Math.max(this.maxObstacleHp, t.obstacleHp);
+  }
+
+  invalidateTerrain(): void {
+    this.terrainCache = null;
+  }
+
+  resizeToMap(state: GameState): void {
+    this.dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+    this.width = state.map.width * this.camera.tileSize;
+    this.height = state.map.height * this.camera.tileSize;
+    this.canvas.width = Math.round(this.width * this.dpr);
+    this.canvas.height = Math.round(this.height * this.dpr);
+    this.canvas.style.width = `${this.width}px`;
+    this.canvas.style.height = `${this.height}px`;
+    this.invalidateTerrain();
+  }
+
+  private buildTerrainCache(state: GameState): HTMLCanvasElement {
+    const c = document.createElement('canvas');
+    c.width = this.canvas.width;
+    c.height = this.canvas.height;
+    const ctx = c.getContext('2d')!;
+    ctx.scale(this.dpr, this.dpr);
+    const ts = this.camera.tileSize;
+    const { width, height, tiles } = state.map;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const { x: px, y: py } = this.camera.tileToScreen({ x, y });
+        const nb = (dx: number, dy: number) => tiles[y + dy]?.[x + dx];
+        drawTerrainBase(ctx, tiles[y][x], x, y, ts, px, py, nb);
+      }
+    }
+    return c;
+  }
+
+  render(state: GameState, view: ViewState): void {
+    const { ctx } = this;
+    const ts = this.camera.tileSize;
+    const t = this.fx.time;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, this.width, this.height);
+
+    ctx.save();
+    if (this.fx.shake > 0) {
+      const s = this.fx.shake * 6;
+      ctx.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s);
+    }
+
+    // 迷霧：以目前行動者所屬隊伍的視野判定（debugFullVision 開發模式時全圖可見）
+    const currentId = state.turnQueue.currentUnitId();
+    const current = currentId ? unitById(state, currentId) : undefined;
+    const visible = current ? teamVision(state, current.owner) : null;
+    const isVisible = (p: Pos) => !visible || visible.has(posKey(p));
+
+    // ── 地形 ──
+    if (!this.terrainCache) this.terrainCache = this.buildTerrainCache(state);
+    ctx.drawImage(this.terrainCache, 0, 0, this.width, this.height);
+    for (let y = 0; y < state.map.height; y++) {
+      for (let x = 0; x < state.map.width; x++) {
+        const { x: px, y: py } = this.camera.tileToScreen({ x, y });
+        const tile = state.map.tiles[y][x];
+        const windLevel = tile.wind ? effectiveWindAt(state, { x, y })?.level : undefined;
+        drawTerrainAnim(ctx, tile, x, y, ts, px, py, t, this.maxObstacleHp, windLevel);
+      }
+    }
+
+    // ── 部署區（陣營色淡染＋虛線外框） ──
+    for (const [player, zone] of Object.entries(state.map.deployZones) as [PlayerId, Pos[]][]) {
+      const keys = new Set(zone.map(posKey));
+      ctx.fillStyle = TEAM_PALETTES[player].glow.replace('0.55', '0.07');
+      for (const p of zone) {
+        const { x: sx, y: sy } = this.camera.tileToScreen(p);
+        ctx.fillRect(sx, sy, ts, ts);
+      }
+      ctx.setLineDash([6, 5]);
+      this.strokePerimeter(keys, TEAM_PALETTES[player].light, 1.5, 2);
+      ctx.setLineDash([]);
+    }
+
+    // ── 戰爭迷霧 ──
+    if (visible) {
+      for (let y = 0; y < state.map.height; y++) {
+        for (let x = 0; x < state.map.width; x++) {
+          if (visible.has(posKey({ x, y }))) continue;
+          const { x: sx, y: sy } = this.camera.tileToScreen({ x, y });
+          ctx.fillStyle = 'rgba(8,12,22,0.62)';
+          ctx.fillRect(sx, sy, ts, ts);
+        }
+      }
+    }
+
+    // ── 移動範圍 ──
+    if (view.reachable) {
+      const keys = new Set<string>();
+      const pulse = 0.18 + 0.06 * Math.sin(t * 3);
+      for (const node of view.reachable.values()) {
+        if (node.cost === 0) continue;
+        keys.add(posKey(node.pos));
+        const { x: sx, y: sy } = this.camera.tileToScreen(node.pos);
+        ctx.fillStyle = `rgba(110,190,255,${pulse})`;
+        ctx.fillRect(sx, sy, ts, ts);
+      }
+      this.strokePerimeter(keys, 'rgba(170,220,255,0.95)', 2, 1.5);
+    }
+
+    // ── 技能施放範圍 ──
+    if (view.skillRange) {
+      const pulse = 0.2 + 0.08 * Math.sin(t * 4);
+      ctx.fillStyle = `rgba(255,140,60,${pulse})`;
+      for (const key of view.skillRange) {
+        const { x: sx, y: sy } = this.camera.tileToScreen(parseKey(key));
+        ctx.fillRect(sx, sy, ts, ts);
+      }
+      this.strokePerimeter(view.skillRange, 'rgba(255,180,110,0.95)', 2, 1.5);
+    }
+
+    // ── 可攻擊目標準星 ──
+    let hoverAttackable = false;
+    if (current && view.canAttack && view.selectedUnitId === current.id && !view.skillRange) {
+      const range = effectiveStats(current, state).atkRange;
+      const inRange = (p: Pos) => range > 0 && distance(current.pos, p, state.config.rangeMetric) <= range;
+      for (const u of aliveUnits(state)) {
+        if (u.owner === current.owner || !inRange(u.pos) || !isVisible(u.pos)) continue;
+        const isHover = !!view.hover && view.hover.x === u.pos.x && view.hover.y === u.pos.y;
+        hoverAttackable ||= isHover;
+        this.drawReticle(u.pos, isHover ? '#ff4a3a' : 'rgba(255,90,70,0.85)', isHover);
+      }
+      if (view.hover && inRange(view.hover) && tileAt(state, view.hover).terrainId === 'obstacle') {
+        hoverAttackable = true;
+        this.drawReticle(view.hover, '#ffb04a', true);
+      }
+    }
+    this.canvas.style.cursor = hoverAttackable ? 'crosshair' : 'pointer';
+
+    // ── 路徑預覽（標籤延後到單位之後繪製） ──
+    let pathLabel: { pos: Pos; remaining: number; warns: string[] } | null = null;
+    if (view.reachable && view.hover && current) {
+      const path = tracePath(view.reachable, view.hover);
+      if (path && path.length > 1) {
+        // 終點地形警示：非適水性停在水中會落水；強風格回合結束會被吹走
+        const end = tileAt(state, view.hover);
+        const warns: string[] = [];
+        if (end.terrainId === 'water' && !isAquatic(current)) warns.push('落水');
+        if (end.terrainId === 'water' && end.flow) warns.push('沖走');
+        else if ((effectiveWindAt(state, view.hover, current.id)?.level ?? 0) >= STRONG_WIND) warns.push('吹動');
+        this.drawPath(path);
+        pathLabel = { pos: view.hover, remaining: view.reachable.get(posKey(view.hover))!.remaining, warns };
+      }
+    }
+
+    // ── hover 游標（四角括號） ──
+    if (view.hover) this.drawBrackets(view.hover, 'rgba(255,255,255,0.9)', 0.22, 2);
+
+    // ── 單位（依顯示 y 排序，下方的蓋住上方的） ──
+    const remaining = new Set(state.turnQueue.toArray());
+    const drawList = aliveUnits(state)
+      .filter((u) => isVisible(u.pos))
+      .map((u) => ({ u, d: this.fx.displayPos(u) }))
+      .sort((a, b) => a.d.y - b.d.y);
+    for (const { u, d } of drawList) {
+      const cx = (d.x + 0.5) * ts + this.camera.offsetX;
+      const baseY = (d.y + 0.5) * ts + this.camera.offsetY;
+      const r = ts * 0.34;
+      const isCurrent = u.id === currentId;
+      const seed = (parseInt(u.id.replace(/\D/g, ''), 10) || 0) * 1.7;
+      const bob = d.moving ? Math.abs(Math.sin(t * 18)) * ts * 0.08 : Math.sin(t * 2.2 + seed) * ts * 0.02 + (isCurrent ? ts * 0.03 : 0);
+      const cy = baseY - ts * 0.06 - bob;
+
+      if (isCurrent) this.drawActiveRing(cx, baseY + r * 0.55, r, t);
+      drawTokenShadow(ctx, cx, baseY - ts * 0.06, r, bob);
+      drawToken(ctx, cx, cy, r, {
+        owner: u.owner,
+        classId: u.classId,
+        fallbackChar: u.name.charAt(0),
+        flash: this.fx.flashOf(u.id),
+        dimmed: !remaining.has(u.id) && !view.winner,
+      });
+      const stats = effectiveStats(u, state);
+      const shieldMax = stats.pDef + stats.mDef;
+      drawUnitBars(
+        ctx,
+        cx,
+        baseY + r * 0.78,
+        ts * 0.7,
+        u.hp / stats.maxHp,
+        stats.maxEnergy > 0 ? u.energy / stats.maxEnergy : 0,
+        shieldMax > 0 ? (u.pShield + u.mShield) / shieldMax : 0,
+      );
+      if (isCurrent) {
+        // 頭頂跳動箭頭
+        const ay = cy - r - ts * 0.1 - Math.abs(Math.sin(t * 4)) * ts * 0.06;
+        ctx.fillStyle = '#ffd966';
+        ctx.strokeStyle = 'rgba(60,40,0,0.8)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cx, ay + ts * 0.08);
+        ctx.lineTo(cx - ts * 0.08, ay - ts * 0.02);
+        ctx.lineTo(cx + ts * 0.08, ay - ts * 0.02);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      if (u.id === view.selectedUnitId && !isCurrent) {
+        this.drawBrackets(u.pos, '#ffffff', 0.18, 2.5);
+      }
+    }
+
+    if (pathLabel) this.drawPathLabel(pathLabel.pos, pathLabel.remaining, pathLabel.warns);
+
+    // ── 陣亡殘影 ──
+    for (const g of this.fx.ghosts) {
+      if (g.age < g.delay) {
+        // 尚未命中：保持原樣
+        const cx = (g.pos.x + 0.5) * ts;
+        const cy = (g.pos.y + 0.5) * ts - ts * 0.06;
+        drawToken(ctx, cx, cy, ts * 0.34, { owner: g.owner, classId: g.classId, fallbackChar: g.name.charAt(0) });
+        continue;
+      }
+      const k = (g.age - g.delay) / g.life;
+      const cx = (g.pos.x + 0.5) * ts;
+      const cy = (g.pos.y + 0.5) * ts - ts * 0.06 - k * ts * 0.35;
+      drawToken(ctx, cx, cy, ts * 0.34 * (1 + k * 0.3), {
+        owner: g.owner,
+        classId: g.classId,
+        fallbackChar: g.name.charAt(0),
+        alpha: 1 - k,
+        flash: 1 - k,
+      });
+    }
+
+    // ── 投射物 ──
+    for (const p of this.fx.projectiles) this.drawProjectile(p.from, p.to, p.age / p.life, p.kind, p.color);
+
+    // ── 粒子 ──
+    for (const p of this.fx.particles) {
+      if (p.age < p.delay) continue;
+      const k = (p.age - p.delay) / p.life;
+      ctx.globalAlpha = Math.max(0, 1 - k);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x * ts, p.y * ts, p.size * ts * (1 - k * 0.5), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // ── 飄字 ──
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const f of this.fx.floats) {
+      if (f.age < f.delay) continue;
+      const k = (f.age - f.delay) / f.life;
+      const pop = k < 0.12 ? 1 + (1 - k / 0.12) * 0.5 : 1;
+      const y = (f.y - easeOut(k) * 0.55) * ts;
+      ctx.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1;
+      ctx.font = `900 ${Math.round(f.size * ts * pop)}px 'Segoe UI', 'Microsoft JhengHei', sans-serif`;
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = 'rgba(20,10,10,0.9)';
+      ctx.strokeText(f.text, f.x * ts, y);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, f.x * ts, y);
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore(); // shake
+
+    // ── 輪次橫幅 ──
+    if (this.fx.banner && !view.winner) this.drawBanner(this.fx.banner.text, this.fx.banner.sub, this.fx.banner.color, this.fx.banner.age / this.fx.banner.life, 0.42);
+
+    // ── 勝利畫面 ──
+    if (view.winner) {
+      ctx.fillStyle = 'rgba(5,8,14,0.55)';
+      ctx.fillRect(0, 0, this.width, this.height);
+      this.drawBanner(`${TEAM_NAMES[view.winner]}獲勝！`, '對方全軍覆沒', TEAM_PALETTES[view.winner].light, 0.5, 0.6);
+    }
+
+    // 邊緣暗角
+    const vg = ctx.createRadialGradient(this.width / 2, this.height / 2, Math.min(this.width, this.height) * 0.45, this.width / 2, this.height / 2, Math.max(this.width, this.height) * 0.75);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.28)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, this.width, this.height);
+  }
+
+  // ── 繪製輔助 ────────────────────────────────────
+
+  /** 沿格子集合的外緣描邊（只畫與集合外相鄰的邊） */
+  private strokePerimeter(keys: Set<string>, color: string, width: number, inset: number): void {
+    const { ctx } = this;
+    const ts = this.camera.tileSize;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    for (const key of keys) {
+      const p = parseKey(key);
+      const { x: sx, y: sy } = this.camera.tileToScreen(p);
+      const l = sx + inset, r = sx + ts - inset, tp = sy + inset, b = sy + ts - inset;
+      if (!keys.has(posKey({ x: p.x, y: p.y - 1 }))) { ctx.moveTo(sx, tp); ctx.lineTo(sx + ts, tp); }
+      if (!keys.has(posKey({ x: p.x, y: p.y + 1 }))) { ctx.moveTo(sx, b); ctx.lineTo(sx + ts, b); }
+      if (!keys.has(posKey({ x: p.x - 1, y: p.y }))) { ctx.moveTo(l, sy); ctx.lineTo(l, sy + ts); }
+      if (!keys.has(posKey({ x: p.x + 1, y: p.y }))) { ctx.moveTo(r, sy); ctx.lineTo(r, sy + ts); }
+    }
+    ctx.stroke();
+  }
+
+  private drawBrackets(pos: Pos, color: string, len: number, width: number): void {
+    const { ctx } = this;
+    const ts = this.camera.tileSize;
+    const { x: sx, y: sy } = this.camera.tileToScreen(pos);
+    const l = ts * len;
+    const i = 2;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sx + i, sy + i + l); ctx.lineTo(sx + i, sy + i); ctx.lineTo(sx + i + l, sy + i);
+    ctx.moveTo(sx + ts - i - l, sy + i); ctx.lineTo(sx + ts - i, sy + i); ctx.lineTo(sx + ts - i, sy + i + l);
+    ctx.moveTo(sx + ts - i, sy + ts - i - l); ctx.lineTo(sx + ts - i, sy + ts - i); ctx.lineTo(sx + ts - i - l, sy + ts - i);
+    ctx.moveTo(sx + i + l, sy + ts - i); ctx.lineTo(sx + i, sy + ts - i); ctx.lineTo(sx + i, sy + ts - i - l);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+  }
+
+  private drawReticle(pos: Pos, color: string, strong: boolean): void {
+    const { ctx } = this;
+    const ts = this.camera.tileSize;
+    const t = this.fx.time;
+    const cx = (pos.x + 0.5) * ts;
+    const cy = (pos.y + 0.5) * ts;
+    const r = ts * (0.4 + (strong ? 0.03 * Math.sin(t * 8) : 0));
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(t * 0.8);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = strong ? 2.5 : 1.75;
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.arc(0, 0, r, i * (Math.PI / 2) + 0.25, (i + 1) * (Math.PI / 2) - 0.25);
+      ctx.stroke();
+    }
+    ctx.restore();
+    if (strong) {
+      ctx.fillStyle = color.startsWith('#') ? color + '22' : 'rgba(255,90,70,0.13)';
+      ctx.fillRect(pos.x * ts, pos.y * ts, ts, ts);
+    }
+  }
+
+  private drawActiveRing(cx: number, cy: number, r: number, t: number): void {
+    const { ctx } = this;
+    const pulse = 0.5 + 0.5 * Math.sin(t * 4);
+    const g = ctx.createRadialGradient(cx, cy, r * 0.3, cx, cy, r * 1.5);
+    g.addColorStop(0, `rgba(255,217,102,${0.35 + pulse * 0.25})`);
+    g.addColorStop(1, 'rgba(255,217,102,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, r * 1.5, r * 0.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(255,224,130,${0.7 + pulse * 0.3})`;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 4]);
+    ctx.lineDashOffset = -t * 12;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, r * 1.15, r * 0.45, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  /** 路徑標籤畫在單位之上，避免被行動者頭頂箭頭蓋住 */
+  private drawPathLabel(endPos: Pos, remaining: number, warns: string[]): void {
+    const { ctx } = this;
+    const ts = this.camera.tileSize;
+    const end = { x: (endPos.x + 0.5) * ts, y: (endPos.y + 0.5) * ts };
+    // 剩餘移動點標籤
+    const label = `剩 ${remaining.toFixed(1)}${warns.length ? `　⚠ ${warns.join('・')}` : ''}`;
+    ctx.font = `bold ${Math.round(ts * 0.22)}px 'Segoe UI', 'Microsoft JhengHei', sans-serif`;
+    const w = ctx.measureText(label).width + 10;
+    const lx = Math.max(2, Math.min(this.width - w - 2, end.x - w / 2));
+    const ly = Math.max(2, end.y - ts * 0.5 - 2);
+    ctx.fillStyle = 'rgba(12,24,40,0.88)';
+    roundRect(ctx, lx, ly, w, ts * 0.3, 4);
+    ctx.fill();
+    ctx.fillStyle = warns.length ? '#ffcf7a' : '#bfe2ff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, lx + w / 2, ly + ts * 0.15 + 0.5);
+  }
+
+  private drawPath(path: Pos[]): void {
+    const { ctx } = this;
+    const ts = this.camera.tileSize;
+    const pts = path.map((p) => ({ x: (p.x + 0.5) * ts, y: (p.y + 0.5) * ts }));
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(10,30,60,0.55)';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.stroke();
+    ctx.strokeStyle = '#e8f4ff';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([2, 7]);
+    ctx.lineDashOffset = -this.fx.time * 20;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // 終點
+    const end = pts[pts.length - 1];
+    const prev = pts[pts.length - 2];
+    const a = Math.atan2(end.y - prev.y, end.x - prev.x);
+    ctx.fillStyle = '#e8f4ff';
+    ctx.strokeStyle = 'rgba(10,30,60,0.8)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(end.x + Math.cos(a) * 9, end.y + Math.sin(a) * 9);
+    ctx.lineTo(end.x + Math.cos(a + 2.4) * 9, end.y + Math.sin(a + 2.4) * 9);
+    ctx.lineTo(end.x + Math.cos(a - 2.4) * 9, end.y + Math.sin(a - 2.4) * 9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  private drawProjectile(from: Pos, to: Pos, k: number, kind: string, color: string): void {
+    const { ctx } = this;
+    const ts = this.camera.tileSize;
+    const fx = (from.x + 0.5) * ts, fy = (from.y + 0.5) * ts;
+    const tx = (to.x + 0.5) * ts, ty = (to.y + 0.5) * ts;
+    const x = fx + (tx - fx) * k;
+    const arc = kind === 'arrow' ? Math.sin(k * Math.PI) * ts * 0.35 : 0;
+    const y = fy + (ty - fy) * k - arc;
+    if (kind === 'orb') {
+      const g = ctx.createRadialGradient(x, y, 0, x, y, ts * 0.2);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.35, color);
+      g.addColorStop(1, 'rgba(160,90,255,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, ts * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+    const k2 = Math.max(0, k - 0.05);
+    const px = fx + (tx - fx) * k2;
+    const py = fy + (ty - fy) * k2 - (kind === 'arrow' ? Math.sin(k2 * Math.PI) * ts * 0.35 : 0);
+    const a = Math.atan2(y - py, x - px);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(a);
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(-ts * 0.7, 0);
+    ctx.lineTo(-ts * 0.1, 0);
+    ctx.stroke();
+    ctx.strokeStyle = '#8a5e34';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-ts * 0.4, 0);
+    ctx.lineTo(0, 0);
+    ctx.stroke();
+    ctx.fillStyle = '#e8574a';
+    ctx.fillRect(-ts * 0.42, -ts * 0.05, ts * 0.08, ts * 0.1);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(ts * 0.1, 0);
+    ctx.lineTo(-ts * 0.04, -ts * 0.07);
+    ctx.lineTo(-ts * 0.04, ts * 0.07);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawBanner(text: string, sub: string | undefined, color: string, k: number, yFrac: number): void {
+    const { ctx } = this;
+    const alpha = k < 0.15 ? k / 0.15 : k > 0.75 ? (1 - k) / 0.25 : 1;
+    const slide = k < 0.15 ? (1 - k / 0.15) * 30 : 0;
+    const cy = this.height * yFrac;
+    const h = sub ? 84 : 58;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, alpha);
+    const g = ctx.createLinearGradient(0, 0, this.width, 0);
+    g.addColorStop(0, 'rgba(10,14,22,0)');
+    g.addColorStop(0.2, 'rgba(10,14,22,0.88)');
+    g.addColorStop(0.8, 'rgba(10,14,22,0.88)');
+    g.addColorStop(1, 'rgba(10,14,22,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, cy - h / 2, this.width, h);
+    ctx.fillStyle = color;
+    ctx.globalAlpha = Math.max(0, alpha) * 0.8;
+    ctx.fillRect(this.width * 0.15, cy - h / 2, this.width * 0.7, 1.5);
+    ctx.fillRect(this.width * 0.15, cy + h / 2 - 1.5, this.width * 0.7, 1.5);
+    ctx.globalAlpha = Math.max(0, alpha);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 ${sub ? 34 : 30}px 'Segoe UI', 'Microsoft JhengHei', sans-serif`;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = color;
+    ctx.fillText(text, this.width / 2 + slide, cy - (sub ? 12 : 0));
+    ctx.shadowBlur = 0;
+    if (sub) {
+      ctx.font = `600 15px 'Segoe UI', 'Microsoft JhengHei', sans-serif`;
+      ctx.fillStyle = 'rgba(230,235,245,0.85)';
+      ctx.fillText(sub, this.width / 2 - slide, cy + 22);
+    }
+    ctx.restore();
+  }
+}
+
+function tracePath(reach: Map<string, ReachNode>, target: Pos): Pos[] | null {
+  let key: string | null = posKey(target);
+  if (!reach.has(key)) return null;
+  const out: Pos[] = [];
+  while (key !== null) {
+    const n: ReachNode = reach.get(key)!;
+    out.push(n.pos);
+    key = n.prevKey;
+  }
+  return out.reverse();
+}
+
+function easeOut(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
+}
