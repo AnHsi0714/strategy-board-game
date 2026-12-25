@@ -195,7 +195,7 @@ describe('M5 冰與雪', () => {
     const b = makeUnit('B', { x: 2, y: 0 }, { speed: 35 });
     const state = makeState(['*.s'], [a, b]);
     startNextRound(state);
-    expect(state.turnQueue.toArray()).toEqual([a.id, b.id]); // a 40 > b 35−10=25
+    expect(state.turnQueue.toArray(state)).toEqual([a.id, b.id]); // a 40 > b 35−10=25
   });
 
   it('雪地每被經過 3 次降一級（含移動路徑上的經過）', () => {

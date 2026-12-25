@@ -6,7 +6,7 @@ import { makeState, makeUnit } from './helpers';
 const ROWS = ['......', '......', '......'];
 
 describe('turnOrder 速度序位', () => {
-  it('輪開始依速度由高到低快照', () => {
+  it('輪開始依速度由高到低排序', () => {
     const slow = makeUnit('A', { x: 0, y: 0 }, { speed: 20 }, '慢');
     const fast = makeUnit('B', { x: 5, y: 0 }, { speed: 40 }, '快');
     const mid = makeUnit('A', { x: 0, y: 2 }, { speed: 30 }, '中');
@@ -14,7 +14,7 @@ describe('turnOrder 速度序位', () => {
 
     startNextRound(state);
     expect(state.round).toBe(1);
-    expect(state.turnQueue.toArray()).toEqual([fast.id, mid.id, slow.id]);
+    expect(state.turnQueue.toArray(state)).toEqual([fast.id, mid.id, slow.id]);
   });
 
   it('速度個位數作為同速裁決', () => {
@@ -23,7 +23,7 @@ describe('turnOrder 速度序位', () => {
     const state = makeState(ROWS, [a, b]);
 
     startNextRound(state);
-    expect(state.turnQueue.toArray()).toEqual([b.id, a.id]);
+    expect(state.turnQueue.toArray(state)).toEqual([b.id, a.id]);
   });
 
   it('endUnitTurn 前進佇列；佇列耗盡自動開下一輪', () => {
@@ -59,10 +59,10 @@ describe('turnOrder 速度序位', () => {
 
     startNextRound(state);
     resolveDamage(state, { source: fast, target: victim, kind: 'true', amount: 99 });
-    expect(state.turnQueue.toArray()).toEqual([fast.id]);
+    expect(state.turnQueue.toArray(state)).toEqual([fast.id]);
     endUnitTurn(state); // 直接進入第 2 輪，且陣亡者不再入列
     expect(state.round).toBe(2);
-    expect(state.turnQueue.toArray()).toEqual([fast.id]);
+    expect(state.turnQueue.toArray(state)).toEqual([fast.id]);
   });
 
   it('「頂上」：pendingPromotions 使單位下一輪提前至最前', () => {
@@ -75,6 +75,20 @@ describe('turnOrder 速度序位', () => {
     endUnitTurn(state);
     endUnitTurn(state); // 進入第 2 輪
     expect(state.round).toBe(2);
-    expect(state.turnQueue.toArray()).toEqual([slow.id, fast.id]);
+    expect(state.turnQueue.toArray(state)).toEqual([slow.id, fast.id]);
+  });
+
+  it('輪內速度改變時，尚未行動者即時重排', () => {
+    const a = makeUnit('A', { x: 0, y: 0 }, { speed: 40 }, '甲');
+    const b = makeUnit('B', { x: 5, y: 0 }, { speed: 30 }, '乙');
+    const c = makeUnit('A', { x: 0, y: 2 }, { speed: 25 }, '丙');
+    const state = makeState(ROWS, [a, b, c]);
+
+    startNextRound(state);
+    expect(state.turnQueue.toArray(state)).toEqual([a.id, b.id, c.id]);
+    state.map.tiles[2][0].terrainId = 'ice'; // 丙腳下結冰：25 → 35，超過乙的 30
+    expect(state.turnQueue.toArray(state)).toEqual([a.id, c.id, b.id]);
+    endUnitTurn(state);
+    expect(state.turnQueue.currentUnitId()).toBe(c.id);
   });
 });

@@ -204,7 +204,7 @@ export class CanvasRenderer {
     if (view.hover) this.drawBrackets(view.hover, 'rgba(255,255,255,0.9)', 0.22, 2);
 
     // ── 單位（依顯示 y 排序，下方的蓋住上方的） ──
-    const remaining = new Set(state.turnQueue.toArray());
+    const remaining = new Set(state.turnQueue.toArray(state));
     const drawList = aliveUnits(state)
       .filter((u) => isVisible(u.pos))
       .map((u) => ({ u, d: this.fx.displayPos(u) }))

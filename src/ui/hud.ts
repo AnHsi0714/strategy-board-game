@@ -1,10 +1,10 @@
-// HUD（HTML 疊層）：輪次、行動順序條（頭像）、目前/選取單位卡（血量·護盾·能量條、屬性）、
+// HUD（HTML 疊層）：棋盤上方的行動順序條、輪次、目前/選取單位卡（血量·護盾·能量條、屬性）、
 // 技能列（主動技可點擊）、hover 格子資訊、地形圖例（程序化縮圖）、操作按鈕。
 
 import type { Pos } from '../core/grid';
 import type { GameState } from '../core/state';
 import { tileAt, unitById } from '../core/state';
-import { effectiveStats } from '../core/unit';
+import { effectiveStats, isAlive } from '../core/unit';
 import type { PlayerId, Unit } from '../core/unit';
 import { skillDef } from '../core/skills/skillSystem';
 import { terrainDef, allTerrains } from '../core/terrain/terrain';
@@ -144,7 +144,7 @@ function skillListHtml(unit: Unit, frame: HudFrame): string {
   return rows.join('') + passives.join('');
 }
 
-export function initHud(container: HTMLElement, callbacks: HudCallbacks, initialFogOn: boolean): Hud {
+export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks: HudCallbacks, initialFogOn: boolean): Hud {
   const legendHtml = allTerrains()
     .map(
       (t) => `
@@ -167,10 +167,6 @@ export function initHud(container: HTMLElement, callbacks: HudCallbacks, initial
         <span id="hud-fog-label"></span>
       </label>
     </div>
-    <section class="panel">
-      <h3>行動順序</h3>
-      <div id="hud-order"></div>
-    </section>
     <section class="panel" id="hud-unit"></section>
     <section class="panel">
       <h3>技能</h3>
@@ -191,7 +187,6 @@ export function initHud(container: HTMLElement, callbacks: HudCallbacks, initial
   endBtn.addEventListener('click', () => callbacks.onEndTurn());
 
   const roundEl = container.querySelector<HTMLElement>('#hud-round')!;
-  const orderEl = container.querySelector<HTMLElement>('#hud-order')!;
   const unitEl = container.querySelector<HTMLElement>('#hud-unit')!;
   const skillsEl = container.querySelector<HTMLElement>('#hud-skills')!;
   const tileEl = container.querySelector<HTMLElement>('#hud-tile')!;
@@ -234,18 +229,32 @@ export function initHud(container: HTMLElement, callbacks: HudCallbacks, initial
       setHtml(roundEl, 'round', roundHtml);
       endBtn.disabled = !!frame.winner;
 
-      // 行動順序條（本輪剩餘）
-      const order = state.turnQueue
-        .toArray()
-        .map((id) => unitById(state, id))
-        .filter((u) => u !== undefined)
-        .map((u, i) => {
-          const img = unitPortrait(u.owner, u.classId, u.name.charAt(0), 30);
-          return `<span class="order-chip team-${u.owner}${i === 0 ? ' active' : ''}" title="${u.name}（速度 ${effectiveStats(u, state).speed}）">
-              <img src="${img}" alt="" /><span>${u.name}</span></span>`;
-        })
-        .join('<span class="order-sep">›</span>');
-      setHtml(orderEl, 'order', `<div class="order-bar">${order}</div>`);
+      // 頂部行動順序條：已行動（淡化）→ 目前 → 未行動（依目前速度即時排序）。
+      // 迷霧開啟時以目前行動方的視角只列我方，避免熱座時洩漏敵方速度與順位。
+      const viewer = current?.owner;
+      const hideEnemies = !state.config.debugFullVision && !frame.winner && viewer !== undefined;
+      const toUnits = (ids: string[]) =>
+        ids
+          .map((id) => unitById(state, id))
+          .filter((u): u is Unit => u !== undefined && isAlive(u) && (!hideEnemies || u.owner === viewer));
+      const turnChip = (u: Unit, cls: string) => {
+        const speed = effectiveStats(u, state).speed;
+        const img = unitPortrait(u.owner, u.classId, u.name.charAt(0), 40);
+        return `<div class="turn-chip team-${u.owner} ${cls}" title="${u.name}（速度 ${speed}）">
+            <img src="${img}" alt="" /><span class="turn-name">${u.name}</span><span class="turn-speed">${speed}</span></div>`;
+      };
+      const actedIds = state.turnQueue.actedOrder().filter((id) => id !== currentId);
+      const actedHtml = toUnits(actedIds).map((u) => turnChip(u, 'done')).join('');
+      const queueHtml = toUnits(state.turnQueue.toArray(state))
+        .map((u) => turnChip(u, u.id === currentId ? 'active' : ''))
+        .join('');
+      setHtml(
+        orderBar,
+        'order',
+        `<span class="turn-round">第 ${state.round} 輪<small>行動順序</small></span>
+         <div class="turn-track">${actedHtml}${queueHtml}</div>
+         ${hideEnemies ? '<span class="turn-fog">迷霧中・僅顯示我方</span>' : ''}`,
+      );
 
       // hover 格子資訊
       const tileHtml = frame.hoverPos

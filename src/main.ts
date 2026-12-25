@@ -133,6 +133,7 @@ function afterCommand(): void {
 
 const hud = initHud(
   document.querySelector<HTMLElement>('#hud')!,
+  document.querySelector<HTMLElement>('#order-bar')!,
   {
     onEndTurn() {
       if (winner) return;
