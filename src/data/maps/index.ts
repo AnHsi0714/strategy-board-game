@@ -3,6 +3,16 @@
 import type { RawMapJson } from '../../core/state';
 import demo from './demo.json';
 import canyon from './canyon.json';
+import diagonal from './diagonal.json';
 import sewer from './sewer.json';
+import grandBattle from './grandBattle.json';
+import crossroads from './crossroads.json';
 
-export const MAPS: readonly RawMapJson[] = [demo as RawMapJson, canyon as RawMapJson, sewer as RawMapJson];
+export const MAPS: readonly RawMapJson[] = [
+  demo as RawMapJson,
+  canyon as RawMapJson,
+  diagonal as RawMapJson,
+  sewer as RawMapJson,
+  grandBattle as RawMapJson,
+  crossroads as RawMapJson,
+];

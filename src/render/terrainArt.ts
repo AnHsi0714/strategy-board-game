@@ -576,9 +576,11 @@ function pipe(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, p
   }
 }
 
-/** 獨木橋：汙水上搭一根木板，順著兩端可走的方向擺放 */
+/** 獨木橋：水面上搭一根木板，順著兩端可走的方向擺放；底下畫成周圍的水（下水道是汙水，野外是清水） */
 function bridge(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number, nb: NeighborFn) {
-  sewage(ctx, x, y, ts, px, py, () => ({ terrainId: 'sewage' }));
+  const around = [nb(-1, 0), nb(1, 0), nb(0, -1), nb(0, 1)];
+  if (around.some((n) => n?.terrainId === 'water')) water(ctx, x, y, ts, px, py, () => ({ terrainId: 'water' }));
+  else sewage(ctx, x, y, ts, px, py, () => ({ terrainId: 'sewage' }));
   const walkable = (dx: number, dy: number) => {
     const n = nb(dx, dy);
     return !!n && !isWater(n) && n.terrainId !== 'brickWall';

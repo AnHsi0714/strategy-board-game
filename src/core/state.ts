@@ -54,7 +54,8 @@ export interface RawMapJson {
   height: number;
   legend: Record<string, string>; // 字元 → terrainId
   rows: string[];
-  deployZones: Record<'A' | 'B', { x: number; y: number; w: number; h: number }>;
+  /** 可以是多個矩形：對角部署的三角形區域用階梯狀矩形拼，2V2 一方的兩個對角各一塊 */
+  deployZones: Record<'A' | 'B', Rect | Rect[]>;
   /** 每方出戰人數；省略＝config.defaultTeamSize */
   teamSize?: number;
   /** 每方 ban 數；省略＝config.defaultBansPerSide */
@@ -99,10 +100,9 @@ export function loadMap(raw: RawMapJson): MapData {
   for (const f of raw.flows ?? []) eachInRect(f, (x, y) => { const t = at(x, y); if (t) t.flow = { dir: f.dir }; });
   for (const s of raw.snowLevels ?? []) eachInRect(s, (x, y) => { const t = at(x, y); if (t?.terrainId === 'snow') t.snowLevel = s.level; });
   for (const h of raw.heights ?? []) eachInRect(h, (x, y) => { const t = at(x, y); if (t) t.height = h.level; });
-  const expandZone = (z: { x: number; y: number; w: number; h: number }): Pos[] => {
+  const expandZone = (zone: Rect | Rect[]): Pos[] => {
     const out: Pos[] = [];
-    for (let y = z.y; y < z.y + z.h; y++)
-      for (let x = z.x; x < z.x + z.w; x++) out.push({ x, y });
+    for (const z of Array.isArray(zone) ? zone : [zone]) eachInRect(z, (x, y) => out.push({ x, y }));
     return out;
   };
   return {

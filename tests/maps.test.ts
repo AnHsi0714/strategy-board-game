@@ -25,6 +25,34 @@ describe('地圖選擇', () => {
   });
 });
 
+describe('部署區由多個矩形組成', () => {
+  // 2V2：同一方佔左上與右下兩個角落
+  const map = loadMap({
+    name: '四角',
+    width: 6,
+    height: 6,
+    legend: { '.': 'plain' },
+    rows: ['......', '......', '......', '......', '......', '......'],
+    deployZones: {
+      A: [{ x: 0, y: 0, w: 2, h: 1 }, { x: 0, y: 1, w: 1, h: 1 }, { x: 4, y: 5, w: 2, h: 1 }, { x: 5, y: 4, w: 1, h: 1 }],
+      B: [{ x: 4, y: 0, w: 2, h: 1 }, { x: 5, y: 1, w: 1, h: 1 }, { x: 0, y: 5, w: 2, h: 1 }, { x: 0, y: 4, w: 1, h: 1 }],
+    },
+    teamSize: 2,
+  });
+
+  it('各矩形的格子合起來就是該方部署區', () => {
+    expect(map.deployZones.A).toHaveLength(6);
+    expect(map.deployZones.A).toContainEqual({ x: 5, y: 4 });
+    expect(map.deployZones.B).toContainEqual({ x: 0, y: 4 });
+  });
+
+  it('自動擺位平均分到兩個角落', () => {
+    const [p, q] = autoDeployPositions(map, 'A', 2);
+    expect(p.y).toBeLessThan(2);
+    expect(q.y).toBeGreaterThan(3);
+  });
+});
+
 describe.each(MAPS.map((raw) => [raw.name, raw] as const))('地圖資料：%s', (_name, raw) => {
   const map = loadMap(raw);
 
