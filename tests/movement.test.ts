@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeReachable, pathTo } from '../src/core/movement';
+import { moveBreakdown, movePoints } from '../src/core/unit';
 import { posKey } from '../src/core/grid';
 import { makeState, makeUnit } from './helpers';
 
@@ -66,5 +67,23 @@ describe('movement Dijkstra', () => {
     expect(reach.has(posKey({ x: 2, y: 0 }))).toBe(true);
     expect(reach.get(posKey({ x: 2, y: 0 }))!.remaining).toBeCloseTo(0.5);
     expect(reach.has(posKey({ x: 3, y: 0 }))).toBe(false);
+  });
+});
+
+describe('移動點算法（HUD 顯示）', () => {
+  it('列出每項速度與移動點修正，算出的移動點和實際一致', () => {
+    const unit = makeUnit('A', { x: 0, y: 0 }, { speed: 30 });
+    const state = makeState(['*..'], [unit]);
+    unit.items = ['boots'];
+    unit.statuses = [{ id: 'mistbound', duration: 2 }];
+    const info = moveBreakdown(unit, state);
+    expect(info.speed).toBe(50); // 基礎 30＋疾行靴 10＋冰面 10
+    expect(info.factors).toEqual([
+      { label: '疾行靴', amount: '+10' },
+      { label: '冰面', amount: '+10' },
+      { label: '靈霧', amount: '移動點 −50%' },
+    ]);
+    expect(info.points).toBe(2.5);
+    expect(movePoints(unit, state)).toBe(2.5);
   });
 });

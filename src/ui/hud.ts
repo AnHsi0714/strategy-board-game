@@ -6,7 +6,7 @@ import { DIR_VECTORS, add, inBounds, posKey } from '../core/grid';
 import type { GameState, TileState } from '../core/state';
 import { tileAt, unitById } from '../core/state';
 import { effectiveStats, isAlive, playerOwner } from '../core/unit';
-import type { PlayerId, Unit } from '../core/unit';
+import type { PlayerId, Unit, moveBreakdown } from '../core/unit';
 import { skillDef, statusDef } from '../core/skills/defs';
 import { castBlockReason, skillCost } from '../core/skills/skillSystem';
 import { isStealthed, raceCombosOf } from '../core/skills/traits';
@@ -46,6 +46,8 @@ export interface HudFrame {
   pendingField: boolean;
   /** 選取單位＝目前行動者時的剩餘移動點，否則 null */
   movePointsLeft: number | null;
+  /** 選取單位＝目前行動者時，本回合移動點的算法（回合開始時算好，回合中途速度變化不影響） */
+  moveInfo: ReturnType<typeof moveBreakdown> | null;
   /** 瞄準中的技能（高亮該按鈕） */
   pendingSkillId: string | null;
   /** 選取單位是目前行動者、可以普攻與施放技能（分出勝負後為 false） */
@@ -67,6 +69,15 @@ export interface TileView {
   perspective?: Perspective | null;
   /** 迷霧中的記憶快照：依快照描述，且不顯示需要即時觀察的資訊 */
   memory?: TileState;
+}
+
+/** 本回合移動點的算法：「速度 41 ÷ 10 ＝ 4.1（基礎 31、冰面 +10）」；每走一格基本耗 1，地形另計 */
+function moveCalcHtml(unit: Unit, info: ReturnType<typeof moveBreakdown>): string {
+  const mult = info.pct ? ` × ${(1 + info.pct / 100).toFixed(2).replace(/\.?0+$/, '')}` : '';
+  const sources = [`基礎 ${unit.base.speed}`, ...info.factors.map((f) => `${f.label} ${f.amount}`)].join('、');
+  return `<div class="move-calc" title="每回合開始時以速度算出移動點；每走一格基本耗 1 點，風、水流、爬坡與搬運另計，不足一步的零頭作廢">
+      本回合移動點：速度 ${info.speed} ÷ 10${mult} ＝ ${info.points.toFixed(1)}<small>（${sources}）</small>
+    </div>`;
 }
 
 /** 格子資訊描述，例如「平地　三級北風」「雪地（2 級）」「障礙物（生命 50）」 */
@@ -130,8 +141,9 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
   const portrait = unitPortrait(unit.owner, unit.classId, unit.name.charAt(0), 56);
   const move =
     frame.movePointsLeft !== null
-      ? `<span class="chip chip-move">移動點 ${frame.movePointsLeft.toFixed(1)}</span>`
+      ? `<span class="chip chip-move">移動點 ${frame.movePointsLeft.toFixed(1)}${frame.moveInfo ? ` / ${frame.moveInfo.points.toFixed(1)}` : ''}</span>`
       : '';
+  const moveCalc = frame.moveInfo ? moveCalcHtml(unit, frame.moveInfo) : '';
   const aquatic = isAquatic(unit);
   const raceNames = unit.races.map((r) => raceDef(r)?.name ?? r).join('・');
   const raceChip = raceNames || aquatic ? `<span class="chip chip-race">${raceNames}${aquatic ? '・適水' : ''}</span>` : '';
@@ -167,6 +179,7 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
         <div class="chips">${leaderChip}${raceChip}${comboChip}${tauntChip}${move}${statusChips}${drown}${inWater}</div>
       </div>
     </div>
+    ${moveCalc}
     ${bar('bar-hp', unit.hp, s.maxHp, `生命 ${unit.hp} / ${s.maxHp}`)}
     ${bar('bar-shield', unit.pShield + unit.mShield, shieldMax, `物盾 ${unit.pShield}　魔盾 ${unit.mShield}`)}
     ${s.maxEnergy > 0 ? bar('bar-energy', unit.energy, s.maxEnergy, `能量 ${unit.energy} / ${s.maxEnergy}${costText}`) : ''}

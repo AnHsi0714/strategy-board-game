@@ -4,7 +4,7 @@
 import { MAPS } from './data/maps/index';
 import unitsJson from './data/units.json';
 import { aliveUnits, createGameState, loadMap, tileAt, unitAt, unitById, type GameState, type MapData } from './core/state';
-import { createUnit, isAlive, isPlayerUnit, movePoints, playerOwner, type PlayerId, type Unit, type UnitStats } from './core/unit';
+import { createUnit, isAlive, isPlayerUnit, moveBreakdown, playerOwner, type PlayerId, type Unit, type UnitStats } from './core/unit';
 import { computeReachable } from './core/movement';
 import { attackBlockReason, executeCommand, type Command, type TurnContext } from './core/commands';
 import { startNextRound } from './core/turnOrder';
@@ -166,6 +166,8 @@ let winner: Victory | null = null;
 // 目前行動者的回合上下文（移動點可拆段）
 let ctx: TurnContext = { movePointsLeft: 0 };
 let ctxUnitId: string | null = null;
+/** 本回合移動點的算法，回合開始時算好給 HUD 顯示 */
+let turnMove: ReturnType<typeof moveBreakdown> | null = null;
 let ctxRound = 0;
 
 // 瞄準中的主動技（點技能按鈕 → 點目標施放）
@@ -208,7 +210,8 @@ function syncTurnContext(): void {
     ctxRound = state.round;
     const unit = currentId ? unitById(state, currentId) : undefined;
     // 被「我的回合」中斷的角色接續時，沿用中斷當下的移動點與行動狀態
-    ctx = state.turnQueue.resumeContext() ?? { movePointsLeft: unit ? movePoints(unit, state) : 0 };
+    turnMove = unit ? moveBreakdown(unit, state) : null;
+    ctx = state.turnQueue.resumeContext() ?? { movePointsLeft: turnMove?.points ?? 0 };
     // 大地圖上輪到的角色可能在畫面外
     if (unit) camera.centerOn(unit.pos);
     view.selectedUnitId = currentId;
@@ -599,6 +602,7 @@ function frame(now: number): void {
   hud.update(state, {
     selectedUnitId: inspected && isAlive(inspected) ? inspected.id : null,
     movePointsLeft: view.selectedUnitId === ctxUnitId ? ctx.movePointsLeft : null,
+    moveInfo: view.selectedUnitId === ctxUnitId ? turnMove : null,
     pendingSkillId,
     pendingField: pendingField !== null,
     canAct: !winner && view.selectedUnitId === ctxUnitId,

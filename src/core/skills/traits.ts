@@ -16,6 +16,8 @@ export interface ActiveTrait {
   source: Unit | undefined;
   /** 層數：屬性修正依此倍增 */
   stacks: number;
+  /** 顯示用名稱（HUD 列出加成來源） */
+  label: string;
 }
 
 /** 目前生效的種族陣容階級：每個種族各取達成的最高階 */
@@ -38,23 +40,24 @@ export function shareRace(a: Unit, b: Unit): boolean {
 
 export function traitsOf(state: GameState, unit: Unit): ActiveTrait[] {
   const out: ActiveTrait[] = [];
-  for (const modifiers of unit.permanentModifiers) out.push({ trait: { modifiers }, source: unit, stacks: 1 });
+  for (const modifiers of unit.permanentModifiers) out.push({ trait: { modifiers }, source: unit, stacks: 1, label: '永久加成' });
   for (const id of unit.items) {
     const item = itemDef(id);
-    if (item.modifiers) out.push({ trait: { modifiers: item.modifiers }, source: unit, stacks: 1 });
-    if (item.passiveId) out.push({ trait: skillDef(item.passiveId), source: unit, stacks: 1 });
+    if (item.modifiers) out.push({ trait: { modifiers: item.modifiers }, source: unit, stacks: 1, label: item.name });
+    if (item.passiveId) out.push({ trait: skillDef(item.passiveId), source: unit, stacks: 1, label: item.name });
   }
   for (const id of [...unit.passiveIds, ...unit.skills.map((s) => s.skillId)]) {
-    out.push({ trait: skillDef(id), source: unit, stacks: 1 });
+    const def = skillDef(id);
+    out.push({ trait: def, source: unit, stacks: 1, label: def.name });
   }
   for (const race of unit.races) {
-    const trait = raceDef(race)?.trait;
-    if (trait) out.push({ trait, source: unit, stacks: 1 });
+    const def = raceDef(race);
+    if (def?.trait) out.push({ trait: def.trait, source: unit, stacks: 1, label: def.name });
   }
-  for (const combo of raceCombosOf(state, unit)) out.push({ trait: combo.trait, source: unit, stacks: 1 });
+  for (const combo of raceCombosOf(state, unit)) out.push({ trait: combo.trait, source: unit, stacks: 1, label: combo.name });
   const tag = tileAt(state, unit.pos).fortress;
   const fortress = tag?.owner === unit.owner ? fortressById(state, tag.id) : undefined;
-  if (fortress) out.push({ trait: fortress.allies, source: unitById(state, fortress.casterId), stacks: 1 });
+  if (fortress) out.push({ trait: fortress.allies, source: unitById(state, fortress.casterId), stacks: 1, label: fortress.name });
   // 隊長光環只作用於雙方角色，中立野怪不吃敵方隊長的減益
   for (const leaderId of unit.owner !== 'neutral' ? Object.values(state.leaders) : []) {
     const leader = unitById(state, leaderId);
@@ -62,10 +65,11 @@ export function traitsOf(state: GameState, unit: Unit): ActiveTrait[] {
     if (!leader || !effect || (!effect.allRaces && !shareRace(leader, unit))) continue;
     if (leader.id === unit.id && !effect.includeSelf) continue;
     const trait = leader.owner === unit.owner ? effect.allies : effect.enemies;
-    if (trait) out.push({ trait, source: leader, stacks: 1 });
+    if (trait) out.push({ trait, source: leader, stacks: 1, label: `${leader.name}的隊長效果` });
   }
   for (const s of unit.statuses) {
-    out.push({ trait: statusDef(s.id), source: s.sourceId ? unitById(state, s.sourceId) : undefined, stacks: s.stacks ?? 1 });
+    const def = statusDef(s.id);
+    out.push({ trait: def, source: s.sourceId ? unitById(state, s.sourceId) : undefined, stacks: s.stacks ?? 1, label: def.name });
   }
   return out;
 }

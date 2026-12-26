@@ -303,6 +303,7 @@ export class CanvasRenderer {
         if (isWater(end) && end.flow) warns.push('沖走');
         else if ((effectiveWindAt(state, view.hover, { ignoreUnitId: current.id, perspective })?.level ?? 0) >= STRONG_WIND) warns.push('吹動');
         this.drawPath(path);
+        this.drawStepCosts(path, reachable);
         pathLabel = { pos: view.hover, remaining: reachable.get(posKey(view.hover))!.remaining, warns };
       }
     }
@@ -750,6 +751,31 @@ export class CanvasRenderer {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(label, lx + w / 2, ly + ts * 0.15 + 0.5);
+  }
+
+  /**
+   * 路徑上每一步的花費（走進該格耗的移動點）：1 為白、較省為綠、較貴為橘，
+   * 風、水流、爬坡、搬運造成的增減一眼看得出來
+   */
+  private drawStepCosts(path: Pos[], reachable: Map<string, ReachNode>): void {
+    const { ctx } = this;
+    const ts = this.camera.tileSize;
+    ctx.font = `bold ${Math.round(ts * 0.2)}px 'Segoe UI', 'Microsoft JhengHei', sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let i = 1; i < path.length; i++) {
+      const cost = reachable.get(posKey(path[i]))!.cost - reachable.get(posKey(path[i - 1]))!.cost;
+      const text = Number.isInteger(cost) ? `${cost}` : cost.toFixed(1);
+      const x = (path[i].x + 0.82) * ts;
+      const y = (path[i].y + 0.2) * ts;
+      const r = ts * 0.15;
+      ctx.fillStyle = 'rgba(12,24,40,0.85)';
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = Math.abs(cost - 1) < 1e-9 ? '#e8f4ff' : cost < 1 ? '#8fe39a' : '#ffb04a';
+      ctx.fillText(text, x, y + 0.5);
+    }
   }
 
   private drawPath(path: Pos[]): void {

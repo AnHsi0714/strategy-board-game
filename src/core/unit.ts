@@ -2,7 +2,7 @@
 
 import type { Dir, Pos } from './grid';
 import type { GameState } from './state';
-import { carriesObjective } from './state';
+import { carriesObjective, tileAt } from './state';
 import { terrainSpeedModifier } from './terrain/snow';
 import type { LeaderEffectDef, StatModifiers } from './skills/defs';
 import { traitsOf } from './skills/traits';
@@ -166,7 +166,22 @@ export function hasShield(u: Unit): boolean {
  * 裝備、被動（含種族陣容、隊長光環）與狀態的修正由 traitsOf 依序提供。
  * 地形修正：冰 +10 速度、雪 −10/−20/−30（依站立格）；搬運目標物再加 carrierSpeedPenalty。
  */
-export function effectiveStats(u: Unit, state: GameState, opts: { forVision?: boolean } = {}): UnitStats {
+/** 速度或移動點數的一項修正來源（HUD 顯示移動點的算法用） */
+export interface MoveFactor {
+  label: string;
+  /** 例如「+10」「−20%」 */
+  amount: string;
+}
+
+const signed = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
+
+/** speedFactors：傳入時把速度的每一項修正記錄進去，和實際計算共用同一段程式，顯示才不會和規則脫節 */
+export function effectiveStats(
+  u: Unit,
+  state: GameState,
+  opts: { forVision?: boolean; speedFactors?: MoveFactor[] } = {},
+): UnitStats {
+  const factors = opts.speedFactors;
   const s = { ...u.base };
   const apply = (m: StatModifiers, times: number) => {
     s.maxHp += (m.maxHp ?? 0) * times;
@@ -180,20 +195,33 @@ export function effectiveStats(u: Unit, state: GameState, opts: { forVision?: bo
   };
   let enemiesInSight: number | undefined;
   const pct: Partial<Record<keyof StatModifiers, number>> = {};
-  for (const { trait, stacks } of traitsOf(state, u)) {
+  for (const { trait, stacks, label } of traitsOf(state, u)) {
     if (trait.modifiers) apply(trait.modifiers, stacks);
+    if (trait.modifiers?.speed) factors?.push({ label, amount: signed(trait.modifiers.speed * stacks) });
     for (const [k, v] of Object.entries(trait.modifiersPct ?? {}) as [keyof StatModifiers, number][]) {
       pct[k] = (pct[k] ?? 0) + v * stacks;
+      if (k === 'speed' && v) factors?.push({ label, amount: `${signed(v * stacks)}%` });
     }
     // 視野計算本身要用到這裡的視野值，略過才不會無限遞迴
     if (trait.perVisibleEnemy && !opts.forVision) {
       enemiesInSight ??= visibleEnemies(state, u).length;
       apply(trait.perVisibleEnemy, enemiesInSight * stacks);
+      const per = trait.perVisibleEnemy.speed;
+      if (per && enemiesInSight) factors?.push({ label: `${label}（視野內 ${enemiesInSight} 名敵人）`, amount: signed(per * enemiesInSight * stacks) });
     }
   }
   for (const [k, v] of Object.entries(pct) as [keyof StatModifiers, number][]) s[k] = Math.round(s[k] * (1 + v / 100));
-  s.speed += terrainSpeedModifier(state, u.pos);
-  if (carriesObjective(state, u)) s.speed += state.config.carrierSpeedPenalty;
+  const terrain = terrainSpeedModifier(state, u.pos);
+  s.speed += terrain;
+  if (terrain) {
+    // 會改速度的地形只有冰與雪
+    const tile = tileAt(state, u.pos);
+    factors?.push({ label: tile.terrainId === 'snow' ? `積雪 ${tile.snowLevel ?? 1} 級` : '冰面', amount: signed(terrain) });
+  }
+  if (carriesObjective(state, u)) {
+    s.speed += state.config.carrierSpeedPenalty;
+    factors?.push({ label: '搬運目標物', amount: signed(state.config.carrierSpeedPenalty) });
+  }
 
   s.maxHp = Math.max(1, s.maxHp);
   s.pAtk = Math.max(0, s.pAtk);
@@ -223,6 +251,18 @@ function clampRadius(v: number): number {
 
 /** 每回合移動點數（浮點）：speed / 10，再套用移動點數的百分比修正 */
 export function movePoints(u: Unit, state: GameState): number {
-  const pct = traitsOf(state, u).reduce((sum, { trait, stacks }) => sum + (trait.movePointsPct ?? 0) * stacks, 0);
-  return Math.max(0, (effectiveStats(u, state).speed / 10) * (1 + pct / 100));
+  return moveBreakdown(u, state).points;
+}
+
+/** 移動點數與它的算法：最終速度、移動點百分比修正、各項速度與移動點修正的來源 */
+export function moveBreakdown(u: Unit, state: GameState): { speed: number; pct: number; points: number; factors: MoveFactor[] } {
+  const factors: MoveFactor[] = [];
+  const speed = effectiveStats(u, state, { speedFactors: factors }).speed;
+  let pct = 0;
+  for (const { trait, stacks, label } of traitsOf(state, u)) {
+    if (!trait.movePointsPct) continue;
+    pct += trait.movePointsPct * stacks;
+    factors.push({ label, amount: `移動點 ${signed(trait.movePointsPct * stacks)}%` });
+  }
+  return { speed, pct, points: Math.max(0, (speed / 10) * (1 + pct / 100)), factors };
 }
