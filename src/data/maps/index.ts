@@ -3,5 +3,6 @@
 import type { RawMapJson } from '../../core/state';
 import demo from './demo.json';
 import canyon from './canyon.json';
+import sewer from './sewer.json';
 
-export const MAPS: readonly RawMapJson[] = [demo as RawMapJson, canyon as RawMapJson];
+export const MAPS: readonly RawMapJson[] = [demo as RawMapJson, canyon as RawMapJson, sewer as RawMapJson];

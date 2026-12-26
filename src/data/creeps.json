@@ -8,5 +8,16 @@
     "pDef": 10,
     "mDef": 5,
     "atkRange": 1
+  },
+  {
+    "id": "sewerRat",
+    "name": "溝鼠",
+    "maxHp": 60,
+    "pAtk": 12,
+    "mAtk": 0,
+    "pDef": 6,
+    "mDef": 6,
+    "atkRange": 1,
+    "bounty": 40
   }
 ]

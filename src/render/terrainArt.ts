@@ -6,6 +6,7 @@
 
 import type { Dir, Pos } from '../core/grid';
 import type { TileState } from '../core/state';
+import { isWater } from '../core/terrain/terrain';
 
 // ── 決定性雜訊：同一格每次重畫都長得一樣 ─────────────
 
@@ -40,6 +41,11 @@ export const TERRAIN_BASE_COLORS: Record<string, string> = {
   snow: '#e6edf2',
   fog: '#7d8790',
   station: '#5e6670',
+  concrete: '#6b6f72',
+  brickWall: '#7a3f30',
+  sewage: '#4d5a2c',
+  pipe: '#8a9a9c',
+  bridge: '#8a643a',
 };
 
 type NeighborFn = (dx: number, dy: number) => TileState | undefined;
@@ -247,7 +253,7 @@ function water(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, 
   ];
   for (const [dx, dy, fill] of edges) {
     const n = nb(dx, dy);
-    if (!n || n.terrainId === 'water') continue;
+    if (!n || isWater(n)) continue;
     ctx.fillStyle = 'rgba(120,180,215,0.45)';
     fill(Math.max(4, ts * 0.14));
     ctx.fillStyle = 'rgba(200,180,120,0.9)';
@@ -404,6 +410,21 @@ export function drawTerrainBase(
     case 'station':
       station(ctx, x, y, ts, px, py);
       break;
+    case 'concrete':
+      concrete(ctx, x, y, ts, px, py);
+      break;
+    case 'brickWall':
+      brickWall(ctx, x, y, ts, px, py, nb);
+      break;
+    case 'sewage':
+      sewage(ctx, x, y, ts, px, py, nb);
+      break;
+    case 'pipe':
+      pipe(ctx, x, y, ts, px, py, nb);
+      break;
+    case 'bridge':
+      bridge(ctx, x, y, ts, px, py, nb);
+      break;
     default:
       grass(ctx, x, y, ts, px, py);
   }
@@ -415,6 +436,172 @@ export function drawTerrainBase(
   ctx.fillStyle = 'rgba(0,0,0,0.14)';
   ctx.fillRect(px, py + ts - 1, ts, 1);
   ctx.fillRect(px + ts - 1, py, 1, ts);
+}
+
+// ── 下水道 ────────────────────────────────────────
+
+/** 水泥走道：灰色石板、接縫與髒汙 */
+function concrete(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number) {
+  const r = rng(x, y + 311);
+  ctx.fillStyle = shade('#6b6f72', (r() - 0.5) * 14);
+  ctx.fillRect(px, py, ts, ts);
+  // 石板接縫：每格切成兩塊，方向依格子交錯
+  ctx.strokeStyle = 'rgba(30,32,34,0.45)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  if ((x + y) % 2 === 0) {
+    ctx.moveTo(px, py + ts * 0.5);
+    ctx.lineTo(px + ts, py + ts * 0.5);
+  } else {
+    ctx.moveTo(px + ts * 0.5, py);
+    ctx.lineTo(px + ts * 0.5, py + ts);
+  }
+  ctx.stroke();
+  for (let i = 0; i < 2; i++) {
+    ctx.fillStyle = `rgba(60,70,40,${0.12 + r() * 0.12})`;
+    ctx.beginPath();
+    ctx.ellipse(px + r() * ts, py + r() * ts, ts * (0.1 + r() * 0.12), ts * (0.06 + r() * 0.08), r() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let i = 0; i < 6; i++) {
+    ctx.fillStyle = r() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.12)';
+    ctx.fillRect(px + r() * ts, py + r() * ts, 1.5, 1.5);
+  }
+}
+
+/** 磚牆：深紅褐磚塊交錯排列，朝走道的一面帶青苔 */
+function brickWall(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number, nb: NeighborFn) {
+  ctx.fillStyle = '#2e2522';
+  ctx.fillRect(px, py, ts, ts);
+  const rows = 4;
+  const bh = ts / rows;
+  const r = rng(x, y + 523);
+  for (let row = 0; row < rows; row++) {
+    const offset = (row + y) % 2 === 0 ? 0 : ts / 4;
+    for (let bx = -ts / 4 + offset; bx < ts; bx += ts / 2) {
+      const l = Math.max(px, px + bx + 1);
+      const rgt = Math.min(px + ts, px + bx + ts / 2 - 1);
+      if (rgt <= l) continue;
+      ctx.fillStyle = shade('#7a3f30', (r() - 0.5) * 30);
+      ctx.fillRect(l, py + row * bh + 1, rgt - l, bh - 2);
+      ctx.fillStyle = 'rgba(255,220,200,0.08)';
+      ctx.fillRect(l, py + row * bh + 1, rgt - l, 1);
+    }
+  }
+  // 朝走道（非牆）的邊：青苔與水漬往下滴
+  const below = nb(0, 1);
+  if (below && below.terrainId !== 'brickWall') {
+    ctx.fillStyle = 'rgba(70,110,50,0.55)';
+    for (let i = 0; i < 4; i++) {
+      const dx = r() * ts;
+      ctx.fillRect(px + dx, py + ts * (0.7 + r() * 0.1), Math.max(2, ts * 0.06), ts * (0.15 + r() * 0.15));
+    }
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(px, py + ts - 3, ts, 3);
+  }
+}
+
+/** 汙水：混濁的黃綠色水面，岸邊是水泥邊緣 */
+function sewage(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number, nb: NeighborFn) {
+  const g = ctx.createLinearGradient(px, py, px, py + ts);
+  g.addColorStop(0, '#4d5a2c');
+  g.addColorStop(1, '#3a4320');
+  ctx.fillStyle = g;
+  ctx.fillRect(px, py, ts, ts);
+  const r = rng(x, y + 91);
+  for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = 'rgba(110,120,50,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(px + r() * ts, py + r() * ts, ts * 0.18, ts * 0.08, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
+    const n = nb(dx, dy);
+    if (!n || isWater(n) || n.terrainId === 'bridge') continue;
+    const w = Math.max(3, ts * 0.08);
+    ctx.fillStyle = 'rgba(20,22,15,0.55)';
+    if (dy === -1) ctx.fillRect(px, py, ts, w);
+    if (dy === 1) ctx.fillRect(px, py + ts - w, ts, w);
+    if (dx === -1) ctx.fillRect(px, py, w, ts);
+    if (dx === 1) ctx.fillRect(px + ts - w, py, w, ts);
+  }
+}
+
+/** 管道：可以鑽進去走的粗金屬管，依相鄰的管道格決定走向（橫、直或轉角） */
+function pipe(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number, nb: NeighborFn) {
+  concrete(ctx, x, y, ts, px, py);
+  const isPipe = (dx: number, dy: number) => nb(dx, dy)?.terrainId === 'pipe';
+  const links = { N: isPipe(0, -1), S: isPipe(0, 1), W: isPipe(-1, 0), E: isPipe(1, 0) };
+  const horizontal = links.W || links.E || !(links.N || links.S);
+  const vertical = links.N || links.S;
+  const cx = px + ts / 2;
+  const cy = py + ts / 2;
+  const rad = ts * 0.36;
+  const body = (x0: number, y0: number, w: number, h: number, alongX: boolean) => {
+    const g = alongX ? ctx.createLinearGradient(0, y0, 0, y0 + h) : ctx.createLinearGradient(x0, 0, x0 + w, 0);
+    g.addColorStop(0, '#5b6b6e');
+    g.addColorStop(0.35, '#9fb2b4');
+    g.addColorStop(1, '#3a4547');
+    ctx.fillStyle = g;
+    ctx.fillRect(x0, y0, w, h);
+  };
+  if (horizontal) body(links.W ? px : cx - rad, cy - rad, (links.W ? cx - px : rad) + (links.E ? px + ts - cx : rad), rad * 2, true);
+  if (vertical) body(cx - rad, links.N ? py : cy - rad, rad * 2, (links.N ? cy - py : rad) + (links.S ? py + ts - cy : rad), false);
+  // 接頭環與鉚釘
+  ctx.fillStyle = 'rgba(30,36,38,0.6)';
+  if (horizontal) ctx.fillRect(cx - 1.5, cy - rad - 1, 3, rad * 2 + 2);
+  if (vertical) ctx.fillRect(cx - rad - 1, cy - 1.5, rad * 2 + 2, 3);
+  ctx.fillStyle = 'rgba(230,240,240,0.5)';
+  ctx.fillRect(cx - rad * 0.6, cy - rad * 0.6, 2, 2);
+  ctx.fillRect(cx + rad * 0.5, cy + rad * 0.4, 2, 2);
+  // 管口（盡頭）畫成黑色開口，看得出能鑽進去
+  const mouth = (mx: number, my: number, alongX: boolean) => {
+    ctx.fillStyle = '#121617';
+    ctx.beginPath();
+    if (alongX) ctx.ellipse(mx, my, rad * 0.28, rad * 0.8, 0, 0, Math.PI * 2);
+    else ctx.ellipse(mx, my, rad * 0.8, rad * 0.28, 0, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  if (horizontal && !vertical) {
+    if (!links.W) mouth(cx - rad, cy, true);
+    if (!links.E) mouth(cx + rad, cy, true);
+  }
+  if (vertical && !horizontal) {
+    if (!links.N) mouth(cx, cy - rad, false);
+    if (!links.S) mouth(cx, cy + rad, false);
+  }
+}
+
+/** 獨木橋：汙水上搭一根木板，順著兩端可走的方向擺放 */
+function bridge(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number, nb: NeighborFn) {
+  sewage(ctx, x, y, ts, px, py, () => ({ terrainId: 'sewage' }));
+  const walkable = (dx: number, dy: number) => {
+    const n = nb(dx, dy);
+    return !!n && !isWater(n) && n.terrainId !== 'brickWall';
+  };
+  const alongX = walkable(-1, 0) || walkable(1, 0) || !(walkable(0, -1) || walkable(0, 1));
+  const w = ts * 0.34;
+  const r = rng(x, y + 707);
+  ctx.save();
+  ctx.translate(px + ts / 2, py + ts / 2);
+  if (!alongX) ctx.rotate(Math.PI / 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fillRect(-ts / 2, -w / 2 + 3, ts, w);
+  const g = ctx.createLinearGradient(0, -w / 2, 0, w / 2);
+  g.addColorStop(0, '#a07a4c');
+  g.addColorStop(1, '#6b4a28');
+  ctx.fillStyle = g;
+  ctx.fillRect(-ts / 2, -w / 2, ts, w);
+  ctx.strokeStyle = 'rgba(50,30,10,0.55)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 3; i++) {
+    const yy = -w / 2 + w * (0.25 + i * 0.25) + (r() - 0.5) * 2;
+    ctx.beginPath();
+    ctx.moveTo(-ts / 2, yy);
+    ctx.lineTo(ts / 2, yy);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 // ── 動態疊加層 ────────────────────────────────────
@@ -478,6 +665,21 @@ export function drawTerrainAnim(
       }
       ctx.restore();
       if (tile.flow) chevrons(ctx, px, py, ts, tile.flow.dir, t, 'rgba(220,240,255,0.7)', 2);
+      break;
+    }
+    case 'sewage': {
+      // 慢慢冒上來的氣泡
+      for (let i = 0; i < 2; i++) {
+        const ph = (t * 0.4 + hash2(x, y, i + 50)) % 1;
+        ctx.globalAlpha = Math.sin(ph * Math.PI) * 0.7;
+        ctx.strokeStyle = 'rgba(200,210,140,0.9)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(px + ts * (0.2 + hash2(x, y, i + 60) * 0.6), py + ts * (0.2 + hash2(x, y, i + 70) * 0.6), ts * 0.03 + ph * ts * 0.05, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      if (tile.flow) chevrons(ctx, px, py, ts, tile.flow.dir, t, 'rgba(220,230,170,0.6)', 2);
       break;
     }
     case 'fog': {

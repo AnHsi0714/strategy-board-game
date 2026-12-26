@@ -44,6 +44,11 @@ export function allTerrains(): TerrainDef[] {
  * 障礙物被打爆後已轉為碎石（combat.attackObstacle），此處不需另判 hp。
  * 水格人人可進入（計畫書第 5 節），非適水性的懲罰在整輪結束時結算（water.settleDrowning）。
  */
+/** 水域（水、汙水）：落水、水流、適水性規則都看這個，不看地形 id */
+export function isWater(tile: TileState): boolean {
+  return terrainDef(tile.terrainId).tags?.includes('water') === true;
+}
+
 export function terrainEntryCost(tile: TileState): number {
   const def = terrainDef(tile.terrainId);
   if (def.blocksMove) return Infinity;
@@ -173,7 +178,7 @@ export function pushUnit(state: GameState, unit: Unit, dir: Dir, cause: 'wind' |
 /** 輪末強制位移方向（每輪至多一次）：水中有流向 → 順流；否則位於強風(3–4) → 順風 */
 function forcedPush(state: GameState, unit: Unit): { dir: Dir; cause: 'wind' | 'flow' } | null {
   const tile = tileAt(state, unit.pos);
-  if (tile.terrainId === 'water' && tile.flow) return { dir: tile.flow.dir, cause: 'flow' };
+  if (isWater(tile) && tile.flow) return { dir: tile.flow.dir, cause: 'flow' };
   const windDir = windPushDir(state, unit.pos);
   return windDir ? { dir: windDir, cause: 'wind' } : null;
 }
@@ -229,7 +234,7 @@ export function transformTerrain(state: GameState, pos: Pos, tag: 'heat' | 'free
       return changeSnowLevel(state, pos, -1);
     }
   } else if (tag === 'freeze') {
-    if (tile.terrainId === 'water') {
+    if (isWater(tile)) {
       tile.terrainId = 'ice';
       changed = true;
     }

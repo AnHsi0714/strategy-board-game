@@ -11,7 +11,7 @@ import type { GameState } from './state';
 import { carriesObjective, unitAt } from './state';
 import type { Unit } from './unit';
 import { movePoints, playerOwner } from './unit';
-import { climbCost, heightPassable, terrainEntryCost } from './terrain/terrain';
+import { climbCost, heightPassable, isWater, terrainEntryCost } from './terrain/terrain';
 import { effectiveWindAt, windStepModifier } from './terrain/wind';
 import { flowStepModifier } from './terrain/water';
 import type { Perspective } from './knowledge';
@@ -42,7 +42,7 @@ export function stepCost(
   let cost = base + climbCost(fromTile, toTile);
   cost += windStepModifier(dir, effectiveWindAt(state, to, { ignoreUnitId: unit.id, perspective }));
   // 水流只在水格生效（冰上的流向資料要等融化才有作用）
-  if (toTile.terrainId === 'water') cost += flowStepModifier(dir, toTile.flow ?? null);
+  if (isWater(toTile)) cost += flowStepModifier(dir, toTile.flow ?? null);
   // 搬運懲罰加在順風、順流減免之後，順風也抵銷不掉
   cost = Math.max(0, cost);
   if (carriesObjective(state, unit)) cost += state.config.carrierStepExtraCost;

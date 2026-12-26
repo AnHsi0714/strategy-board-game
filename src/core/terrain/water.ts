@@ -8,6 +8,7 @@ import type { Unit } from '../unit';
 import { isAlive } from '../unit';
 import { resolveDamage } from '../combat';
 import { raceDef } from '../../data/races';
+import { isWater } from './terrain';
 
 /** 單位是否適水性：種族標記（races.ts aquatic）或被動標記 'aquatic' */
 export function isAquatic(unit: Unit): boolean {
@@ -32,7 +33,7 @@ export function flowStepModifier(stepDir: Dir, flow: { dir: Dir } | null): numbe
  */
 export function settleDrowning(state: GameState, unit: Unit): boolean {
   if (!isAlive(unit) || isAquatic(unit)) return false;
-  if (state.map.tiles[unit.pos.y][unit.pos.x].terrainId !== 'water') return false;
+  if (!isWater(state.map.tiles[unit.pos.y][unit.pos.x])) return false;
   unit.drownCount += 1;
   const fatal = unit.drownCount >= state.config.drownDeathCount;
   state.events.emit('unitDrowned', { unit, count: unit.drownCount, fatal }, state);

@@ -11,7 +11,7 @@ import { eq } from './grid';
 import type { GameState, MapData } from './state';
 import { unitAt, unitById } from './state';
 import type { PlayerId } from './unit';
-import { terrainEntryCost } from './terrain/terrain';
+import { isWater, terrainEntryCost } from './terrain/terrain';
 
 export interface DraftStep {
   side: PlayerId;
@@ -99,7 +99,7 @@ export function autoDeployPositions(map: MapData, side: PlayerId, count: number)
 export function canDeployOn(map: MapData, side: PlayerId, pos: Pos): boolean {
   if (!map.deployZones[side].some((p) => eq(p, pos))) return false;
   const tile = map.tiles[pos.y][pos.x];
-  return tile.terrainId !== 'water' && isFinite(terrainEntryCost(tile));
+  return !isWater(tile) && isFinite(terrainEntryCost(tile));
 }
 
 /**

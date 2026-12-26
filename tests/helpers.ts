@@ -16,13 +16,13 @@ export const BASE_STATS: UnitStats = {
   maxEnergy: 100,
 };
 
-/** 以字元列建立測試地圖（. 平地、# 障礙、~ 水、E 能量站、* 冰、s 雪、f 霧） */
+/** 以字元列建立測試地圖（. 平地、# 障礙、~ 水、E 能量站、* 冰、s 雪、f 霧；下水道：% 磚牆、w 汙水、P 管道、= 獨木橋） */
 export function makeMap(rows: string[]): ReturnType<typeof loadMap> {
   const raw: RawMapJson = {
     name: '測試地圖',
     width: rows[0].length,
     height: rows.length,
-    legend: { '.': 'plain', '#': 'obstacle', '~': 'water', E: 'station', '*': 'ice', s: 'snow', f: 'fog' },
+    legend: { '.': 'plain', '#': 'obstacle', '~': 'water', E: 'station', '*': 'ice', s: 'snow', f: 'fog', '%': 'brickWall', w: 'sewage', P: 'pipe', '=': 'bridge' },
     rows,
     deployZones: {
       A: { x: 0, y: 0, w: 1, h: rows.length },

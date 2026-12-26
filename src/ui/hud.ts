@@ -10,7 +10,7 @@ import type { PlayerId, Unit } from '../core/unit';
 import { skillDef, statusDef } from '../core/skills/defs';
 import { castBlockReason, skillCost } from '../core/skills/skillSystem';
 import { isStealthed, raceCombosOf } from '../core/skills/traits';
-import { terrainDef, allTerrains } from '../core/terrain/terrain';
+import { terrainDef, allTerrains, isWater } from '../core/terrain/terrain';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isAquatic } from '../core/terrain/water';
 import { perspectiveOf } from '../core/vision';
@@ -79,7 +79,7 @@ export function describeTile(state: GameState, pos: Pos, view: TileView = {}): s
     parts.push('（記憶）');
     if (tile.terrainId === 'snow') parts.push(`積雪 ${tile.snowLevel ?? 1} 級`);
     if (tile.wind) parts.push(`${DIR_NAMES[tile.wind.dir]}風（基礎 ${tile.wind.level} 級）`);
-    if (tile.flow && tile.terrainId === 'water') parts.push(`水流向${DIR_NAMES[tile.flow.dir]}`);
+    if (tile.flow && isWater(tile)) parts.push(`水流向${DIR_NAMES[tile.flow.dir]}`);
     return parts.join('　');
   }
   if (tile.obstacleHp !== undefined) parts.push(`生命 ${tile.obstacleHp}`);
@@ -99,7 +99,7 @@ export function describeTile(state: GameState, pos: Pos, view: TileView = {}): s
     const decay = eff !== tile.wind.level ? `（基礎 ${tile.wind.level} 級，被擋衰減）` : '';
     parts.push(eff > 0 ? `${LEVEL_NAMES[eff]}級${DIR_NAMES[tile.wind.dir]}風・${kind}${decay}` : `${DIR_NAMES[tile.wind.dir]}風被擋住${decay}`);
   }
-  if (tile.flow && tile.terrainId === 'water') parts.push(`水流向${DIR_NAMES[tile.flow.dir]}`);
+  if (tile.flow && isWater(tile)) parts.push(`水流向${DIR_NAMES[tile.flow.dir]}`);
   if (tile.terrainId === 'station') {
     parts.push(tile.stationCooldown ? `充能中（${tile.stationCooldown} 輪）` : '可補充能量');
   }
@@ -148,7 +148,7 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
   const costText = unit.attackCost > 0 ? `（普攻 −${unit.attackCost}）` : '';
   const drown = unit.drownCount > 0 ? `<span class="chip chip-warn">落水 ${unit.drownCount}/${state.config.drownDeathCount}</span>` : '';
   const inWater =
-    tileAt(state, unit.pos).terrainId === 'water' && !aquatic
+    isWater(tileAt(state, unit.pos)) && !aquatic
       ? '<span class="chip chip-warn">在水中！本輪結束將落水</span>'
       : '';
   return `
