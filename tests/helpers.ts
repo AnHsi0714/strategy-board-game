@@ -19,6 +19,7 @@ export const BASE_STATS: UnitStats = {
 /** 以字元列建立測試地圖（. 平地、# 障礙、~ 水、E 能量站、* 冰、s 雪、f 霧） */
 export function makeMap(rows: string[]): ReturnType<typeof loadMap> {
   const raw: RawMapJson = {
+    name: '測試地圖',
     width: rows[0].length,
     height: rows.length,
     legend: { '.': 'plain', '#': 'obstacle', '~': 'water', E: 'station', '*': 'ice', s: 'snow', f: 'fog' },

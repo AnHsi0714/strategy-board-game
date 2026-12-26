@@ -1,31 +1,52 @@
-// 開戰前的畫面：先選遊玩模式，再進選角。選角為 ban pick（公開進行，雙方都看得到），選完後雙方輪流在換手遮蔽下
+// 開戰前的畫面：主選單 → 選遊玩模式 → 選地圖 → 選角。選角為 ban pick（公開進行，雙方都看得到），選完後雙方輪流在換手遮蔽下
 // 秘密指定隊長與每名角色配備的戰場技能。
 // 只負責介面；選角規則在 core/draft.ts。
-// TODO(M11): 主選單、地圖選擇。
 
 import type { UnitStats, PlayerId } from '../core/unit';
-import { createDraft, currentStep, draftChoose, isTaken, type Draft } from '../core/draft';
+import { createDraft, currentStep, draftChoose, isTaken, mapUnavailableReason, type Draft } from '../core/draft';
 import { skillDef, type LeaderEffectDef } from '../core/skills/defs';
 import { raceDef } from '../data/races';
 import { TEAM_NAMES, unitPortrait } from '../render/unitArt';
 import type { Handoff } from './handoff';
-import type { GameState } from '../core/state';
+import type { GameState, MapData } from '../core/state';
 import type { GameConfig } from '../data/config';
+import { mapPreview } from '../render/mapPreview';
 
 type ModeId = GameState['modeId'];
 
-export interface ModeSelectOptions {
-  config: GameConfig;
-  /** 地圖沒有目標點時無法玩搶奪攻防戰 */
-  ctfAvailable: boolean;
+const MODE_NAMES: Record<ModeId, string> = { annihilation: '殲滅戰', ctf: '搶奪攻防戰' };
+
+/** 建立全螢幕選單畫面（沿用選角畫面的底） */
+function screen(root: HTMLElement, html: string): HTMLElement {
+  const el = document.createElement('div');
+  el.id = 'draft';
+  el.innerHTML = html;
+  root.appendChild(el);
+  return el;
 }
 
-function modeCards(opts: ModeSelectOptions): { id: ModeId; name: string; lines: string[]; disabled?: string }[] {
-  const c = opts.config;
+export function runMainMenu(root: HTMLElement): Promise<void> {
+  const el = screen(
+    root,
+    `<div class="main-menu">
+      <h1 class="main-title">戰棋遊戲</h1>
+      <p class="main-sub">熱座對戰：兩位玩家輪流使用同一台電腦，換手時畫面會遮蔽</p>
+      <button class="main-start" data-start>開始對戰</button>
+    </div>`,
+  );
+  return new Promise((resolve) => {
+    el.querySelector('[data-start]')!.addEventListener('click', () => {
+      el.remove();
+      resolve();
+    });
+  });
+}
+
+function modeCards(c: GameConfig): { id: ModeId; name: string; lines: string[] }[] {
   return [
     {
       id: 'annihilation',
-      name: '殲滅戰',
+      name: MODE_NAMES.annihilation,
       lines: [
         '擊敗對方全員即獲勝。',
         `第 ${c.shrinkStartRound} 輪結束開始縮圈，之後每 ${c.shrinkInterval} 輪縮一圈。`,
@@ -34,35 +55,28 @@ function modeCards(opts: ModeSelectOptions): { id: ModeId; name: string; lines: 
     },
     {
       id: 'ctf',
-      name: '搶奪攻防戰',
+      name: MODE_NAMES.ctf,
       lines: [
         '把地圖上的目標物搬回己方部署區即獲勝。',
         `搬運者速度 ${c.carrierSpeedPenalty}、每步 +${c.carrierStepExtraCost}、技能能量 ×${c.carrierEnergyCostMult}，死亡才會掉落。`,
         `陣亡後經過 ${c.respawnRounds} 輪於己方部署區復活。`,
       ],
-      disabled: opts.ctfAvailable ? undefined : '此地圖沒有設定目標點',
     },
   ];
 }
 
 /** 選角前先選遊玩模式（雙方共用同一畫面，公開進行） */
-export function runModeSelectScreen(root: HTMLElement, opts: ModeSelectOptions): Promise<ModeId> {
-  const el = document.createElement('div');
-  el.id = 'draft';
-  const cards = modeCards(opts)
+export function runModeSelectScreen(root: HTMLElement, config: GameConfig): Promise<ModeId> {
+  const cards = modeCards(config)
     .map(
       (m) => `
-      <button class="mode-card" data-mode="${m.id}"${m.disabled ? ' disabled' : ''}>
+      <button class="mode-card" data-mode="${m.id}">
         <span class="mode-card-name">${m.name}</span>
         <ul>${m.lines.map((l) => `<li>${l}</li>`).join('')}</ul>
-        ${m.disabled ? `<span class="mode-card-off">${m.disabled}</span>` : ''}
       </button>`,
     )
     .join('');
-  el.innerHTML = `
-    <header class="draft-header"><h1>選擇遊玩模式</h1></header>
-    <div class="mode-grid">${cards}</div>`;
-  root.appendChild(el);
+  const el = screen(root, `<header class="draft-header"><h1>選擇遊玩模式</h1></header><div class="mode-grid">${cards}</div>`);
   return new Promise((resolve) => {
     el.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-mode]');
@@ -71,6 +85,49 @@ export function runModeSelectScreen(root: HTMLElement, opts: ModeSelectOptions):
       if (id !== 'annihilation' && id !== 'ctf') return;
       el.remove();
       resolve(id);
+    });
+  });
+}
+
+/** 選地圖；按「返回」回傳 null（回到選模式） */
+export function runMapSelectScreen(
+  root: HTMLElement,
+  opts: { maps: readonly MapData[]; modeId: ModeId; characterCount: number },
+): Promise<MapData | null> {
+  const cards = opts.maps
+    .map((m, i) => {
+      const off = mapUnavailableReason(m, opts.modeId, opts.characterCount);
+      return `
+      <button class="mode-card map-card" data-map="${i}"${off ? ' disabled' : ''}>
+        <img src="${mapPreview(m)}" alt="" />
+        <span class="mode-card-name">${m.name}</span>
+        <ul>
+          ${m.description ? `<li>${m.description}</li>` : ''}
+          <li>${m.width}×${m.height}・每方 ${m.teamSize} 人・各 ban ${m.bansPerSide}</li>
+        </ul>
+        ${off ? `<span class="mode-card-off">${off}</span>` : ''}
+      </button>`;
+    })
+    .join('');
+  const el = screen(
+    root,
+    `<header class="draft-header"><h1>選擇地圖<small>${MODE_NAMES[opts.modeId]}</small></h1></header>
+     <div class="mode-grid">${cards}</div>
+     <div class="menu-back"><button data-back>← 返回選擇模式</button></div>`,
+  );
+  return new Promise((resolve) => {
+    el.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement;
+      if (target.closest('[data-back]')) {
+        el.remove();
+        resolve(null);
+        return;
+      }
+      const btn = target.closest<HTMLButtonElement>('button[data-map]');
+      const map = btn && !btn.disabled ? opts.maps[Number(btn.dataset.map)] : undefined;
+      if (!map) return;
+      el.remove();
+      resolve(map);
     });
   });
 }

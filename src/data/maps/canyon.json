@@ -1,0 +1,29 @@
+{
+  "name": "峽谷遭遇戰",
+  "description": "小型面對面地圖，每方 3 人。中央水窪與霧氣遮蔽視線，適合快速對戰。",
+  "width": 10,
+  "height": 8,
+  "legend": { ".": "plain", "#": "obstacle", "~": "water", "*": "ice", "s": "snow", "f": "fog" },
+  "rows": [
+    "...#......",
+    "...#..ss..",
+    "......*...",
+    "..f..~~...",
+    "...~~..f..",
+    "...*......",
+    "..ss..#...",
+    "......#..."
+  ],
+  "deployZones": {
+    "A": { "x": 0, "y": 0, "w": 2, "h": 8 },
+    "B": { "x": 8, "y": 0, "w": 2, "h": 8 }
+  },
+  "objectiveSpawns": [{ "x": 4, "y": 0 }, { "x": 5, "y": 7 }],
+  "creepSpawns": [
+    { "x": 4, "y": 2, "creepId": "boar" },
+    { "x": 5, "y": 5, "creepId": "boar" }
+  ],
+  "obstacleHp": 50,
+  "teamSize": 3,
+  "bansPerSide": 1
+}

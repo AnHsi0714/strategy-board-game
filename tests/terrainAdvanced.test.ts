@@ -250,6 +250,7 @@ describe('M5 地形轉換與地圖載入', () => {
 
   it('loadMap 展開風區、水流與雪級矩形；雪地預設 1 級', () => {
     const map = loadMap({
+      name: '測試地圖',
       width: 3,
       height: 2,
       legend: { '.': 'plain', '~': 'water', s: 'snow' },

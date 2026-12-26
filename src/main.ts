@@ -1,9 +1,9 @@
 // 組裝與遊戲主迴圈：載入示範地圖、選角後擺上雙方單位、串接輸入→指令→核心→渲染。
 // 這裡的控制器只組裝 Command 丟給 core/commands，不直接改動核心狀態。
 
-import demoMapJson from './data/maps/demo.json';
+import { MAPS } from './data/maps/index';
 import unitsJson from './data/units.json';
-import { aliveUnits, createGameState, loadMap, tileAt, unitAt, unitById, type GameState, type RawMapJson } from './core/state';
+import { aliveUnits, createGameState, loadMap, tileAt, unitAt, unitById, type GameState, type MapData } from './core/state';
 import { createUnit, isAlive, isPlayerUnit, movePoints, playerOwner, type PlayerId, type Unit, type UnitStats } from './core/unit';
 import { computeReachable } from './core/movement';
 import { attackBlockReason, executeCommand, type Command, type TurnContext } from './core/commands';
@@ -32,7 +32,7 @@ import { fieldSkillText } from './ui/fieldSkillText';
 import { allFieldSkills, createFieldSkillState, fieldSkillBlockReason, fieldSkillDef, registerFieldSkills } from './core/fieldSkills';
 import { config } from './data/config';
 import { basicAttackRange } from './core/combat';
-import { runDraftScreen, runModeSelectScreen } from './ui/menus';
+import { runDraftScreen, runMainMenu, runMapSelectScreen, runModeSelectScreen } from './ui/menus';
 import { autoDeployPositions } from './core/draft';
 import { canSeeUnit, perspectiveOf, registerVisionMemory } from './core/vision';
 
@@ -74,8 +74,15 @@ function spawn(templateId: string, owner: PlayerId, pos: Pos): Unit {
   });
 }
 
-const map = loadMap(demoMapJson as RawMapJson);
-const modeId = await runModeSelectScreen(document.body, { config, ctfAvailable: (map.objectiveSpawns?.length ?? 0) > 0 });
+// 地圖選單的縮圖要用到地形資料，先全部載入（格式錯誤會在這裡就丟出）
+const maps = MAPS.map(loadMap);
+await runMainMenu(document.body);
+let modeId: GameState['modeId'];
+let map: MapData | null = null;
+do {
+  modeId = await runModeSelectScreen(document.body, config);
+  map = await runMapSelectScreen(document.body, { maps, modeId, characterCount: templates.length });
+} while (!map);
 const mode = gameModeOf(modeId);
 // 換手遮蔽在選角（秘密指定隊長）與對戰中共用
 const handoff = createHandoff(document.body);

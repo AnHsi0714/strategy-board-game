@@ -1,4 +1,6 @@
 {
+  "name": "雙河渡口",
+  "description": "兩道反向水流把戰場切成兩半，中央冰橋與南北強風帶是主要通道。",
   "width": 12,
   "height": 12,
   "legend": { ".": "plain", "#": "obstacle", "~": "water", "*": "ice", "s": "snow", "f": "fog", "E": "station" },

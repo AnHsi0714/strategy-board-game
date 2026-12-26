@@ -31,6 +31,8 @@ export interface TileState {
 }
 
 export interface MapData {
+  name: string;
+  description?: string;
   width: number;
   height: number;
   tiles: TileState[][]; // tiles[y][x]
@@ -45,6 +47,9 @@ export interface MapData {
 
 /** 地圖 JSON 格式：以字元列＋圖例描述地形，部署區用矩形展開 */
 export interface RawMapJson {
+  /** 地圖選單顯示的名稱與說明 */
+  name: string;
+  description?: string;
   width: number;
   height: number;
   legend: Record<string, string>; // 字元 → terrainId
@@ -101,6 +106,8 @@ export function loadMap(raw: RawMapJson): MapData {
     return out;
   };
   return {
+    name: raw.name,
+    description: raw.description,
     width: raw.width,
     height: raw.height,
     tiles,
