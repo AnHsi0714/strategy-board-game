@@ -3,9 +3,10 @@
     "id": "boar",
     "name": "野豬",
     "maxHp": 80,
+    "pAtk": 15,
+    "mAtk": 0,
     "pDef": 10,
     "mDef": 5,
-    "bounty": 50,
-    "respawnRounds": 5
+    "atkRange": 1
   }
 ]

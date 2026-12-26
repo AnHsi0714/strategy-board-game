@@ -14,6 +14,7 @@
   --gold: #ffd966;
   --team-a: #5aa9ff;
   --team-b: #ff6a5c;
+  --team-neutral: #d8c890;
 }
 
 body {
@@ -196,6 +197,7 @@ body {
 
 .turn-of.team-A, .team-tag.team-A { color: var(--team-a); }
 .turn-of.team-B, .team-tag.team-B { color: var(--team-b); }
+.team-tag.team-neutral { color: var(--team-neutral); }
 
 .winner {
   font-weight: 900;
@@ -404,6 +406,52 @@ body {
   font-size: 12px;
   padding: 4px 10px;
 }
+
+/* 裝備 */
+#hud-items { display: flex; flex-direction: column; gap: 6px; }
+.item-slots { display: flex; flex-direction: column; gap: 3px; }
+.item-slot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 8px;
+  font-size: 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.item-slot.empty { color: var(--muted); border-style: dashed; }
+.item-name { font-weight: 700; }
+.item-sell {
+  padding: 2px 6px;
+  font-size: 11px;
+  color: var(--gold);
+  background: transparent;
+  border: 1px solid #6a5a2a;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.item-sell:disabled { opacity: 0.4; cursor: default; }
+.item-shop { display: flex; flex-direction: column; gap: 3px; }
+.item-buy {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 8px;
+  padding: 5px 8px;
+  font-size: 12px;
+  text-align: left;
+  color: var(--text);
+  background: linear-gradient(180deg, #2f3846, #262d38);
+  border: 1px solid #3c4554;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.item-buy:hover:not(:disabled) { border-color: #b8983a; }
+.item-buy:disabled { opacity: 0.45; cursor: not-allowed; }
+.item-cost { color: var(--gold); font-size: 11px; }
+.item-desc { flex-basis: 100%; font-size: 11px; color: var(--muted); }
+.item-note { font-size: 11px; line-height: 1.5; color: var(--muted); }
 
 #hud-endturn {
   padding: 10px;

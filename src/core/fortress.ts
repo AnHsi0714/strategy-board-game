@@ -7,7 +7,7 @@ import { inBounds, manhattan } from './grid';
 import type { GameState } from './state';
 import { aliveUnits, tileAt } from './state';
 import type { PlayerId, Unit } from './unit';
-import { effectiveStats } from './unit';
+import { effectiveStats, playerOwner } from './unit';
 import { nearestStandable } from './terrain/terrain';
 import type { TraitDef } from './skills/defs';
 
@@ -77,7 +77,7 @@ export function buildFortress(state: GameState, caster: Unit, def: BuildFortress
   const f: Fortress = {
     id: `fortress${++fortressSeq}`,
     name: def.name,
-    owner: caster.owner,
+    owner: playerOwner(caster),
     casterId: caster.id,
     center: { ...caster.pos },
     tiles: [],

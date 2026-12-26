@@ -39,9 +39,13 @@ export const config = {
 
   // ── 經濟 ──
   killBounty: 100,
+  /** 擊殺野怪的賞金（野怪定義未覆寫時） */
   creepBounty: 50,
+  /** 野怪重生間隔（輪；野怪定義未覆寫時） */
   creepRespawnRounds: 5,
   itemSlots: 3,
+  /** 賣出裝備退還的價格比例（無條件捨去） */
+  itemSellRatio: 0.5,
 
   // ── 戰場技能 ──
   /** 發大財：該輪收入倍率 */

@@ -1,7 +1,7 @@
 // 單位美術：棋子（陣營色底盤＋金屬框＋職業圖示）、血條、HUD 用的頭像。
 // 職業圖示以向量路徑繪製，新職業只要在 ICONS 加一個繪製函式。
 
-import type { PlayerId } from '../core/unit';
+import type { Side } from '../core/unit';
 
 export interface TeamPalette {
   light: string;
@@ -11,12 +11,13 @@ export interface TeamPalette {
   glow: string;
 }
 
-export const TEAM_PALETTES: Record<PlayerId, TeamPalette> = {
+export const TEAM_PALETTES: Record<Side, TeamPalette> = {
   A: { light: '#8fd0ff', mid: '#3d8fe0', dark: '#173f7a', rim: '#cfe6ff', glow: 'rgba(80,170,255,0.55)' },
   B: { light: '#ffa090', mid: '#e0483d', dark: '#7a1a17', rim: '#ffd8cf', glow: 'rgba(255,90,80,0.55)' },
+  neutral: { light: '#d8c890', mid: '#8a7a44', dark: '#3e351a', rim: '#efe4c0', glow: 'rgba(220,200,120,0.55)' },
 };
 
-export const TEAM_NAMES: Record<PlayerId, string> = { A: '藍方', B: '紅方' };
+export const TEAM_NAMES: Record<Side, string> = { A: '藍方', B: '紅方', neutral: '中立' };
 
 type IconFn = (ctx: CanvasRenderingContext2D, s: number) => void;
 
@@ -198,7 +199,7 @@ const ICONS: Record<string, IconFn> = {
 };
 
 export interface TokenOptions {
-  owner: PlayerId;
+  owner: Side;
   classId?: string;
   /** 沒有對應圖示時顯示的字 */
   fallbackChar: string;
@@ -365,7 +366,7 @@ export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w
 
 const portraitCache = new Map<string, string>();
 
-export function unitPortrait(owner: PlayerId, classId: string | undefined, fallbackChar: string, size = 40): string {
+export function unitPortrait(owner: Side, classId: string | undefined, fallbackChar: string, size = 40): string {
   const key = `${owner}|${classId}|${fallbackChar}|${size}`;
   const hit = portraitCache.get(key);
   if (hit) return hit;

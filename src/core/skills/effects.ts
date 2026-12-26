@@ -5,7 +5,7 @@ import { DIR_VECTORS, add, distance, eq, manhattan } from '../grid';
 import type { GameState } from '../state';
 import { aliveUnits, unitAt, unitById } from '../state';
 import type { StatusInstance, Unit } from '../unit';
-import { effectiveStats, isAlive, syncMaxHp } from '../unit';
+import { effectiveStats, isAlive, playerOwner, syncMaxHp } from '../unit';
 import { resolveDamage } from '../combat';
 import type { DamageKind } from '../events';
 import { canStandOn, transformTerrain } from '../terrain/terrain';
@@ -229,7 +229,7 @@ export function applyEffect(state: GameState, effect: EffectDef, ctx: EffectCont
     if (caster && ctx.tiles) {
       const slowing = effect.enemyStatus !== undefined && isSlowStatus(statusDef(effect.enemyStatus));
       const turnsLeft = effect.duration + (slowing ? slowBonus(state, caster) : 0);
-      state.zones.push({ casterId: caster.id, owner: caster.owner, tiles: ctx.tiles.map((p) => ({ ...p })), turnsLeft, def: effect });
+      state.zones.push({ casterId: caster.id, owner: playerOwner(caster), tiles: ctx.tiles.map((p) => ({ ...p })), turnsLeft, def: effect });
     }
     return;
   }

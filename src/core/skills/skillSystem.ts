@@ -7,7 +7,7 @@ import type { GameState } from '../state';
 import { tileAt, unitAt, unitById } from '../state';
 import { damageFortress } from '../fortress';
 import type { Unit } from '../unit';
-import { isAlive } from '../unit';
+import { isAlive, playerOwner } from '../unit';
 import { canStandOn } from '../terrain/terrain';
 import { canSeeUnit, perspectiveOf } from '../vision';
 import type { ActiveSkillDef } from './defs';
@@ -67,17 +67,18 @@ export function castSkill(
   const instance = caster.skills.find((s) => s.skillId === skillId);
   if (def.kind !== 'active' || !instance) return { ok: false, error: '技能無法施放' };
 
+  const owner = playerOwner(caster);
   const targetUnit = typeof target === 'string' ? unitById(state, target) : undefined;
   let center: Pos | undefined = typeof target === 'string' ? targetUnit?.pos : target;
   if (def.targeting.type === 'self') center = caster.pos;
   if (!center) return { ok: false, error: '目標無效' };
   center = { ...center };
 
-  const tileError = targetTileError(state, caster, def, center, perspectiveOf(state, caster.owner));
+  const tileError = targetTileError(state, caster, def, center, perspectiveOf(state, owner));
   if (tileError) return { ok: false, error: tileError };
   if (def.targeting.type === 'unit') {
     if (!targetUnit || !isAlive(targetUnit)) return { ok: false, error: '此技能需指定單位目標' };
-    if (def.targeting.needsVision && !canSeeUnit(state, caster.owner, targetUnit)) return { ok: false, error: '看不見目標' };
+    if (def.targeting.needsVision && !canSeeUnit(state, owner, targetUnit)) return { ok: false, error: '看不見目標' };
     if (!affectsUnit(def, caster, targetUnit)) {
       return { ok: false, error: `此技能只能指定${def.targeting.affects === 'allies' ? '友軍' : '敵人'}` };
     }
@@ -85,7 +86,7 @@ export function castSkill(
   if (teleports(def) && !canStandOn(state, center, caster)) return { ok: false, error: '目標格無法站立' };
   if (leaps(def) && !canStandOn(state, center, caster)) {
     const occupant = unitAt(state, center);
-    if (!occupant || occupant.owner === caster.owner || !canSeeUnit(state, caster.owner, occupant)) {
+    if (!occupant || occupant.owner === caster.owner || !canSeeUnit(state, owner, occupant)) {
       return { ok: false, error: '只能跳到可站立的空格或敵人所在格' };
     }
   }

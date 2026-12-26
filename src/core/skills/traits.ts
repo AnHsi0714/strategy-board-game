@@ -1,10 +1,11 @@
-// 彙整單位目前擁有的特性：固定被動 → 技能 → 種族陣容 → 隊長光環 → 狀態。
+// 彙整單位目前擁有的特性：裝備 → 固定被動 → 技能 → 種族陣容 → 隊長光環 → 狀態。
 // 每次即時查詢而不逐單位訂閱事件，陣亡、復活、狀態到期都不必另外維護訂閱。
 
 import { raceDef, type RaceComboTier } from '../../data/races';
 import type { GameState } from '../state';
 import { aliveUnits, tileAt, unitById } from '../state';
 import { fortressById } from '../fortress';
+import { itemDef } from '../items';
 import type { PlayerId, Unit } from '../unit';
 import type { StatusDef, TraitDef } from './defs';
 import { skillDef, statusDef } from './defs';
@@ -19,8 +20,10 @@ export interface ActiveTrait {
 
 /** 目前生效的種族陣容階級：每個種族各取達成的最高階 */
 export function raceCombosOf(state: GameState, unit: Unit): RaceComboTier[] {
+  const owner = unit.owner;
+  if (owner === 'neutral') return [];
   return unit.races.flatMap((race) => {
-    const count = state.raceCounts[unit.owner][race] ?? 0;
+    const count = state.raceCounts[owner][race] ?? 0;
     const top = raceDef(race)
       ?.comboTiers.filter((t) => t.count <= count)
       .sort((a, b) => b.count - a.count)[0];
@@ -35,6 +38,11 @@ export function shareRace(a: Unit, b: Unit): boolean {
 
 export function traitsOf(state: GameState, unit: Unit): ActiveTrait[] {
   const out: ActiveTrait[] = [];
+  for (const id of unit.items) {
+    const item = itemDef(id);
+    if (item.modifiers) out.push({ trait: { modifiers: item.modifiers }, source: unit, stacks: 1 });
+    if (item.passiveId) out.push({ trait: skillDef(item.passiveId), source: unit, stacks: 1 });
+  }
   for (const id of [...unit.passiveIds, ...unit.skills.map((s) => s.skillId)]) {
     out.push({ trait: skillDef(id), source: unit, stacks: 1 });
   }
@@ -46,7 +54,8 @@ export function traitsOf(state: GameState, unit: Unit): ActiveTrait[] {
   const tag = tileAt(state, unit.pos).fortress;
   const fortress = tag?.owner === unit.owner ? fortressById(state, tag.id) : undefined;
   if (fortress) out.push({ trait: fortress.allies, source: unitById(state, fortress.casterId), stacks: 1 });
-  for (const leaderId of Object.values(state.leaders)) {
+  // 隊長光環只作用於雙方角色，中立野怪不吃敵方隊長的減益
+  for (const leaderId of unit.owner !== 'neutral' ? Object.values(state.leaders) : []) {
     const leader = unitById(state, leaderId);
     const effect = leader?.leaderEffect;
     if (!leader || !effect || (!effect.allRaces && !shareRace(leader, unit))) continue;

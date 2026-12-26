@@ -3,9 +3,9 @@
 
 import type { Dir, Pos } from './grid';
 import { eq, inBounds } from './grid';
-import type { PlayerId, Unit } from './unit';
+import type { PlayerId, Side, Unit } from './unit';
 import { isAlive } from './unit';
-import { EventBus } from './events';
+import { EventBus, type GoldSource } from './events';
 import { Rng } from './rng';
 import { TurnQueue } from './turnOrder';
 import { Scheduler } from './scheduler';
@@ -47,7 +47,8 @@ export interface RawMapJson {
   rows: string[];
   deployZones: Record<'A' | 'B', { x: number; y: number; w: number; h: number }>;
   objectiveSpawns?: [number, number][];
-  creepSpawns?: { pos: [number, number]; creepId: string }[];
+  /** 野怪生成點（JSON 推不出 tuple 型別，座標用 x／y 欄位） */
+  creepSpawns?: { x: number; y: number; creepId: string }[];
   obstacleHp?: number;
   /** 風區（矩形），每格寫入基礎風向／等級 */
   winds?: (Rect & { dir: Dir; level: 1 | 2 | 3 | 4 })[];
@@ -96,7 +97,7 @@ export function loadMap(raw: RawMapJson): MapData {
     tiles,
     deployZones: { A: expandZone(raw.deployZones.A), B: expandZone(raw.deployZones.B) },
     objectiveSpawns: raw.objectiveSpawns?.map(([x, y]) => ({ x, y })),
-    creepSpawns: raw.creepSpawns?.map((c) => ({ pos: { x: c.pos[0], y: c.pos[1] }, creepId: c.creepId })),
+    creepSpawns: raw.creepSpawns?.map((c) => ({ pos: { x: c.x, y: c.y }, creepId: c.creepId })),
   };
 }
 
@@ -125,6 +126,15 @@ export interface GameState {
   zones: Zone[];
   /** 地圖上的堡壘（見 fortress.ts） */
   fortresses: Fortress[];
+  /** 金幣收入紀錄（已套用事件層修正後的實得金額），供「發大財」等依輪次統計 */
+  goldLog: GoldRecord[];
+}
+
+export interface GoldRecord {
+  unitId: string;
+  amount: number;
+  source: GoldSource;
+  round: number;
 }
 
 export function createGameState(
@@ -148,6 +158,7 @@ export function createGameState(
     leaders: { ...opts.leaders },
     zones: [],
     fortresses: [],
+    goldLog: [],
   };
 }
 
@@ -166,6 +177,6 @@ export function unitById(state: GameState, id: string): Unit | undefined {
   return state.units.find((u) => u.id === id);
 }
 
-export function aliveUnits(state: GameState, owner?: PlayerId): Unit[] {
+export function aliveUnits(state: GameState, owner?: Side): Unit[] {
   return state.units.filter((u) => isAlive(u) && (owner === undefined || u.owner === owner));
 }

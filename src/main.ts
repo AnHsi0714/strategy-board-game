@@ -4,11 +4,12 @@
 import demoMapJson from './data/maps/demo.json';
 import unitsJson from './data/units.json';
 import { createGameState, loadMap, tileAt, unitAt, unitById, type GameState, type RawMapJson } from './core/state';
-import { createUnit, isAlive, movePoints, type PlayerId, type Unit, type UnitStats } from './core/unit';
+import { createUnit, isAlive, movePoints, playerOwner, type PlayerId, type Unit, type UnitStats } from './core/unit';
 import { computeReachable } from './core/movement';
-import { attackBlockReason, executeCommand, type TurnContext } from './core/commands';
+import { attackBlockReason, executeCommand, type Command, type TurnContext } from './core/commands';
 import { startNextRound } from './core/turnOrder';
 import { registerBountyListeners } from './core/economy';
+import { registerCreeps } from './core/creeps';
 import { registerTerrainRules } from './core/terrain/terrain';
 import { annihilationMode } from './core/modes/annihilation';
 import type { Pos } from './core/grid';
@@ -95,6 +96,7 @@ const state: GameState = createGameState(map, units, { seed: 42, leaders: { A: l
 registerBountyListeners(state);
 registerTerrainRules(state);
 registerPassives(state);
+registerCreeps(state);
 registerVisionMemory(state);
 annihilationMode.register(state);
 
@@ -146,11 +148,11 @@ function refreshSkillArea(): void {
   // 以自身為中心的技能不需選位置，滑鼠在哪都顯示範圍
   const center = def.targeting.type === 'self' ? current.pos : view.hover;
   if (!center || !view.skillRange?.has(posKey(center))) return;
-  const tiles = affectedTiles(state, current, def, center, perspectiveOf(state, current.owner));
+  const tiles = affectedTiles(state, current, def, center, perspectiveOf(state, playerOwner(current)));
   view.skillArea = {
     tiles: new Set(tiles.map(posKey)),
     targets: affectedUnits(state, current, def, tiles)
-      .filter((u) => canSeeUnit(state, current.owner, u))
+      .filter((u) => canSeeUnit(state, playerOwner(current), u))
       .map((u) => u.pos),
   };
 }
@@ -186,7 +188,8 @@ let lastViewer: PlayerId | null = null;
 
 function currentOwner(): PlayerId | null {
   const currentId = state.turnQueue.currentUnitId();
-  return currentId ? (unitById(state, currentId)?.owner ?? null) : null;
+  const current = currentId ? unitById(state, currentId) : undefined;
+  return current ? playerOwner(current) : null;
 }
 
 function checkHandoff(): void {
@@ -223,6 +226,16 @@ function afterCommand(): void {
   refreshReachable();
 }
 
+/** 買賣裝備：只影響目前行動者，不耗行動 */
+function runShopCommand(build: (unitId: string) => Command): void {
+  if (inputLocked()) return;
+  const currentId = state.turnQueue.currentUnitId();
+  if (!currentId) return;
+  const result = executeCommand(state, build(currentId), ctx);
+  if (!result.ok) console.warn(result.error);
+  afterCommand();
+}
+
 const hud = initHud(
   document.querySelector<HTMLElement>('#hud')!,
   document.querySelector<HTMLElement>('#order-bar')!,
@@ -245,6 +258,12 @@ const hud = initHud(
       // 中途開啟迷霧時視為目前玩家已在看畫面，不立即跳出換手
       lastViewer = currentOwner();
     },
+    onBuyItem(itemId) {
+      runShopCommand((unitId) => ({ kind: 'buyItem', unitId, itemId }));
+    },
+    onSellItem(slot) {
+      runShopCommand((unitId) => ({ kind: 'sellItem', unitId, slot }));
+    },
     onSkillClick(skillId) {
       if (inputLocked()) return;
       if (pendingSkillId === skillId) {
@@ -259,7 +278,7 @@ const hud = initHud(
       // 自身範圍技也先預覽再點擊確認，避免誤觸
       pendingSkillId = skillId;
       const range = new Set<string>();
-      const perspective = perspectiveOf(state, current.owner);
+      const perspective = perspectiveOf(state, playerOwner(current));
       if (def.targeting.type === 'self') {
         for (const p of affectedTiles(state, current, def, current.pos, perspective)) range.add(posKey(p));
       }

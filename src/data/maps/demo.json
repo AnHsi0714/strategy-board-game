@@ -32,5 +32,9 @@
     { "x": 10, "y": 1, "w": 1, "h": 1, "level": 2 },
     { "x": 1, "y": 10, "w": 1, "h": 1, "level": 2 }
   ],
+  "creepSpawns": [
+    { "x": 3, "y": 7, "creepId": "boar" },
+    { "x": 8, "y": 4, "creepId": "boar" }
+  ],
   "obstacleHp": 50
 }

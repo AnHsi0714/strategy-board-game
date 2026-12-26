@@ -3,7 +3,7 @@
 import type { GameState } from '../state';
 import { aliveUnits, unitById } from '../state';
 import type { PlayerId, Unit } from '../unit';
-import { effectiveStats, isAlive, syncMaxHp } from '../unit';
+import { effectiveStats, isAlive, isPlayerUnit, syncMaxHp } from '../unit';
 import type { DamageModDef, StatusDef, TriggerDef } from './defs';
 import { skillDef, statusDef } from './defs';
 import { conditionMet } from './conditions';
@@ -208,8 +208,10 @@ export function registerPassives(state: GameState): void {
   state.events.on('unitTurnStart', ({ unit }, s) => runTriggers(s, 'turnStart', unit));
   state.events.on('unitKilled', ({ unit, killer }, s) => {
     clearZonesOf(s, unit.id);
-    if (killer && killer.owner !== unit.owner) runTriggers(s, 'kill', killer, unit);
-    for (const u of aliveUnits(s)) if (u.owner !== unit.owner) runTriggers(s, 'enemyDied', u, unit);
+    // 擊殺與敵人陣亡類被動只認角色，打野不觸發
+    if (!isPlayerUnit(unit)) return;
+    if (killer && isPlayerUnit(killer) && killer.owner !== unit.owner) runTriggers(s, 'kill', killer, unit);
+    for (const u of aliveUnits(s)) if (isPlayerUnit(u) && u.owner !== unit.owner) runTriggers(s, 'enemyDied', u, unit);
     scheduleRevive(s, unit, killer);
   });
 

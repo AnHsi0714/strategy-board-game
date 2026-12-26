@@ -7,7 +7,7 @@ import { distance, inBounds, parseKey, posKey } from './grid';
 import type { GameState } from './state';
 import { aliveUnits, tileAt } from './state';
 import type { PlayerId, Unit } from './unit';
-import { effectiveStats } from './unit';
+import { effectiveStats, isPlayerUnit } from './unit';
 import { blocksVision, tileHeight } from './terrain/terrain';
 import type { Perspective } from './knowledge';
 import { seesUnit } from './knowledge';
@@ -90,15 +90,17 @@ export function visibleTiles(state: GameState, unit: Unit): Set<string> {
   return out;
 }
 
-/** 單位自己的視野內看得見的存活敵人（隱身者須在己方偵查區域內才算） */
+/** 單位自己的視野內看得見的存活敵方角色（隱身者須在己方偵查區域內才算；野怪不算敵人角色） */
 export function visibleEnemies(state: GameState, unit: Unit): Unit[] {
+  const owner = unit.owner;
+  if (owner === 'neutral') return [];
   const perspective: Perspective = {
-    owner: unit.owner,
+    owner,
     visible: visibleTiles(state, unit),
-    trueSight: trueSightOf(state, unit.owner),
-    memory: state.explored[unit.owner],
+    trueSight: trueSightOf(state, owner),
+    memory: state.explored[owner],
   };
-  return aliveUnits(state).filter((u) => u.owner !== unit.owner && seesUnit(perspective, u));
+  return aliveUnits(state).filter((u) => isPlayerUnit(u) && u.owner !== owner && seesUnit(perspective, u));
 }
 
 function trueSightOf(state: GameState, owner: PlayerId): Set<string> {

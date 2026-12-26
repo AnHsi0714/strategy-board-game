@@ -10,7 +10,7 @@ import { neighbors, posKey, stepDir } from './grid';
 import type { GameState } from './state';
 import { unitAt } from './state';
 import type { Unit } from './unit';
-import { movePoints } from './unit';
+import { movePoints, playerOwner } from './unit';
 import { climbCost, heightPassable, terrainEntryCost } from './terrain/terrain';
 import { effectiveWindAt, windStepModifier } from './terrain/wind';
 import { flowStepModifier } from './terrain/water';
@@ -65,7 +65,7 @@ export function computeReachable(
   unit: Unit,
   budget: number = movePoints(unit, state),
 ): Map<string, ReachNode> {
-  const perspective = perspectiveOf(state, unit.owner);
+  const perspective = perspectiveOf(state, playerOwner(unit));
   const startKey = posKey(unit.pos);
   const result = new Map<string, ReachNode>();
   result.set(startKey, { pos: { ...unit.pos }, cost: 0, remaining: budget, prevKey: null });

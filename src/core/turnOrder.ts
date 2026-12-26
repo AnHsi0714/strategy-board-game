@@ -8,7 +8,7 @@
 import type { GameState } from './state';
 import { aliveUnits, unitById } from './state';
 import type { Unit } from './unit';
-import { effectiveStats, isAlive } from './unit';
+import { effectiveStats, isAlive, isPlayerUnit } from './unit';
 import { resetTurnShields } from './combat';
 import { settleRoundEndTerrain } from './terrain/terrain';
 
@@ -49,7 +49,9 @@ export class TurnQueue {
   buildSnapshot(state: GameState): void {
     this.promoted = new Set(this.pendingPromotions);
     this.pendingPromotions = [];
+    // 野怪沒有自己的回合
     const ids = aliveUnits(state)
+      .filter(isPlayerUnit)
       .map((u) => u.id)
       .sort(this.compare(state));
     this.lastOrder = ids;

@@ -6,12 +6,13 @@ import { distance, eq, inBounds } from './grid';
 import type { GameState } from './state';
 import { tileAt, unitAt, unitById } from './state';
 import type { PlayerId, Unit } from './unit';
-import { effectiveStats, isAlive } from './unit';
+import { effectiveStats, isAlive, isPlayerUnit } from './unit';
 import { computeReachable, pathTo, stepCost } from './movement';
 import type { MoveInterruptReason } from './events';
 import { attackObstacle, basicAttack, basicAttackRange } from './combat';
 import { attackFortress, fortressAt } from './fortress';
 import { endUnitTurn } from './turnOrder';
+import { buyItem, sellItem } from './economy';
 import { castSkill } from './skills/skillSystem';
 import { endStatus } from './skills/effects';
 import { skillDef, statusDef } from './skills/defs';
@@ -26,6 +27,9 @@ export type Command =
   | { kind: 'fieldSkill'; player: PlayerId; skillId: string; target: Pos | string }
   /** 提前結束隱身，不耗行動 */
   | { kind: 'endStealth'; unitId: string }
+  /** 買賣裝備：限自己的回合、站在己方部署區內，不耗行動 */
+  | { kind: 'buyItem'; unitId: string; itemId: string }
+  | { kind: 'sellItem'; unitId: string; slot: number }
   | { kind: 'endTurn'; unitId: string };
 
 export interface CommandResult {
@@ -46,13 +50,19 @@ export function attackBlockReason(unit: Unit): string | null {
   return unit.energy < unit.attackCost ? '能量不足' : null;
 }
 
+/** 可下指令的單位：存活的玩家角色（中立野怪不受玩家操控） */
+function actingUnit(state: GameState, id: string): (Unit & { owner: PlayerId }) | undefined {
+  const u = unitById(state, id);
+  return u && isAlive(u) && isPlayerUnit(u) ? u : undefined;
+}
+
 export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext): CommandResult {
   // TODO(M9): 於此檢查「時空干涉」中斷請求佇列
 
   switch (cmd.kind) {
     case 'move': {
-      const unit = unitById(state, cmd.unitId);
-      if (!unit || !isAlive(unit)) return { ok: false, error: '單位不存在或已陣亡' };
+      const unit = actingUnit(state, cmd.unitId);
+      if (!unit) return { ok: false, error: '單位不存在或已陣亡' };
       const rooted = preventingStatus(unit, 'move');
       if (rooted) return { ok: false, error: `${rooted.name}中，無法移動` };
       if (cmd.path.length < 2) return { ok: false, error: '路徑無效' };
@@ -97,9 +107,9 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
     }
 
     case 'attack': {
-      const unit = unitById(state, cmd.unitId);
+      const unit = actingUnit(state, cmd.unitId);
       const target = unitById(state, cmd.targetId);
-      if (!unit || !isAlive(unit)) return { ok: false, error: '單位不存在或已陣亡' };
+      if (!unit) return { ok: false, error: '單位不存在或已陣亡' };
       if (!target || !isAlive(target)) return { ok: false, error: '目標不存在或已陣亡' };
       if (ctx.hasActed) return { ok: false, error: '本回合已行動' };
       const blocked = attackBlockReason(unit);
@@ -112,12 +122,14 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
       unit.energy -= unit.attackCost;
       basicAttack(state, unit, target);
       ctx.hasActed = true;
+      // 可能被野怪反擊致死，輪到死者會卡住流程
+      if (!isAlive(unit)) endUnitTurn(state);
       return { ok: true };
     }
 
     case 'attackTile': {
-      const unit = unitById(state, cmd.unitId);
-      if (!unit || !isAlive(unit)) return { ok: false, error: '單位不存在或已陣亡' };
+      const unit = actingUnit(state, cmd.unitId);
+      if (!unit) return { ok: false, error: '單位不存在或已陣亡' };
       if (ctx.hasActed) return { ok: false, error: '本回合已行動' };
       const blocked = attackBlockReason(unit);
       if (blocked) return { ok: false, error: blocked };
@@ -139,8 +151,8 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
     }
 
     case 'skill': {
-      const unit = unitById(state, cmd.unitId);
-      if (!unit || !isAlive(unit)) return { ok: false, error: '單位不存在或已陣亡' };
+      const unit = actingUnit(state, cmd.unitId);
+      if (!unit) return { ok: false, error: '單位不存在或已陣亡' };
       // 先確認持有再查定義：不存在的技能 id 應回報錯誤而不是丟例外
       const def = unit.skills.some((s) => s.skillId === cmd.skillId) ? skillDef(cmd.skillId) : undefined;
       const free = def?.kind === 'active' && !!def.freeAction;
@@ -158,11 +170,19 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
     }
 
     case 'endStealth': {
-      const unit = unitById(state, cmd.unitId);
-      if (!unit || !isAlive(unit)) return { ok: false, error: '單位不存在或已陣亡' };
+      const unit = actingUnit(state, cmd.unitId);
+      if (!unit) return { ok: false, error: '單位不存在或已陣亡' };
       if (!isStealthed(unit)) return { ok: false, error: '目前沒有隱身' };
       for (const s of unit.statuses.filter((st) => statusDef(st.id).stealth)) endStatus(state, unit, s);
       return { ok: true };
+    }
+
+    case 'buyItem':
+    case 'sellItem': {
+      const unit = actingUnit(state, cmd.unitId);
+      if (!unit) return { ok: false, error: '單位不存在或已陣亡' };
+      const error = cmd.kind === 'buyItem' ? buyItem(state, unit, cmd.itemId) : sellItem(state, unit, cmd.slot);
+      return error ? { ok: false, error } : { ok: true };
     }
 
     case 'endTurn': {

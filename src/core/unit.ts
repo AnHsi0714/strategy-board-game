@@ -8,6 +8,8 @@ import { traitsOf } from './skills/traits';
 import { visibleEnemies } from './vision';
 
 export type PlayerId = 'A' | 'B';
+/** 單位所屬陣營：玩家之一，或中立野怪 */
+export type Side = PlayerId | 'neutral';
 
 export interface UnitStats {
   maxHp: number;
@@ -42,7 +44,7 @@ export interface SkillInstance {
 
 export interface Unit {
   id: string;
-  owner: PlayerId;
+  owner: Side;
   name: string;
   /** 所屬種族（可多個：各自計入陣容、各自套用陣容效果） */
   races: string[];
@@ -73,8 +75,12 @@ export interface Unit {
   leaderEffect?: LeaderEffectDef;
   /** 上次同步時的生命上限，用來算出上限的變化量（見 syncMaxHp） */
   syncedMaxHp: number;
-  gold: number; // 金幣歸屬方式為開放問題（計畫書第 9 節），暫記在單位上
+  /** 金幣為角色個人持有，只能買給自己（計畫書 3.10） */
+  gold: number;
+  /** 已購裝備 id（items.json），上限 config.itemSlots */
   items: string[];
+  /** 中立野怪才有：定義 id 與排定的重生輪（見 creeps.ts） */
+  creep?: { defId: string; respawnAtRoundEnd?: number };
   drownCount: number;
   carryingObjective?: boolean;
   /** 開局位置（復活點） */
@@ -88,8 +94,8 @@ export interface Unit {
 let unitSeq = 0;
 
 export function createUnit(
-  params: Pick<Unit, 'owner' | 'name' | 'races' | 'base' | 'pos'> & 
-    Partial<Pick<Unit, 'id' | 'skills' | 'passiveIds' | 'classId' | 'attackCost' | 'energyRegen' | 'taunt' | 'leaderEffect'>> & {
+  params: Pick<Unit, 'owner' | 'name' | 'races' | 'base' | 'pos'> &
+    Partial<Pick<Unit, 'id' | 'skills' | 'passiveIds' | 'classId' | 'attackCost' | 'energyRegen' | 'taunt' | 'leaderEffect' | 'creep'>> & {
       /** 開局能量；省略＝能量上限 */
       initialEnergy?: number;
     },
@@ -120,7 +126,19 @@ export function createUnit(
     gold: 0,
     items: [],
     drownCount: 0,
+    creep: params.creep,
   };
+}
+
+/** 施放者、行動者等必定是玩家角色的場合取其陣營；中立野怪沒有玩家視角，傳進來就是程式錯誤 */
+export function playerOwner(u: Unit): PlayerId {
+  if (u.owner === 'neutral') throw new Error(`中立野怪沒有玩家陣營：${u.id}`);
+  return u.owner;
+}
+
+/** 玩家陣營的角色（不含中立野怪） */
+export function isPlayerUnit(u: Unit): u is Unit & { owner: PlayerId } {
+  return u.owner !== 'neutral';
 }
 
 export function isAlive(u: Unit): boolean {
@@ -134,8 +152,7 @@ export function hasShield(u: Unit): boolean {
 
 /**
  * 最終屬性 = base → 裝備 → 被動 → 狀態 → 地形，疊加順序固定。
- * TODO(M8): 裝備 modifiers 疊加
- * 被動（含種族陣容、隊長光環）與狀態的修正由 traitsOf 依序提供。
+ * 裝備、被動（含種族陣容、隊長光環）與狀態的修正由 traitsOf 依序提供。
  * 地形修正：冰 +10 速度、雪 −10/−20/−30（依站立格）。TODO(M10): 搬運目標 −10
  */
 export function effectiveStats(u: Unit, state: GameState, opts: { forVision?: boolean } = {}): UnitStats {

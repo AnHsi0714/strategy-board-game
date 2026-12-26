@@ -5,7 +5,8 @@
 import type { Pos } from '../core/grid';
 import { manhattan, posKey } from '../core/grid';
 import type { GameState } from '../core/state';
-import type { PlayerId, Unit } from '../core/unit';
+import type { Side, Unit } from '../core/unit';
+import { TEAM_PALETTES } from './unitArt';
 import type { ActiveSkillDef } from '../core/skills/defs';
 import { skillDef, statusDef } from '../core/skills/defs';
 
@@ -44,7 +45,7 @@ export interface Projectile {
 
 export interface Ghost {
   pos: Pos;
-  owner: PlayerId;
+  owner: Side;
   classId?: string;
   name: string;
   age: number;
@@ -119,9 +120,13 @@ export class FxLayer {
     ev.on('unitKilled', ({ unit }) => {
       const delay = this.pendingImpact();
       this.ghosts.push({ pos: { ...unit.pos }, owner: unit.owner, classId: unit.classId, name: unit.name, age: 0, delay, life: 0.9 });
-      this.burst(unit.pos, unit.owner === 'A' ? '#6fb8ff' : '#ff7a6b', 22, delay + 0.1, 3.5);
+      this.burst(unit.pos, TEAM_PALETTES[unit.owner].light, 22, delay + 0.1, 3.5);
       this.addFloat(unit.pos, '陣亡', '#ff6b5b', 0.34, delay + 0.25);
       this.shake = Math.max(this.shake, 0.35);
+    });
+
+    ev.on('goldEarned', ({ unit, amount }) => {
+      this.addFloat(unit.pos, `+${amount} 金`, '#ffd966', 0.3, this.pendingImpact() + 0.45);
     });
 
     ev.on('obstacleDamaged', ({ source, pos, amount, destroyed }) => {

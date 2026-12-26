@@ -7,7 +7,7 @@ import { tileAt, unitAt } from '../state';
 import type { Dir, Pos } from '../grid';
 import { DIR_VECTORS, add, inBounds, manhattan } from '../grid';
 import type { Unit } from '../unit';
-import { effectiveStats, isAlive } from '../unit';
+import { effectiveStats, isAlive, isPlayerUnit } from '../unit';
 import { windPushDir } from './wind';
 import { settleDrowning } from './water';
 import { changeSnowLevel, registerSnowGrowth, registerSnowTrampling } from './snow';
@@ -188,7 +188,8 @@ export function settleRoundEndTerrain(state: GameState, order: string[]): void {
     const i = order.indexOf(u.id);
     return i === -1 ? Number.MAX_SAFE_INTEGER : i;
   };
-  const units = state.units.filter(isAlive).sort((a, b) => rank(a) - rank(b));
+  // 野怪固守生成點：不落水、不被風或水流推動（仍會擋風）
+  const units = state.units.filter((u) => isAlive(u) && isPlayerUnit(u)).sort((a, b) => rank(a) - rank(b));
   for (const u of units) settleDrowning(state, u);
 
   let pending = units.filter(isAlive).flatMap((unit) => {

@@ -5,7 +5,7 @@ import type { Pos } from '../core/grid';
 import { posKey } from '../core/grid';
 import type { GameState, TileState } from '../core/state';
 import { tileAt, unitById } from '../core/state';
-import { effectiveStats, isAlive } from '../core/unit';
+import { effectiveStats, isAlive, playerOwner } from '../core/unit';
 import type { PlayerId, Unit } from '../core/unit';
 import { skillDef, statusDef } from '../core/skills/defs';
 import { castBlockReason, skillCost } from '../core/skills/skillSystem';
@@ -18,6 +18,7 @@ import type { Perspective } from '../core/knowledge';
 import { raceDef } from '../data/races';
 import { terrainThumb } from '../render/terrainArt';
 import { TEAM_NAMES, unitPortrait } from '../render/unitArt';
+import { itemsPanelHtml } from './shop';
 
 export interface HudCallbacks {
   onEndTurn(): void;
@@ -25,6 +26,9 @@ export interface HudCallbacks {
   onToggleFog(enabled: boolean): void;
   /** 點擊主動技（再點一次可取消瞄準） */
   onSkillClick(skillId: string): void;
+  onBuyItem(itemId: string): void;
+  /** 賣出目前行動者第 slot 格的裝備 */
+  onSellItem(slot: number): void;
 }
 
 export interface HudFrame {
@@ -109,7 +113,7 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
   const acted = frame.movePointsLeft !== null && !frame.canAct ? '<span class="chip chip-done">已行動</span>' : '';
   const aquatic = isAquatic(unit);
   const raceNames = unit.races.map((r) => raceDef(r)?.name ?? r).join('・');
-  const raceChip = `<span class="chip chip-race">${raceNames}${aquatic ? '・適水' : ''}</span>`;
+  const raceChip = raceNames || aquatic ? `<span class="chip chip-race">${raceNames}${aquatic ? '・適水' : ''}</span>` : '';
   const comboChip = raceCombosOf(state, unit)
     .map((combo) => `<span class="chip chip-buff" title="${combo.description}">${combo.name}</span>`)
     .join('');
@@ -123,7 +127,7 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
     })
     .join('');
   const leaderChip =
-    unit.leaderEffect && state.leaders[unit.owner] === unit.id
+    unit.leaderEffect && unit.owner !== 'neutral' && state.leaders[unit.owner] === unit.id
       ? `<span class="chip chip-buff" title="${unit.leaderEffect.description}">隊長</span>`
       : '';
   const tauntChip = unit.taunt > 0 ? `<span class="chip" title="嘲諷值（規則未定，尚無作用）">嘲諷 ${unit.taunt}</span>` : '';
@@ -144,7 +148,7 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
     </div>
     ${bar('bar-hp', unit.hp, s.maxHp, `生命 ${unit.hp} / ${s.maxHp}`)}
     ${bar('bar-shield', unit.pShield + unit.mShield, shieldMax, `物盾 ${unit.pShield}　魔盾 ${unit.mShield}`)}
-    ${bar('bar-energy', unit.energy, s.maxEnergy, `能量 ${unit.energy} / ${s.maxEnergy}${costText}`)}
+    ${s.maxEnergy > 0 ? bar('bar-energy', unit.energy, s.maxEnergy, `能量 ${unit.energy} / ${s.maxEnergy}${costText}`) : ''}
     <div class="stat-grid">
       <span title="物理攻擊"><i class="ico ico-patk"></i>${s.pAtk}</span>
       <span title="魔法攻擊"><i class="ico ico-matk"></i>${s.mAtk}</span>
@@ -159,7 +163,7 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
 
 function skillListHtml(state: GameState, unit: Unit, frame: HudFrame): string {
   if (unit.skills.length === 0 && unit.passiveIds.length === 0) {
-    return '<div class="empty">此角色尚無技能</div>';
+    return `<div class="empty">${unit.creep ? '野怪沒有技能' : '此角色尚無技能'}</div>`;
   }
   const passiveRow = (id: string, cd = 0) => {
     const def = skillDef(id);
@@ -212,7 +216,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
   container.innerHTML = `
     <header class="hud-header">
       <h2>戰棋遊戲</h2>
-      <span class="version">M7 · 技能系統</span>
+      <span class="version">M8 · 經濟與裝備</span>
     </header>
     <div class="round-row">
       <div id="hud-round"></div>
@@ -226,6 +230,10 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
     <section class="panel">
       <h3>技能</h3>
       <div id="hud-skills"></div>
+    </section>
+    <section class="panel">
+      <h3>裝備</h3>
+      <div id="hud-items"></div>
     </section>
     <button id="hud-endturn">結束回合 <kbd>Space</kbd></button>
     <div id="hud-tile" class="tile-info"></div>
@@ -244,6 +252,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
   const roundEl = container.querySelector<HTMLElement>('#hud-round')!;
   const unitEl = container.querySelector<HTMLElement>('#hud-unit')!;
   const skillsEl = container.querySelector<HTMLElement>('#hud-skills')!;
+  const itemsEl = container.querySelector<HTMLElement>('#hud-items')!;
   const tileEl = container.querySelector<HTMLElement>('#hud-tile')!;
   const fogInput = container.querySelector<HTMLInputElement>('#hud-fog')!;
   const fogLabel = container.querySelector<HTMLElement>('#hud-fog-label')!;
@@ -266,9 +275,15 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-skill]');
     if (btn && !btn.disabled) callbacks.onSkillClick(btn.dataset.skill!);
   });
+  itemsEl.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-buy], button[data-sell]');
+    if (!btn || btn.disabled) return;
+    if (btn.dataset.buy !== undefined) callbacks.onBuyItem(btn.dataset.buy);
+    else if (btn.dataset.sell !== undefined) callbacks.onSellItem(Number(btn.dataset.sell));
+  });
 
   // 每幀重設 innerHTML 會打斷點擊，內容沒變就不動 DOM
-  const last = { round: '', unit: '', skills: '', order: '', tile: '' };
+  const last = { round: '', unit: '', skills: '', items: '', order: '', tile: '' };
   const setHtml = (el: HTMLElement, key: keyof typeof last, html: string) => {
     if (last[key] !== html) {
       el.innerHTML = html;
@@ -290,7 +305,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
 
       // 頂部行動順序條：已行動（淡化）→ 目前 → 未行動（依目前速度即時排序）。
       // 迷霧開啟時以目前行動方的視角只列我方，避免熱座時洩漏敵方速度與順位。
-      const viewer = current?.owner;
+      const viewer = current ? playerOwner(current) : undefined;
       const hideEnemies = !state.config.debugFullVision && !frame.winner && viewer !== undefined;
       const toUnits = (ids: string[]) =>
         ids
@@ -337,10 +352,12 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
       if (!unit) {
         setHtml(unitEl, 'unit', '<div class="empty">未選取單位</div>');
         setHtml(skillsEl, 'skills', '');
+        setHtml(itemsEl, 'items', '');
         return;
       }
       setHtml(unitEl, 'unit', unitCardHtml(state, unit, frame));
       setHtml(skillsEl, 'skills', skillListHtml(state, unit, frame));
+      setHtml(itemsEl, 'items', itemsPanelHtml(state, unit, frame.movePointsLeft !== null && !frame.winner));
     },
   };
 }

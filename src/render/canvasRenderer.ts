@@ -8,7 +8,7 @@ import type { GameState, TileState } from '../core/state';
 import { aliveUnits, tileAt, unitById } from '../core/state';
 import type { ReachNode } from '../core/movement';
 import type { PlayerId, Unit } from '../core/unit';
-import { effectiveStats } from '../core/unit';
+import { effectiveStats, playerOwner } from '../core/unit';
 import { perspectiveOf } from '../core/vision';
 import { basicAttackRange } from '../core/combat';
 import { fortificationTotal, type Fortress } from '../core/fortress';
@@ -109,7 +109,7 @@ export class CanvasRenderer {
     // 除錯全視野或分出勝負時全圖可見
     const currentId = state.turnQueue.currentUnitId();
     const current = currentId ? unitById(state, currentId) : undefined;
-    const viewer = !state.config.debugFullVision && !view.winner && current ? current.owner : null;
+    const viewer = !state.config.debugFullVision && !view.winner && current ? playerOwner(current) : null;
     const perspective = viewer ? perspectiveOf(state, viewer) : null;
     const visible = perspective?.visible ?? null;
     const isVisible = (p: Pos) => !visible || visible.has(posKey(p));
@@ -285,7 +285,7 @@ export class CanvasRenderer {
         stats.maxEnergy > 0 ? u.energy / stats.maxEnergy : 0,
         shieldMax > 0 ? (u.pShield + u.mShield) / shieldMax : 0,
       );
-      if (current && u.owner !== current.owner) this.drawWeakSides(cx, baseY, weakSidesKnown(state, current.owner, u));
+      if (current && u.owner !== current.owner) this.drawWeakSides(cx, baseY, weakSidesKnown(state, playerOwner(current), u));
       if (isCurrent) {
         // 頭頂跳動箭頭
         const ay = cy - r - ts * 0.1 - Math.abs(Math.sin(t * 4)) * ts * 0.06;
