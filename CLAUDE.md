@@ -6,6 +6,7 @@
 - `npm run dev`：開發伺服器
 - `npm test`：跑測試（Vitest）
 - `npm run build`：型別檢查並建置
+- `npm run sim -- [場數] [種子]`：電腦對打的自動對戰模擬，輸出各角色勝率等統計（調平衡用）
 - 完成改動後，`npx tsc --noEmit` 與 `npm test` 都必須通過。
 
 ## 架構規則

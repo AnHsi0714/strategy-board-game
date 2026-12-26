@@ -2,22 +2,18 @@
 // 這裡的控制器只組裝 Command 丟給 core/commands，不直接改動核心狀態。
 
 import { MAPS } from './data/maps/index';
-import unitsJson from './data/units.json';
 import { aliveUnits, createGameState, loadMap, tileAt, unitAt, unitById, type GameState, type MapData } from './core/state';
-import { createUnit, isAlive, isPlayerUnit, moveBreakdown, playerOwner, type PlayerId, type Unit, type UnitStats } from './core/unit';
+import { isAlive, isPlayerUnit, moveBreakdown, playerOwner, type PlayerId, type Unit } from './core/unit';
 import { computeReachable } from './core/movement';
 import { attackBlockReason, executeCommand, type Command, type TurnContext } from './core/commands';
 import { startNextRound } from './core/turnOrder';
-import { registerBountyListeners } from './core/economy';
-import { registerCreeps } from './core/creeps';
-import { registerTerrainRules } from './core/terrain/terrain';
 import { gameModeOf } from './core/modes/index';
 import type { Victory } from './core/modes/mode';
 import { relocateError } from './core/modes/ctf';
 import type { Pos } from './core/grid';
 import { DIR_VECTORS, distance, eq, posKey } from './core/grid';
-import { createSkillInstance, skillDef, type LeaderEffectDef } from './core/skills/defs';
-import { registerPassives } from './core/skills/passives';
+import { skillDef } from './core/skills/defs';
+import { registerRules, spawnUnit, UNIT_TEMPLATES as templates } from './core/setup';
 import { affectedTiles, affectedUnits, targetTileError } from './core/skills/targeting';
 import { preventingStatus } from './core/skills/traits';
 import { FxLayer } from './render/animations';
@@ -29,50 +25,14 @@ import { createHandoff } from './ui/handoff';
 import { createUnitChooser } from './ui/unitChooser';
 import { runDeployPhase } from './ui/deployUI';
 import { fieldSkillText } from './ui/fieldSkillText';
-import { allFieldSkills, createFieldSkillState, fieldSkillBlockReason, fieldSkillDef, registerFieldSkills } from './core/fieldSkills';
+import { allFieldSkills, createFieldSkillState, fieldSkillBlockReason, fieldSkillDef } from './core/fieldSkills';
 import { config } from './data/config';
 import { basicAttackRange } from './core/combat';
 import { runDraftScreen, runMainMenu, runMapSelectScreen, runModeSelectScreen } from './ui/menus';
 import { autoDeployPositions, quickRoster } from './core/draft';
-import { canSeeUnit, perspectiveOf, registerVisionMemory } from './core/vision';
+import { canSeeUnit, perspectiveOf } from './core/vision';
 
 // ── 開局 ──────────────────────────────────────────
-
-interface UnitTemplate {
-  id: string;
-  name: string;
-  races: string[];
-  stats: UnitStats;
-  skillIds: string[];
-  passiveIds: string[];
-  initialEnergy?: number;
-  attackCost?: number;
-  energyRegen?: number;
-  taunt?: number;
-  leaderEffect?: LeaderEffectDef;
-}
-
-const templates = unitsJson as UnitTemplate[];
-
-function spawn(templateId: string, owner: PlayerId, pos: Pos): Unit {
-  const tpl = templates.find((t) => t.id === templateId);
-  if (!tpl) throw new Error(`未定義的單位模板：${templateId}`);
-  return createUnit({
-    owner,
-    name: tpl.name,
-    races: tpl.races,
-    classId: tpl.id,
-    base: tpl.stats,
-    pos,
-    skills: tpl.skillIds.map(createSkillInstance),
-    passiveIds: tpl.passiveIds,
-    initialEnergy: tpl.initialEnergy,
-    attackCost: tpl.attackCost,
-    energyRegen: tpl.energyRegen,
-    taunt: tpl.taunt,
-    leaderEffect: tpl.leaderEffect,
-  });
-}
 
 // 地圖選單的縮圖要用到地形資料，先全部載入（格式錯誤會在這裡就丟出）
 const maps = MAPS.map(loadMap);
@@ -106,7 +66,7 @@ const leaders: GameState['leaders'] = {};
 for (const side of ['A', 'B'] satisfies PlayerId[]) {
   const positions = autoDeployPositions(map, side, roster.picks[side].length);
   roster.picks[side].forEach((id, i) => {
-    const unit = spawn(id, side, positions[i]);
+    const unit = spawnUnit(id, side, positions[i]);
     unit.fieldSkill = createFieldSkillState(config, roster.fieldSkills[id]);
     units.push(unit);
     if (id === roster.leaders[side]) leaders[side] = unit.id;
@@ -136,13 +96,7 @@ if (startKind === 'normal') {
   await runDeployPhase({ state, renderer, camera, canvas, handoff, panel: document.querySelector<HTMLElement>('#hud')! });
 }
 
-registerBountyListeners(state);
-registerTerrainRules(state);
-registerPassives(state);
-registerCreeps(state);
-registerFieldSkills(state);
-registerVisionMemory(state);
-mode.register(state);
+registerRules(state);
 
 // FX 層要在第一輪開始前掛上，才收得到「第 1 輪」橫幅
 fx.attach(state);

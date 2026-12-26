@@ -121,7 +121,7 @@ describe('瑪咒：狂化變形', () => {
     expect(cast(state, hero, 'berserkShift', hero.pos).ok).toBe(true);
     expect(skillIds(hero)).toEqual(['beastBite', 'stampede', 'berserkShift']);
     const stats = effectiveStats(hero, state);
-    expect([stats.atkRange, stats.maxHp, stats.speed, hero.hp]).toEqual([1, 1350, 40, 1350]);
+    expect([stats.atkRange, stats.maxHp, stats.speed, hero.hp]).toEqual([1, 1450, 40, 1450]);
     expect(cast(state, hero, 'soulBind', foe.id).error).toBe('單位未持有此技能');
 
     nextTurnOf(state, hero);
@@ -135,8 +135,8 @@ describe('瑪咒：狂化變形', () => {
     expect(has(hero, 'beastForm')).toBe(false);
     expect(skillIds(hero)).toEqual(['soulBind', 'soulBurn', 'berserkShift']);
     expect(hero.skills[0].cd).toBe(0);
-    expect(effectiveStats(hero, state).maxHp).toBe(1100);
-    expect(hero.hp).toBe(1100);
+    expect(effectiveStats(hero, state).maxHp).toBe(1200);
+    expect(hero.hp).toBe(1200);
   });
 
   it('靈獸撕咬與普攻都回復造成傷害的 30%', () => {
@@ -151,7 +151,7 @@ describe('瑪咒：狂化變形', () => {
     nextTurnOf(state, hero);
     hero.hp = 1000;
     run(state, { kind: 'attack', unitId: hero.id, targetId: foe.id });
-    expect(hero.hp).toBe(1000 + Math.round((40 + 150) * 0.3));
+    expect(hero.hp).toBe(1000 + Math.round((40 + 180) * 0.3));
   });
 
   it('踐踏狂襲：突進到目標旁，100 物傷＋50 魔傷，緩速到對方下一個回合結束', () => {

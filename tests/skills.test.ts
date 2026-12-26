@@ -201,14 +201,14 @@ describe('M7 狀態', () => {
     const foe = makeUnit('B', { x: 3, y: 0 }, { ...NO_DEF, maxHp: 2000 });
     const state = setup(OPEN, [mage, foe]);
     startNextRound(state);
-    cast(state, mage, 'fireball', foe.id); // 150 + 100
+    cast(state, mage, 'fireball', foe.id); // 100 + 100
     const hps: number[] = [];
     for (let round = 0; round < 3; round++) {
       endUnitTurn(state);
       endUnitTurn(state);
       hps.push(foe.hp);
     }
-    expect(hps).toEqual([1700, 1650, 1650]);
+    expect(hps).toEqual([1750, 1700, 1700]);
 
     const killers: (string | undefined)[] = [];
     state.events.on('unitKilled', ({ killer }) => killers.push(killer?.id));
