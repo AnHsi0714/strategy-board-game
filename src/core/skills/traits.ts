@@ -1,4 +1,4 @@
-// 彙整單位目前擁有的特性：裝備 → 固定被動 → 技能 → 種族陣容 → 隊長光環 → 狀態。
+// 彙整單位目前擁有的特性：永久加成 → 裝備 → 固定被動 → 技能 → 種族陣容 → 隊長光環 → 狀態。
 // 每次即時查詢而不逐單位訂閱事件，陣亡、復活、狀態到期都不必另外維護訂閱。
 
 import { raceDef, type RaceComboTier } from '../../data/races';
@@ -38,6 +38,7 @@ export function shareRace(a: Unit, b: Unit): boolean {
 
 export function traitsOf(state: GameState, unit: Unit): ActiveTrait[] {
   const out: ActiveTrait[] = [];
+  for (const modifiers of unit.permanentModifiers) out.push({ trait: { modifiers }, source: unit, stacks: 1 });
   for (const id of unit.items) {
     const item = itemDef(id);
     if (item.modifiers) out.push({ trait: { modifiers: item.modifiers }, source: unit, stacks: 1 });

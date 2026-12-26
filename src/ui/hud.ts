@@ -15,6 +15,8 @@ import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isAquatic } from '../core/terrain/water';
 import { perspectiveOf } from '../core/vision';
 import { fortressAt, wallAt } from '../core/fortress';
+import { fieldSkillBlockReason, fieldSkillDef } from '../core/fieldSkills';
+import { fieldSkillText } from './fieldSkillText';
 import type { Perspective } from '../core/knowledge';
 import { raceDef } from '../data/races';
 import { terrainThumb } from '../render/terrainArt';
@@ -27,6 +29,10 @@ export interface HudCallbacks {
   onToggleFog(enabled: boolean): void;
   /** 點擊主動技（再點一次可取消瞄準） */
   onSkillClick(skillId: string): void;
+  /** 目前行動方發動自己攜帶的戰場技能（瞄準中再按一次＝取消） */
+  onFieldSkill(): void;
+  /** 該方插入「我的回合」 */
+  onInterrupt(player: PlayerId): void;
   onBuyItem(itemId: string): void;
   /** 賣出目前行動者第 slot 格的裝備 */
   onSellItem(slot: number): void;
@@ -34,6 +40,8 @@ export interface HudCallbacks {
 
 export interface HudFrame {
   selectedUnitId: string | null;
+  /** 戰場技能正在點地圖指定目標 */
+  pendingField: boolean;
   /** 選取單位＝目前行動者時的剩餘移動點，否則 null */
   movePointsLeft: number | null;
   /** 瞄準中的技能（高亮該按鈕） */
@@ -165,6 +173,23 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
     </div>`;
 }
 
+/** 目前行動角色配備的戰場技能；雙方都有「插入我的回合」按鈕（另一方按下後先換手，配備與否不洩漏） */
+function fieldPanelHtml(state: GameState, current: Unit, pending: boolean): string {
+  const interrupt = (['A', 'B'] satisfies PlayerId[])
+    .map((p) => `<button class="field-interrupt" data-interrupt="${p}">${TEAM_NAMES[p]}：插入「我的回合」</button>`)
+    .join('');
+  const fs = current.fieldSkill;
+  if (!fs) return `<div class="empty">${current.name}沒有配備戰場技能</div>${interrupt}`;
+  const def = fieldSkillDef(fs.id);
+  const blocked = fieldSkillBlockReason(state, current);
+  return `
+    <button class="skill-btn${pending ? ' pending' : ''}" data-field ${blocked ? 'disabled' : ''} title="${blocked ?? ''}">
+      <span class="skill-name">${def.name}<small>剩 ${fs.charges} 次</small></span>
+      <span class="skill-desc">${fieldSkillText(state.config, fs.id)}</span>
+    </button>
+    ${interrupt}`;
+}
+
 function skillListHtml(state: GameState, unit: Unit, frame: HudFrame): string {
   if (unit.skills.length === 0 && unit.passiveIds.length === 0) {
     return `<div class="empty">${unit.creep ? '野怪沒有技能' : '此角色尚無技能'}</div>`;
@@ -220,7 +245,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
   container.innerHTML = `
     <header class="hud-header">
       <h2>戰棋遊戲</h2>
-      <span class="version">M8 · 經濟與裝備</span>
+      <span class="version">M9 · 戰場技能</span>
     </header>
     <div class="round-row">
       <div id="hud-round"></div>
@@ -234,6 +259,10 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
     <section class="panel">
       <h3>技能</h3>
       <div id="hud-skills"></div>
+    </section>
+    <section class="panel">
+      <h3>戰場技能</h3>
+      <div id="hud-field"></div>
     </section>
     <section class="panel">
       <h3>裝備</h3>
@@ -257,6 +286,13 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
   const unitEl = container.querySelector<HTMLElement>('#hud-unit')!;
   const skillsEl = container.querySelector<HTMLElement>('#hud-skills')!;
   const itemsEl = container.querySelector<HTMLElement>('#hud-items')!;
+  const fieldEl = container.querySelector<HTMLElement>('#hud-field')!;
+  fieldEl.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
+    if (!btn || btn.disabled) return;
+    if (btn.dataset.field !== undefined) callbacks.onFieldSkill();
+    else if (btn.dataset.interrupt === 'A' || btn.dataset.interrupt === 'B') callbacks.onInterrupt(btn.dataset.interrupt);
+  });
   const tileEl = container.querySelector<HTMLElement>('#hud-tile')!;
   const fogInput = container.querySelector<HTMLInputElement>('#hud-fog')!;
   const fogLabel = container.querySelector<HTMLElement>('#hud-fog-label')!;
@@ -287,7 +323,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
   });
 
   // 每幀重設 innerHTML 會打斷點擊，內容沒變就不動 DOM
-  const last = { round: '', unit: '', skills: '', items: '', order: '', tile: '' };
+  const last = { round: '', unit: '', skills: '', items: '', field: '', order: '', tile: '' };
   const setHtml = (el: HTMLElement, key: keyof typeof last, html: string) => {
     if (last[key] !== html) {
       el.innerHTML = html;
@@ -306,6 +342,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
           }`;
       setHtml(roundEl, 'round', roundHtml);
       endBtn.disabled = !!frame.winner;
+      setHtml(fieldEl, 'field', current && !frame.winner ? fieldPanelHtml(state, current, frame.pendingField) : '');
 
       // 頂部行動順序條：已行動（淡化）→ 目前 → 未行動（依目前速度即時排序）。
       // 迷霧開啟時以目前行動方的視角只列我方，避免熱座時洩漏敵方速度與順位。

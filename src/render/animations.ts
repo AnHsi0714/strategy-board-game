@@ -7,6 +7,7 @@ import { manhattan, posKey } from '../core/grid';
 import type { GameState } from '../core/state';
 import type { Side, Unit } from '../core/unit';
 import { TEAM_PALETTES } from './unitArt';
+import { fieldSkillDef } from '../core/fieldSkills';
 import type { ActiveSkillDef } from '../core/skills/defs';
 import { skillDef, statusDef } from '../core/skills/defs';
 
@@ -123,6 +124,10 @@ export class FxLayer {
       this.burst(unit.pos, TEAM_PALETTES[unit.owner].light, 22, delay + 0.1, 3.5);
       this.addFloat(unit.pos, '陣亡', '#ff6b5b', 0.34, delay + 0.25);
       this.shake = Math.max(this.shake, 0.35);
+    });
+
+    ev.on('fieldSkillCast', ({ skillId, caster }) => {
+      if (caster) this.addFloat(caster.pos, `${fieldSkillDef(skillId).name}！`, '#9fe8ff', 0.34, 0.05);
     });
 
     ev.on('goldEarned', ({ unit, amount }) => {

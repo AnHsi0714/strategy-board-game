@@ -1,0 +1,9 @@
+[
+  { "id": "heal", "name": "治癒", "target": "none", "description": "配備者周圍的友軍（含自己）回復生命；數輪內已被治癒過的友軍（不論誰施放）回復量減半" },
+  { "id": "energyRestore", "name": "能量復原", "target": "ally", "description": "指定友軍接下來數個回合，回合開始時額外回復能量" },
+  { "id": "teleport", "name": "傳送", "target": "allyTile", "description": "把一名友軍傳送到另一名隊友附近的格子；經過數個角色回合後才生效" },
+  { "id": "blink", "name": "瞬移", "target": "tile", "description": "配備者朝上下左右直線瞬移，可穿過有限格數的障礙物" },
+  { "id": "execute", "name": "斬殺", "target": "enemy", "description": "直接斬殺攻擊範圍內生命低於門檻的敵方角色，成功後配備者整場物攻、魔攻提升" },
+  { "id": "rich", "name": "發大財", "target": "none", "description": "配備者立即獲得一筆金幣，並讓己方全隊本輪賺到的金幣加倍（同輪多人發動不疊加）" },
+  { "id": "interrupt", "name": "我的回合", "target": "none", "description": "配備者本輪還沒行動時，任何時候都能發動（含對方的回合）：中斷目前的回合，配備者立刻行動，被中斷的角色之後接著把回合做完" }
+]

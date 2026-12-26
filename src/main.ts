@@ -3,8 +3,8 @@
 
 import demoMapJson from './data/maps/demo.json';
 import unitsJson from './data/units.json';
-import { createGameState, loadMap, tileAt, unitAt, unitById, type GameState, type RawMapJson } from './core/state';
-import { createUnit, isAlive, movePoints, playerOwner, type PlayerId, type Unit, type UnitStats } from './core/unit';
+import { aliveUnits, createGameState, loadMap, tileAt, unitAt, unitById, type GameState, type RawMapJson } from './core/state';
+import { createUnit, isAlive, isPlayerUnit, movePoints, playerOwner, type PlayerId, type Unit, type UnitStats } from './core/unit';
 import { computeReachable } from './core/movement';
 import { attackBlockReason, executeCommand, type Command, type TurnContext } from './core/commands';
 import { startNextRound } from './core/turnOrder';
@@ -13,7 +13,7 @@ import { registerCreeps } from './core/creeps';
 import { registerTerrainRules } from './core/terrain/terrain';
 import { annihilationMode } from './core/modes/annihilation';
 import type { Pos } from './core/grid';
-import { eq, posKey } from './core/grid';
+import { DIR_VECTORS, distance, eq, posKey } from './core/grid';
 import { createSkillInstance, skillDef, type LeaderEffectDef } from './core/skills/defs';
 import { registerPassives } from './core/skills/passives';
 import { affectedTiles, affectedUnits, targetTileError } from './core/skills/targeting';
@@ -24,6 +24,11 @@ import { CanvasRenderer, type ViewState } from './render/canvasRenderer';
 import { attachInput } from './input/input';
 import { initHud } from './ui/hud';
 import { createHandoff } from './ui/handoff';
+import { createUnitChooser } from './ui/unitChooser';
+import { fieldSkillText } from './ui/fieldSkillText';
+import { allFieldSkills, createFieldSkillState, fieldSkillBlockReason, fieldSkillDef, registerFieldSkills } from './core/fieldSkills';
+import { config } from './data/config';
+import { basicAttackRange } from './core/combat';
 import { runDraftScreen } from './ui/menus';
 import { autoDeployPositions } from './core/draft';
 import { canSeeUnit, perspectiveOf, registerVisionMemory } from './core/vision';
@@ -71,6 +76,7 @@ const map = loadMap(demoMapJson as RawMapJson);
 const handoff = createHandoff(document.body);
 const roster = await runDraftScreen(document.body, {
   characters: templates,
+  fieldSkills: allFieldSkills().map((f) => ({ id: f.id, name: f.name, description: fieldSkillText(config, f.id) })),
   teamSize: map.teamSize,
   bansPerSide: map.bansPerSide,
   handoff,
@@ -82,6 +88,7 @@ for (const side of ['A', 'B'] satisfies PlayerId[]) {
   const positions = autoDeployPositions(map, side, roster.picks[side].length);
   roster.picks[side].forEach((id, i) => {
     const unit = spawn(id, side, positions[i]);
+    unit.fieldSkill = createFieldSkillState(config, roster.fieldSkills[id]);
     units.push(unit);
     if (id === roster.leaders[side]) leaders[side] = unit.id;
   });
@@ -92,6 +99,7 @@ registerBountyListeners(state);
 registerTerrainRules(state);
 registerPassives(state);
 registerCreeps(state);
+registerFieldSkills(state);
 registerVisionMemory(state);
 annihilationMode.register(state);
 
@@ -127,8 +135,12 @@ let ctxRound = 0;
 // 瞄準中的主動技（點技能按鈕 → 點目標施放）
 let pendingSkillId: string | null = null;
 
+// 點地圖指定目標中的戰場技能：斬殺（敵人）、瞬移（格子）、傳送的目的地（已選好要傳送的友軍）
+let pendingField: { kind: 'enemy' | 'tile' | 'teleportDest'; targetId?: string } | null = null;
+
 function cancelSkillTargeting(): void {
   pendingSkillId = null;
+  pendingField = null;
   view.skillRange = null;
   view.skillArea = null;
 }
@@ -159,7 +171,8 @@ function syncTurnContext(): void {
     ctxUnitId = currentId;
     ctxRound = state.round;
     const unit = currentId ? unitById(state, currentId) : undefined;
-    ctx = { movePointsLeft: unit ? movePoints(unit, state) : 0, hasActed: false };
+    // 被「我的回合」中斷的角色接續時，沿用中斷當下的移動點與行動狀態
+    ctx = state.turnQueue.resumeContext() ?? { movePointsLeft: unit ? movePoints(unit, state) : 0, hasActed: false };
     view.selectedUnitId = currentId;
     view.reachable = null;
     cancelSkillTargeting();
@@ -202,7 +215,111 @@ function checkHandoff(): void {
 
 /** 輸入是否該被忽略：換手遮蔽中或已分出勝負 */
 function inputLocked(): boolean {
-  return handoff.isOpen() || winner !== null;
+  return handoff.isOpen() || chooser.isOpen() || winner !== null;
+}
+
+// ── 戰場技能 ──────────────────────────────────────
+
+const chooser = createUnitChooser(document.body);
+
+function runFieldSkill(casterId: string, target: { targetId?: string; pos?: Pos }): void {
+  const result = executeCommand(state, { kind: 'fieldSkill', unitId: casterId, ...target }, ctx);
+  if (!result.ok) console.warn(result.error);
+  cancelSkillTargeting();
+  afterCommand();
+}
+
+const chooserOptions = (units: Unit[]) => units.map((u) => ({ id: u.id, name: u.name, classId: u.classId }));
+
+function chooseAlly(player: PlayerId, title: string, onPick: (unitId: string) => void): void {
+  chooser.show(player, title, chooserOptions(aliveUnits(state, player)), '', (id) => {
+    if (id) onPick(id);
+  });
+}
+
+/** 目前行動的角色從 HUD 發動自己配備的戰場技能 */
+function startFieldSkill(): void {
+  if (inputLocked()) return;
+  const currentId = state.turnQueue.currentUnitId();
+  const current = currentId ? unitById(state, currentId) : undefined;
+  const fs = current?.fieldSkill;
+  if (!current || !fs || !isPlayerUnit(current)) return;
+  if (pendingField) {
+    cancelSkillTargeting();
+    return;
+  }
+  cancelSkillTargeting();
+  const owner = current.owner;
+  const def = fieldSkillDef(fs.id);
+  const inBounds = (p: Pos) => p.x >= 0 && p.y >= 0 && p.x < state.map.width && p.y < state.map.height;
+  switch (def.target) {
+    case 'none':
+      runFieldSkill(current.id, {});
+      return;
+    case 'ally':
+      chooseAlly(owner, def.name, (targetId) => runFieldSkill(current.id, { targetId }));
+      return;
+    case 'enemy': {
+      const keys = aliveUnits(state)
+        .filter((u) => isPlayerUnit(u) && u.owner !== owner && canSeeUnit(state, owner, u))
+        .filter((u) => distance(current.pos, u.pos, state.config.rangeMetric) <= basicAttackRange(state, current, u.pos))
+        .map((u) => posKey(u.pos));
+      pendingField = { kind: 'enemy' };
+      view.skillRange = new Set(keys);
+      return;
+    }
+    case 'tile': {
+      const keys = new Set<string>();
+      for (const v of Object.values(DIR_VECTORS)) {
+        for (let d = 1; d <= state.config.blinkRange; d++) {
+          const p = { x: current.pos.x + v.x * d, y: current.pos.y + v.y * d };
+          if (inBounds(p)) keys.add(posKey(p));
+        }
+      }
+      pendingField = { kind: 'tile' };
+      view.skillRange = keys;
+      return;
+    }
+    case 'allyTile':
+      chooseAlly(owner, `${def.name}：選擇要傳送的友軍`, (targetId) => {
+        const keys = new Set<string>();
+        for (const ally of aliveUnits(state, owner)) {
+          if (ally.id === targetId) continue;
+          for (let y = 0; y < state.map.height; y++)
+            for (let x = 0; x < state.map.width; x++)
+              if (distance(ally.pos, { x, y }, state.config.rangeMetric) <= state.config.teleportAllyRadius) keys.add(posKey({ x, y }));
+        }
+        pendingField = { kind: 'teleportDest', targetId };
+        view.skillRange = keys;
+      });
+      return;
+  }
+}
+
+/**
+ * 插入「我的回合」：任一方在任何輸入等待點都能按。另一方按時先換手，
+ * 換手後才列出能發動的角色（配備「我的回合」、本輪還沒行動、還有次數），配備與否不會洩漏
+ */
+function requestInterrupt(player: PlayerId): void {
+  if (inputLocked()) return;
+  const owner = currentOwner();
+  if (!owner) return;
+  cancelSkillTargeting();
+  const open = () => {
+    const ready = aliveUnits(state, player).filter((u) => u.fieldSkill?.id === 'interrupt' && !fieldSkillBlockReason(state, u));
+    chooser.show(player, '我的回合：選擇插隊行動的角色', chooserOptions(ready), ready.length ? '' : '沒有可以發動的角色', (id) => {
+      if (id) runFieldSkill(id, {});
+      else afterCommand(); // 取消：若是對方回合中途插入的，交回目前行動方
+    });
+  };
+  if (player === owner || state.config.debugFullVision) {
+    open();
+    return;
+  }
+  handoff.show(player, '插入「我的回合」', () => {
+    lastViewer = player;
+    open();
+  });
 }
 
 /** 看不見（迷霧中或隱身）的敵人視同不存在，點擊不會選到它 */
@@ -258,6 +375,8 @@ const hud = initHud(
     onSellItem(slot) {
       runShopCommand((unitId) => ({ kind: 'sellItem', unitId, slot }));
     },
+    onFieldSkill: startFieldSkill,
+    onInterrupt: requestInterrupt,
     onSkillClick(skillId) {
       if (inputLocked()) return;
       if (pendingSkillId === skillId) {
@@ -298,6 +417,21 @@ attachInput(canvas, camera, map, {
     if (!currentId) return;
     const current = unitById(state, currentId)!;
     const clicked = visibleUnitAt(pos);
+
+    // 戰場技能指定目標：範圍外＝取消
+    if (pendingField) {
+      const field = pendingField;
+      if (!view.skillRange?.has(posKey(pos))) {
+        cancelSkillTargeting();
+        return;
+      }
+      if (field.kind === 'enemy') {
+        if (clicked) runFieldSkill(current.id, { targetId: clicked.id });
+      } else {
+        runFieldSkill(current.id, { targetId: field.targetId, pos });
+      }
+      return;
+    }
 
     // 瞄準模式：點範圍內目標施放技能
     if (pendingSkillId) {
@@ -344,7 +478,7 @@ attachInput(canvas, camera, map, {
   },
   onRightClick(pos) {
     if (inputLocked()) return;
-    if (pendingSkillId) {
+    if (pendingSkillId || pendingField) {
       cancelSkillTargeting();
       return;
     }
@@ -364,7 +498,7 @@ attachInput(canvas, camera, map, {
     }
   },
   onKey(key) {
-    if (handoff.isOpen()) return;
+    if (handoff.isOpen() || chooser.isOpen()) return;
     if (key === 'Escape') {
       cancelSkillTargeting();
       return;
@@ -408,6 +542,7 @@ function frame(now: number): void {
     selectedUnitId: inspected && isAlive(inspected) ? inspected.id : null,
     movePointsLeft: view.selectedUnitId === ctxUnitId ? ctx.movePointsLeft : null,
     pendingSkillId,
+    pendingField: pendingField !== null,
     canAct: !winner && view.selectedUnitId === ctxUnitId && !ctx.hasActed,
     hoverPos: view.hover,
     winner,

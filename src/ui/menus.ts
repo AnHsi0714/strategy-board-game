@@ -1,4 +1,5 @@
-// 開戰前的選角畫面：ban pick（公開進行，雙方都看得到），選完後雙方輪流在換手遮蔽下秘密指定隊長。
+// 開戰前的選角畫面：ban pick（公開進行，雙方都看得到），選完後雙方輪流在換手遮蔽下
+// 秘密指定隊長與每名角色配備的戰場技能。
 // 只負責介面；選角規則在 core/draft.ts。
 // TODO(M11): 主選單、模式與地圖選擇。
 
@@ -23,10 +24,20 @@ export interface DraftResult {
   picks: Record<PlayerId, string[]>;
   /** 各方隊長的角色模板 id（必為該方選到的角色） */
   leaders: Record<PlayerId, string>;
+  /** 每名角色配備的戰場技能：角色模板 id → 戰場技能 id */
+  fieldSkills: Record<string, string>;
+}
+
+/** 選角畫面列出的戰場技能（說明已含數值） */
+export interface DraftFieldSkill {
+  id: string;
+  name: string;
+  description: string;
 }
 
 export interface DraftOptions {
   characters: DraftCharacter[];
+  fieldSkills: DraftFieldSkill[];
   teamSize: number;
   bansPerSide: number;
   handoff: Handoff;
@@ -77,7 +88,10 @@ export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<D
   let selected: string | null = null;
   /** 正在秘密指定隊長的一方；null＝還在 ban pick */
   let leaderSide: PlayerId | null = null;
+  /** 秘密步驟中，目前這一方為每名角色選的戰場技能 */
+  let fieldChoice: Record<string, string> = {};
   let leaderA: string | null = null;
+  const fieldSkills: Record<string, string> = {};
 
   return new Promise((resolve) => {
     const teamPanel = (side: PlayerId) => {
@@ -103,9 +117,23 @@ export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<D
       let confirm = '';
       if (leaderSide) {
         const side = leaderSide;
-        banner = `<span class="team-${side}">${TEAM_NAMES[side]}</span>秘密指定隊長`;
+        banner = `<span class="team-${side}">${TEAM_NAMES[side]}</span>秘密指定隊長與戰場技能`;
         cards = draft.picks[side].map((id) => cardHtml(charOf(id), id === selected ? 'selected' : '', side)).join('');
-        if (selected) confirm = `<button class="draft-confirm" data-confirm>指定${charOf(selected).name}為隊長</button>`;
+        const rows = draft.picks[side]
+          .map((id) => {
+            const options = opts.fieldSkills
+              .map((f) => `<option value="${f.id}"${fieldChoice[id] === f.id ? ' selected' : ''}>${f.name}</option>`)
+              .join('');
+            return `<label class="draft-field-row">${charOf(id).name}<select data-field-for="${id}"><option value="">— 選擇 —</option>${options}</select></label>`;
+          })
+          .join('');
+        const legend = opts.fieldSkills.map((f) => `<li><strong>${f.name}</strong>${f.description}</li>`).join('');
+        cards += `<div class="draft-fields"><div class="draft-label">每名角色配備一種戰場技能（可重複）</div>${rows}<ul class="draft-field-legend">${legend}</ul></div>`;
+        const allChosen = draft.picks[side].every((id) => fieldChoice[id]);
+        confirm =
+          selected && allChosen
+            ? `<button class="draft-confirm" data-confirm>確認隊長：${charOf(selected).name}</button>`
+            : `<p class="draft-empty">請選擇${[selected ? '' : '隊長', allChosen ? '' : '每名角色的戰場技能'].filter(Boolean).join('與')}</p>`;
       } else if (step) {
         const verb = step.action === 'ban' ? '禁用' : '選擇';
         banner = `<span class="team-${step.side}">${TEAM_NAMES[step.side]}</span>${verb}角色<small>第 ${draft.index + 1} / ${draft.steps.length} 步</small>`;
@@ -142,8 +170,9 @@ export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<D
     const askLeader = (side: PlayerId) => {
       leaderSide = null;
       selected = null;
+      fieldChoice = {};
       el.innerHTML = '';
-      opts.handoff.show(side, '選角完成・秘密指定隊長', () => {
+      opts.handoff.show(side, '選角完成・秘密指定隊長與戰場技能', () => {
         leaderSide = side;
         render();
       });
@@ -158,15 +187,17 @@ export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<D
         return;
       }
       if (!target.closest('[data-confirm]') || !selected) return;
-      if (leaderSide === 'A') {
-        leaderA = selected;
-        askLeader('B');
-        return;
-      }
-      if (leaderSide === 'B') {
+      if (leaderSide) {
+        if (!draft.picks[leaderSide].every((id) => fieldChoice[id])) return;
+        Object.assign(fieldSkills, fieldChoice);
+        if (leaderSide === 'A') {
+          leaderA = selected;
+          askLeader('B');
+          return;
+        }
         if (!leaderA) throw new Error('藍方尚未指定隊長');
         el.remove();
-        resolve({ picks: draft.picks, leaders: { A: leaderA, B: selected } });
+        resolve({ picks: draft.picks, leaders: { A: leaderA, B: selected }, fieldSkills });
         return;
       }
       const error = draftChoose(draft, selected);
@@ -177,6 +208,14 @@ export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<D
       selected = null;
       if (currentStep(draft)) render();
       else askLeader('A');
+    });
+
+    el.addEventListener('change', (e) => {
+      const select = e.target;
+      if (!(select instanceof HTMLSelectElement) || !select.dataset.fieldFor) return;
+      if (select.value) fieldChoice[select.dataset.fieldFor] = select.value;
+      else delete fieldChoice[select.dataset.fieldFor];
+      render();
     });
 
     render();

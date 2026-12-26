@@ -1,5 +1,5 @@
 // 指令模式：所有玩家操作的唯一入口（未來連線時客戶端只送指令、伺服器執行）。
-// 每個指令執行前為一個「輸入等待點」，需檢查「時空干涉」中斷請求（TODO M9）。
+// 每個指令之間都是「輸入等待點」，戰場技能「我的回合」就在這些時點以指令插入中斷。
 
 import type { Pos } from './grid';
 import { distance, eq, inBounds } from './grid';
@@ -13,6 +13,7 @@ import { attackObstacle, basicAttack, basicAttackRange } from './combat';
 import { attackFortress, fortressAt } from './fortress';
 import { endUnitTurn } from './turnOrder';
 import { buyItem, sellItem } from './economy';
+import { castFieldSkill } from './fieldSkills';
 import { castSkill } from './skills/skillSystem';
 import { endStatus } from './skills/effects';
 import { skillDef, statusDef } from './skills/defs';
@@ -24,7 +25,8 @@ export type Command =
   | { kind: 'attack'; unitId: string; targetId: string }
   | { kind: 'attackTile'; unitId: string; pos: Pos }
   | { kind: 'skill'; unitId: string; skillId: string; target: Pos | string }
-  | { kind: 'fieldSkill'; player: PlayerId; skillId: string; target: Pos | string }
+  /** 戰場技能：unitId 為配備者；targetId／pos 依技能需要的目標填入（見 FieldSkillDef.target） */
+  | { kind: 'fieldSkill'; unitId: string; targetId?: string; pos?: Pos }
   /** 提前結束隱身，不耗行動 */
   | { kind: 'endStealth'; unitId: string }
   /** 買賣裝備：限自己的回合、站在己方部署區內，不耗行動 */
@@ -57,8 +59,6 @@ function actingUnit(state: GameState, id: string): (Unit & { owner: PlayerId }) 
 }
 
 export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext): CommandResult {
-  // TODO(M9): 於此檢查「時空干涉」中斷請求佇列
-
   switch (cmd.kind) {
     case 'move': {
       const unit = actingUnit(state, cmd.unitId);
@@ -165,8 +165,10 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
     }
 
     case 'fieldSkill': {
-      // TODO(M9): 戰場技能（治療／傳送／時空干涉…），次數與能量檢查
-      return { ok: false, error: '戰場技能尚未實作' };
+      const unit = actingUnit(state, cmd.unitId);
+      if (!unit) return { ok: false, error: '單位不存在或已陣亡' };
+      const error = castFieldSkill(state, unit, { targetId: cmd.targetId, pos: cmd.pos }, ctx);
+      return error ? { ok: false, error } : { ok: true };
     }
 
     case 'endStealth': {

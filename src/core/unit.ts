@@ -6,6 +6,7 @@ import { terrainSpeedModifier } from './terrain/snow';
 import type { LeaderEffectDef, StatModifiers } from './skills/defs';
 import { traitsOf } from './skills/traits';
 import { visibleEnemies } from './vision';
+import type { FieldSkillState } from './fieldSkills';
 
 export type PlayerId = 'A' | 'B';
 /** 單位所屬陣營：玩家之一，或中立野怪 */
@@ -79,6 +80,12 @@ export interface Unit {
   gold: number;
   /** 已購裝備 id（items.json），上限 config.itemSlots */
   items: string[];
+  /** 配備的戰場技能（見 fieldSkills.ts） */
+  fieldSkill?: FieldSkillState;
+  /** 上次被戰場技能「治癒」的輪次（不論誰施放），用來判定減半 */
+  lastFieldHealRound?: number;
+  /** 整場永久的屬性加成（如戰場技能「斬殺」成功），陣亡復活後仍保留 */
+  permanentModifiers: StatModifiers[];
   /** 中立野怪才有：定義 id 與排定的重生輪（見 creeps.ts） */
   creep?: { defId: string; respawnAtRoundEnd?: number };
   drownCount: number;
@@ -95,7 +102,7 @@ let unitSeq = 0;
 
 export function createUnit(
   params: Pick<Unit, 'owner' | 'name' | 'races' | 'base' | 'pos'> &
-    Partial<Pick<Unit, 'id' | 'skills' | 'passiveIds' | 'classId' | 'attackCost' | 'energyRegen' | 'taunt' | 'leaderEffect' | 'creep'>> & {
+    Partial<Pick<Unit, 'id' | 'skills' | 'passiveIds' | 'classId' | 'attackCost' | 'energyRegen' | 'taunt' | 'leaderEffect' | 'creep' | 'fieldSkill'>> & {
       /** 開局能量；省略＝能量上限 */
       initialEnergy?: number;
     },
@@ -125,8 +132,10 @@ export function createUnit(
     syncedMaxHp: params.base.maxHp,
     gold: 0,
     items: [],
+    permanentModifiers: [],
     drownCount: 0,
     creep: params.creep,
+    fieldSkill: params.fieldSkill,
   };
 }
 

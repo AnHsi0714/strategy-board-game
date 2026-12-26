@@ -135,7 +135,6 @@ export function dashDestination(state: GameState, caster: Unit, target: Unit): P
 
 /** 回復生命（不超過上限），回傳實際回復量 */
 export function healUnit(state: GameState, unit: Unit, amount: number): number {
-  // TODO(M9): 治療遞減追蹤（healDiminishRounds 內再次使用 −50%）
   const healed = Math.min(effectiveStats(unit, state).maxHp - unit.hp, amount);
   if (healed <= 0 || !isAlive(unit)) return 0;
   unit.hp += healed;
@@ -198,7 +197,7 @@ function slowBonus(state: GameState, caster: Unit | undefined): number {
   return caster ? traitsOf(state, caster).reduce((sum, { trait }) => sum + (trait.slowDurationBonus ?? 0), 0) : 0;
 }
 
-function applyStatus(state: GameState, unit: Unit, statusId: string, duration: number, caster?: Unit): void {
+export function applyStatus(state: GameState, unit: Unit, statusId: string, duration: number, caster?: Unit): void {
   const def = statusDef(statusId);
   const { stacking } = def;
   if (duration > 0 && isSlowStatus(def)) duration += slowBonus(state, caster);
@@ -338,7 +337,6 @@ export function applyEffect(state: GameState, effect: EffectDef, ctx: EffectCont
       return;
     }
     case 'execute':
-      // TODO(M9): 戰場技能「斬殺」成功後的雙攻加成（executeAtkBonus）
       if ((unit.hp / effectiveStats(unit, state).maxHp) * 100 < effect.hpThresholdPct) {
         resolveDamage(state, { source: caster, target: unit, kind: 'true', amount: unit.hp, indirect: ctx.indirect });
       }

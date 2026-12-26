@@ -2,7 +2,7 @@
 // 核心流程不寫死任何特例。beforeDamage 等事件的 payload 可被監聽者就地修改（攔截）。
 
 import type { GameState } from './state';
-import type { Unit } from './unit';
+import type { PlayerId, Unit } from './unit';
 import type { Pos } from './grid';
 import type { Fortress } from './fortress';
 
@@ -42,6 +42,8 @@ export interface EventPayloads {
   tileEntered: { unit: Unit; pos: Pos };
   /** tiles＝實際影響的格子；在所有效果執行完後發出 */
   skillCast: { caster?: Unit; skillId: string; target: Pos | string; tiles: Pos[] };
+  /** 戰場技能發動完畢；caster＝發動的角色（「我的回合」沒有） */
+  fieldSkillCast: { player: PlayerId; skillId: string; caster?: Unit };
   /** 「發大財」訂閱此事件；經濟數值調整全部掛在事件層 */
   goldEarned: { unit: Unit; amount: number; source: GoldSource; round: number };
   /** 障礙物受到攻擊（destroyed=true 時該格已轉為碎石） */

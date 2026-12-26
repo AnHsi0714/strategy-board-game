@@ -66,12 +66,16 @@ export const config = {
   teleportAllyRadius: 2,
   /** 瞬移：可穿過障礙物格數 */
   blinkObstaclePierce: 2,
-  /** 治療：全體友軍回復量 */
+  /** 瞬移：直線最遠距離 */
+  blinkRange: 3,
+  /** 治療：施放者周圍多少格內的友軍（含自己） */
+  healRadius: 2,
+  /** 治療：每名友軍回復量 */
   healAllAmount: 30,
   /** 治療：N 回合內再用效果 −50% */
   healDiminishRounds: 3,
-  /** 各戰場技能次數（依技能個別設定；時空干涉預設 2、其餘 1–2） */
-  fieldSkillCharges: { default: 1, interrupt: 2 } as Record<string, number>,
+  /** 各戰場技能次數（依技能個別設定；我的回合、治癒 2 次，其餘 1 次） */
+  fieldSkillCharges: { default: 1, interrupt: 2, heal: 2 } as Record<string, number>,
 
   // ── 選角（地圖未指定時） ──
   /** 每方出戰人數 */

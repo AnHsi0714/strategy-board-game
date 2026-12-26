@@ -218,5 +218,12 @@
     "kind": "buff",
     "tick": "turnStart",
     "modifiers": {"speed": 15}
+  },
+  {
+    "id": "energyRestore",
+    "name": "能量復原",
+    "description": "回合開始時額外回復能量（戰場技能）",
+    "kind": "buff",
+    "tick": "turnEnd"
   }
 ]

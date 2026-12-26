@@ -136,6 +136,8 @@ export interface GameState {
   zones: Zone[];
   /** 地圖上的堡壘（見 fortress.ts） */
   fortresses: Fortress[];
+  /** 各方發動「發大財」的輪次：該輪全隊收入加倍（見 fieldSkills.ts） */
+  richRound: Partial<Record<PlayerId, number>>;
   /** 金幣收入紀錄（已套用事件層修正後的實得金額），供「發大財」等依輪次統計 */
   goldLog: GoldRecord[];
 }
@@ -168,6 +170,7 @@ export function createGameState(
     leaders: { ...opts.leaders },
     zones: [],
     fortresses: [],
+    richRound: {},
     goldLog: [],
   };
 }

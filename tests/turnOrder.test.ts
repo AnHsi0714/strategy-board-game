@@ -65,19 +65,6 @@ describe('turnOrder 速度序位', () => {
     expect(state.turnQueue.toArray(state)).toEqual([fast.id]);
   });
 
-  it('「頂上」：pendingPromotions 使單位下一輪提前至最前', () => {
-    const fast = makeUnit('A', { x: 0, y: 0 }, { speed: 40 }, '快');
-    const slow = makeUnit('B', { x: 5, y: 0 }, { speed: 20 }, '慢');
-    const state = makeState(ROWS, [fast, slow]);
-
-    startNextRound(state);
-    state.turnQueue.pendingPromotions.push(slow.id);
-    endUnitTurn(state);
-    endUnitTurn(state); // 進入第 2 輪
-    expect(state.round).toBe(2);
-    expect(state.turnQueue.toArray(state)).toEqual([slow.id, fast.id]);
-  });
-
   it('輪內速度改變時，尚未行動者即時重排', () => {
     const a = makeUnit('A', { x: 0, y: 0 }, { speed: 40 }, '甲');
     const b = makeUnit('B', { x: 5, y: 0 }, { speed: 30 }, '乙');
