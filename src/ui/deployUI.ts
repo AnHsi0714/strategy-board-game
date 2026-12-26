@@ -100,7 +100,13 @@ export function runDeployPhase(opts: DeployOptions): Promise<void> {
       select(null);
       opts.handoff.show(side, '部署階段・在己方部署區擺放角色', () => {
         view.deploySide = side;
-        const tiles = state.map.deployZones[side].filter((p) => canDeployOn(state.map, side, p));
+        const zone = state.map.deployZones[side];
+        // 大地圖上部署區可能在畫面外，先把鏡頭帶過去
+        opts.camera.centerOn({
+          x: zone.reduce((sum, p) => sum + p.x, 0) / zone.length - 0.5,
+          y: zone.reduce((sum, p) => sum + p.y, 0) / zone.length - 0.5,
+        });
+        const tiles = zone.filter((p) => canDeployOn(state.map, side, p));
         view.placeTiles = new Set(tiles.map(posKey));
         renderPanel();
       });

@@ -6,7 +6,7 @@
 
 import type { Dir, Pos } from '../core/grid';
 import type { TileState } from '../core/state';
-import { isWater } from '../core/terrain/terrain';
+import { isPipe, isWater, pipeOpenings } from '../core/terrain/terrain';
 
 // ── 決定性雜訊：同一格每次重畫都長得一樣 ─────────────
 
@@ -527,13 +527,11 @@ function sewage(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number,
   }
 }
 
-/** 管道：可以鑽進去走的粗金屬管，依相鄰的管道格決定走向（橫、直或轉角） */
+/** 管道：粗金屬管，畫向開口方向（pipeOpenings，與移動規則一致）；沒接到管子的開口畫成黑色管口 */
 function pipe(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number, nb: NeighborFn) {
   concrete(ctx, x, y, ts, px, py);
-  const isPipe = (dx: number, dy: number) => nb(dx, dy)?.terrainId === 'pipe';
-  const links = { N: isPipe(0, -1), S: isPipe(0, 1), W: isPipe(-1, 0), E: isPipe(1, 0) };
-  const horizontal = links.W || links.E || !(links.N || links.S);
-  const vertical = links.N || links.S;
+  const vec: Record<Dir, [number, number]> = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] };
+  const openings = pipeOpenings((d) => nb(vec[d][0], vec[d][1]));
   const cx = px + ts / 2;
   const cy = py + ts / 2;
   const rad = ts * 0.36;
@@ -545,30 +543,36 @@ function pipe(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, p
     ctx.fillStyle = g;
     ctx.fillRect(x0, y0, w, h);
   };
-  if (horizontal) body(links.W ? px : cx - rad, cy - rad, (links.W ? cx - px : rad) + (links.E ? px + ts - cx : rad), rad * 2, true);
-  if (vertical) body(cx - rad, links.N ? py : cy - rad, rad * 2, (links.N ? cy - py : rad) + (links.S ? py + ts - cy : rad), false);
-  // 接頭環與鉚釘
+  // 中心接頭，再往每個開口伸到格邊
+  body(cx - rad, cy - rad, rad * 2, rad * 2, openings.includes('E') || openings.includes('W'));
+  for (const d of openings) {
+    if (d === 'W') body(px, cy - rad, cx - px, rad * 2, true);
+    if (d === 'E') body(cx, cy - rad, px + ts - cx, rad * 2, true);
+    if (d === 'N') body(cx - rad, py, rad * 2, cy - py, false);
+    if (d === 'S') body(cx - rad, cy, rad * 2, py + ts - cy, false);
+  }
   ctx.fillStyle = 'rgba(30,36,38,0.6)';
-  if (horizontal) ctx.fillRect(cx - 1.5, cy - rad - 1, 3, rad * 2 + 2);
-  if (vertical) ctx.fillRect(cx - rad - 1, cy - 1.5, rad * 2 + 2, 3);
+  ctx.fillRect(cx - rad - 1, cy - rad - 1, rad * 2 + 2, 3);
+  ctx.fillRect(cx - rad - 1, cy + rad - 2, rad * 2 + 2, 3);
   ctx.fillStyle = 'rgba(230,240,240,0.5)';
   ctx.fillRect(cx - rad * 0.6, cy - rad * 0.6, 2, 2);
   ctx.fillRect(cx + rad * 0.5, cy + rad * 0.4, 2, 2);
-  // 管口（盡頭）畫成黑色開口，看得出能鑽進去
-  const mouth = (mx: number, my: number, alongX: boolean) => {
-    ctx.fillStyle = '#121617';
+  // 管口：靠格邊畫黑色開口與外環，看得出從這裡鑽進去
+  for (const d of openings) {
+    const [dx, dy] = vec[d];
+    const n = nb(dx, dy);
+    if (n && isPipe(n)) continue;
+    const mx = cx + dx * (ts / 2 - rad * 0.3);
+    const my = cy + dy * (ts / 2 - rad * 0.3);
+    const alongX = dx !== 0;
+    ctx.fillStyle = '#2a3133';
     ctx.beginPath();
-    if (alongX) ctx.ellipse(mx, my, rad * 0.28, rad * 0.8, 0, 0, Math.PI * 2);
-    else ctx.ellipse(mx, my, rad * 0.8, rad * 0.28, 0, 0, Math.PI * 2);
+    ctx.ellipse(mx, my, alongX ? rad * 0.38 : rad * 1.05, alongX ? rad * 1.05 : rad * 0.38, 0, 0, Math.PI * 2);
     ctx.fill();
-  };
-  if (horizontal && !vertical) {
-    if (!links.W) mouth(cx - rad, cy, true);
-    if (!links.E) mouth(cx + rad, cy, true);
-  }
-  if (vertical && !horizontal) {
-    if (!links.N) mouth(cx, cy - rad, false);
-    if (!links.S) mouth(cx, cy + rad, false);
+    ctx.fillStyle = '#0d1011';
+    ctx.beginPath();
+    ctx.ellipse(mx, my, alongX ? rad * 0.24 : rad * 0.78, alongX ? rad * 0.78 : rad * 0.24, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
 }
 

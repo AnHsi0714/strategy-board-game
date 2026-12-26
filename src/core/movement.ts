@@ -6,12 +6,12 @@
 // 實際走到時才以真實狀態判定，撞上就停下（見 commands 的 move）。
 
 import type { Pos } from './grid';
-import { neighbors, posKey, stepDir } from './grid';
+import { DIR_VECTORS, add, inBounds, neighbors, oppositeDir, posKey, stepDir } from './grid';
 import type { GameState } from './state';
-import { carriesObjective, unitAt } from './state';
+import { carriesObjective, tileAt, unitAt } from './state';
 import type { Unit } from './unit';
 import { movePoints, playerOwner } from './unit';
-import { climbCost, heightPassable, isWater, terrainEntryCost } from './terrain/terrain';
+import { climbCost, heightPassable, isPipe, isWater, pipeOpenings, terrainEntryCost } from './terrain/terrain';
 import { effectiveWindAt, windStepModifier } from './terrain/wind';
 import { flowStepModifier, isAquatic } from './terrain/water';
 import type { Perspective } from './knowledge';
@@ -41,6 +41,15 @@ export function stepCost(
 
   const dir = stepDir(from, to);
   if (!dir) return Infinity;
+  // 管道只能從開口進出。開口看真實地圖：看得見（或記得）的管道格畫出來的走向本來就是公開的，
+  // 用所知地圖算反而會因後方管子在迷霧中而和畫面不一致
+  const openings = (p: Pos) =>
+    pipeOpenings((d) => {
+      const q = add(p, DIR_VECTORS[d]);
+      return inBounds(q, state.map.width, state.map.height) ? tileAt(state, q) : undefined;
+    });
+  if (isPipe(fromTile) && !openings(from).includes(dir)) return Infinity;
+  if (isPipe(toTile) && !openings(to).includes(oppositeDir(dir))) return Infinity;
   let cost = base + climbCost(fromTile, toTile);
   cost += windStepModifier(dir, effectiveWindAt(state, to, { ignoreUnitId: unit.id, perspective }));
   // 水流只在水格生效（冰上的流向資料要等融化才有作用）

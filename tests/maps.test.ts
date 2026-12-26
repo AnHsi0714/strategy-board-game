@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { autoDeployPositions, mapUnavailableReason } from '../src/core/draft';
-import { eq } from '../src/core/grid';
+import { DIR_VECTORS, eq, type Dir } from '../src/core/grid';
 import { computeReachable } from '../src/core/movement';
 import { createGameState, loadMap } from '../src/core/state';
-import { isWater, terrainEntryCost } from '../src/core/terrain/terrain';
+import { isPipe, isWater, pipeOpenings, terrainEntryCost } from '../src/core/terrain/terrain';
 import { MAPS } from '../src/data/maps/index';
 import { makeMap, makeUnit } from './helpers';
 
@@ -43,6 +43,19 @@ describe.each(MAPS.map((raw) => [raw.name, raw] as const))('地圖資料：%s', 
     for (const p of map.objectiveSpawns ?? []) {
       const tile = map.tiles[p.y][p.x];
       expect(isWater(tile) || !isFinite(terrainEntryCost(tile))).toBe(false);
+    }
+  });
+
+  it('每個管口都通到可以走的格子，不會有鑽進去出不來的死管', () => {
+    for (let y = 0; y < map.height; y++) {
+      for (let x = 0; x < map.width; x++) {
+        if (!isPipe(map.tiles[y][x])) continue;
+        const at = (d: Dir) => map.tiles[y + DIR_VECTORS[d].y]?.[x + DIR_VECTORS[d].x];
+        for (const d of pipeOpenings(at)) {
+          const next = at(d);
+          expect(next && !isWater(next) && isFinite(terrainEntryCost(next)), `(${x},${y}) 往${d}`).toBe(true);
+        }
+      }
     }
   });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { executeCommand, type TurnContext } from '../src/core/commands';
 import { posKey } from '../src/core/grid';
-import { computeReachable } from '../src/core/movement';
+import { computeReachable, stepCost } from '../src/core/movement';
 import { tileAt } from '../src/core/state';
 import { registerTerrainRules } from '../src/core/terrain/terrain';
 import { endUnitTurn, startNextRound } from '../src/core/turnOrder';
@@ -60,4 +60,25 @@ describe('下水道地形', () => {
     expect(seen.has(posKey({ x: 3, y: 0 }))).toBe(false);
   });
 
+  it('管道只能從管口進出、順著管子走，不能從側面鑽進或鑽出', () => {
+    // 東西向直管 (1..3,0)，管口朝西、朝東
+    const u = makeUnit('A', { x: 0, y: 1 });
+    const state = makeState(['.PPP.', '.....'], [u]);
+    expect(stepCost(state, { x: 1, y: 1 }, { x: 1, y: 0 }, u)).toBe(Infinity); // 從下方側面進不去
+    expect(computeReachable(state, u, 2).get(posKey({ x: 1, y: 0 }))?.prevKey).toBe(posKey({ x: 0, y: 0 })); // 要繞到西口
+    const inside = makeUnit('A', { x: 2, y: 0 });
+    const s2 = makeState(['.PPP.', '.....'], [inside]);
+    expect(stepCost(s2, { x: 2, y: 0 }, { x: 2, y: 1 }, inside)).toBe(Infinity); // 不能從中段鑽出
+    expect(computeReachable(s2, inside, 2).has(posKey({ x: 4, y: 0 }))).toBe(true); // 從東口出去
+  });
+
+  it('彎管只通往相連的兩端', () => {
+    // (1,0) 往東接 (2,0)，再往南轉到 (2,1)、(2,2)：管口在 (1,0) 西側與 (2,2) 南側
+    const u = makeUnit('A', { x: 0, y: 0 });
+    const state = makeState(['.PP.', '..P.', '..P.', '....'], [u]);
+    const reach = computeReachable(state, u, 6);
+    expect(reach.get(posKey({ x: 2, y: 3 }))?.prevKey).toBe(posKey({ x: 2, y: 2 })); // 穿過整根管子出南口
+    expect(stepCost(state, { x: 3, y: 0 }, { x: 2, y: 0 }, u)).toBe(Infinity); // 彎頭東側沒有開口
+    expect(stepCost(state, { x: 2, y: 1 }, { x: 3, y: 1 }, u)).toBe(Infinity);
+  });
 });

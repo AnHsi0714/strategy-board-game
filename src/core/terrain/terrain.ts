@@ -5,7 +5,7 @@ import terrainsJson from '../../data/terrains.json';
 import type { GameState, TileState } from '../state';
 import { tileAt, unitAt } from '../state';
 import type { Dir, Pos } from '../grid';
-import { DIR_VECTORS, add, inBounds, manhattan } from '../grid';
+import { DIR_VECTORS, add, inBounds, manhattan, oppositeDir } from '../grid';
 import type { Unit } from '../unit';
 import { effectiveStats, isAlive, isPlayerUnit } from '../unit';
 import { windPushDir } from './wind';
@@ -44,6 +44,28 @@ export function allTerrains(): TerrainDef[] {
  * 障礙物被打爆後已轉為碎石（combat.attackObstacle），此處不需另判 hp。
  * 非適水性不能自行走進水格，那條規則在 movement.stepCost（看的是移動者，不是地形本身）。
  */
+export function isPipe(tile: TileState): boolean {
+  return terrainDef(tile.terrainId).tags?.includes('pipe') === true;
+}
+
+const DIRS: Dir[] = ['N', 'E', 'S', 'W'];
+
+/**
+ * 管道格的開口方向，只能從開口進出、順著管子走：
+ * 接到兩根以上管道（直管中段、彎管、三通）＝只通往相鄰管道；
+ * 只接一根＝管尾，與相鄰管道相對的一端是管口；單獨一格＝東西向直管。
+ * nb 傳入方向回傳相鄰格（界外為 undefined），尋路與美術共用，管子畫的方向就是能走的方向。
+ */
+export function pipeOpenings(nb: (dir: Dir) => TileState | undefined): Dir[] {
+  const links = DIRS.filter((d) => {
+    const t = nb(d);
+    return t !== undefined && isPipe(t);
+  });
+  if (links.length >= 2) return links;
+  if (links.length === 1) return [links[0], oppositeDir(links[0])];
+  return ['E', 'W'];
+}
+
 /** 水域（水、汙水）：落水、水流、適水性規則都看這個，不看地形 id */
 export function isWater(tile: TileState): boolean {
   return terrainDef(tile.terrainId).tags?.includes('water') === true;

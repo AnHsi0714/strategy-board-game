@@ -120,7 +120,16 @@ const camera = new Camera();
 const fx = new FxLayer();
 const renderer = new CanvasRenderer(canvas, camera, fx);
 renderer.attach(state);
-renderer.resizeToMap(state);
+
+/** 畫布佔滿 HUD 以外的空間；地圖比這大時靠相機捲動 */
+function fitView(): void {
+  const hud = document.querySelector<HTMLElement>('#hud')!;
+  const bar = document.querySelector<HTMLElement>('#order-bar')!;
+  // 扣掉 #app 的內距與間距、畫布外框，以及還沒填內容時的行動順序條高度
+  renderer.resizeToMap(state, window.innerWidth - hud.offsetWidth - 96, window.innerHeight - Math.max(bar.offsetHeight, 56) - 76);
+}
+fitView();
+window.addEventListener('resize', fitView);
 
 // 規則要在部署完才掛上：開局觸發、地形記憶與野怪都以部署後的位置為準
 if (startKind === 'normal') {
@@ -200,6 +209,8 @@ function syncTurnContext(): void {
     const unit = currentId ? unitById(state, currentId) : undefined;
     // 被「我的回合」中斷的角色接續時，沿用中斷當下的移動點與行動狀態
     ctx = state.turnQueue.resumeContext() ?? { movePointsLeft: unit ? movePoints(unit, state) : 0, hasActed: false };
+    // 大地圖上輪到的角色可能在畫面外
+    if (unit) camera.centerOn(unit.pos);
     view.selectedUnitId = currentId;
     view.reachable = null;
     cancelSkillTargeting();

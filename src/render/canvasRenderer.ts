@@ -48,8 +48,11 @@ export class CanvasRenderer {
   private terrainCache: HTMLCanvasElement | null = null;
   private dpr = 1;
   private maxObstacleHp = 50;
+  /** 畫布（視口）大小，CSS 像素 */
   private width = 0;
   private height = 0;
+  /** 地形快取建立時的格子大小；縮放後要重建 */
+  private cacheTile = 0;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -70,10 +73,12 @@ export class CanvasRenderer {
     this.terrainCache = null;
   }
 
-  resizeToMap(state: GameState): void {
+  /** 換地圖或視窗大小改變時呼叫：畫布取可用空間與地圖兩者較小者，超出的部分靠相機捲動 */
+  resizeToMap(state: GameState, availW: number, availH: number): void {
     this.dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
-    this.width = state.map.width * this.camera.tileSize;
-    this.height = state.map.height * this.camera.tileSize;
+    const view = this.camera.fit(state.map.width, state.map.height, availW, availH);
+    this.width = view.w;
+    this.height = view.h;
     this.canvas.width = Math.round(this.width * this.dpr);
     this.canvas.height = Math.round(this.height * this.dpr);
     this.canvas.style.width = `${this.width}px`;
@@ -82,16 +87,19 @@ export class CanvasRenderer {
   }
 
   private buildTerrainCache(state: GameState): HTMLCanvasElement {
-    const c = document.createElement('canvas');
-    c.width = this.canvas.width;
-    c.height = this.canvas.height;
-    const ctx = c.getContext('2d')!;
-    ctx.scale(this.dpr, this.dpr);
     const ts = this.camera.tileSize;
     const { width, height, tiles } = state.map;
+    // 整張地圖畫成一張圖；超大地圖放大時降低解析度，避免快取吃掉過多記憶體
+    const scale = Math.min(this.dpr, Math.sqrt(24_000_000 / (width * ts * height * ts)));
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(width * ts * scale);
+    c.height = Math.ceil(height * ts * scale);
+    const ctx = c.getContext('2d')!;
+    ctx.scale(scale, scale);
+    this.cacheTile = ts;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
-        const { x: px, y: py } = this.camera.tileToScreen({ x, y });
+        const { x: px, y: py } = this.tilePx({ x, y });
         const nb = (dx: number, dy: number) => tiles[y + dy]?.[x + dx];
         drawTerrainBase(ctx, tiles[y][x], x, y, ts, px, py, nb);
       }
@@ -111,6 +119,8 @@ export class CanvasRenderer {
       const s = this.fx.shake * 6;
       ctx.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s);
     }
+    // 以下到 restore 都以地圖左上角為原點繪製（格座標 × 格子大小），捲動只在這裡套用
+    ctx.translate(this.camera.offsetX, this.camera.offsetY);
 
     // 迷霧：以目前行動方的視角顯示（熱座換手後畫面只屬於該玩家）；
     // 除錯全視野或分出勝負時全圖可見
@@ -123,11 +133,11 @@ export class CanvasRenderer {
     const isVisibleAt = (x: number, y: number) => isVisible({ x: Math.floor(x), y: Math.floor(y) });
 
     // ── 地形 ──
-    if (!this.terrainCache) this.terrainCache = this.buildTerrainCache(state);
-    ctx.drawImage(this.terrainCache, 0, 0, this.width, this.height);
+    if (!this.terrainCache || this.cacheTile !== ts) this.terrainCache = this.buildTerrainCache(state);
+    ctx.drawImage(this.terrainCache, 0, 0, state.map.width * ts, state.map.height * ts);
     for (let y = 0; y < state.map.height; y++) {
       for (let x = 0; x < state.map.width; x++) {
-        const { x: px, y: py } = this.camera.tileToScreen({ x, y });
+        const { x: px, y: py } = this.tilePx({ x, y });
         // 看不見的格子不畫動態層：記憶中的地形是靜止的，也避免洩漏障礙物血量等即時資訊
         if (!isVisible({ x, y })) continue;
         const tile = state.map.tiles[y][x];
@@ -141,7 +151,7 @@ export class CanvasRenderer {
       const keys = new Set(zone.map(posKey));
       ctx.fillStyle = TEAM_PALETTES[player].glow.replace('0.55', '0.07');
       for (const p of zone) {
-        const { x: sx, y: sy } = this.camera.tileToScreen(p);
+        const { x: sx, y: sy } = this.tilePx(p);
         ctx.fillRect(sx, sy, ts, ts);
       }
       ctx.setLineDash([6, 5]);
@@ -164,7 +174,7 @@ export class CanvasRenderer {
               inside.add(posKey({ x, y }));
               continue;
             }
-            const { x: sx, y: sy } = this.camera.tileToScreen({ x, y });
+            const { x: sx, y: sy } = this.tilePx({ x, y });
             ctx.fillRect(sx, sy, ts, ts);
           }
         }
@@ -185,7 +195,7 @@ export class CanvasRenderer {
     if (view.placeTiles) {
       ctx.fillStyle = `rgba(120,230,140,${0.18 + 0.06 * Math.sin(t * 3)})`;
       for (const key of view.placeTiles) {
-        const { x: sx, y: sy } = this.camera.tileToScreen(parseKey(key));
+        const { x: sx, y: sy } = this.tilePx(parseKey(key));
         ctx.fillRect(sx, sy, ts, ts);
       }
       this.strokePerimeter(view.placeTiles, 'rgba(160,255,170,0.9)', 2, 1.5);
@@ -194,7 +204,7 @@ export class CanvasRenderer {
     // ── 搶奪戰：地上的目標物（看不見的格子依記憶顯示，被拿走也不會知道） ──
     const groundObjective = objectiveShownTo(state, viewer);
     if (groundObjective) {
-      const { x: sx, y: sy } = this.camera.tileToScreen(groundObjective);
+      const { x: sx, y: sy } = this.tilePx(groundObjective);
       this.drawObjective(sx + ts / 2, sy + ts * 0.55, ts * 0.22, t, isVisible(groundObjective) ? 1 : 0.55);
     }
 
@@ -211,7 +221,7 @@ export class CanvasRenderer {
       ctx.fillStyle = 'rgba(190,225,255,0.16)';
       for (const key of keys) {
         const p = parseKey(key);
-        const { x: sx, y: sy } = this.camera.tileToScreen(p);
+        const { x: sx, y: sy } = this.tilePx(p);
         ctx.fillRect(sx, sy, ts, ts);
         // 飄落的雪花
         ctx.fillStyle = 'rgba(240,248,255,0.85)';
@@ -234,7 +244,7 @@ export class CanvasRenderer {
       for (const node of reachable.values()) {
         if (node.cost === 0) continue;
         keys.add(posKey(node.pos));
-        const { x: sx, y: sy } = this.camera.tileToScreen(node.pos);
+        const { x: sx, y: sy } = this.tilePx(node.pos);
         ctx.fillStyle = `rgba(110,190,255,${pulse})`;
         ctx.fillRect(sx, sy, ts, ts);
       }
@@ -246,7 +256,7 @@ export class CanvasRenderer {
       const pulse = 0.2 + 0.08 * Math.sin(t * 4);
       ctx.fillStyle = `rgba(255,140,60,${pulse})`;
       for (const key of view.skillRange) {
-        const { x: sx, y: sy } = this.camera.tileToScreen(parseKey(key));
+        const { x: sx, y: sy } = this.tilePx(parseKey(key));
         ctx.fillRect(sx, sy, ts, ts);
       }
       this.strokePerimeter(view.skillRange, 'rgba(255,180,110,0.95)', 2, 1.5);
@@ -256,7 +266,7 @@ export class CanvasRenderer {
     if (view.skillArea) {
       ctx.fillStyle = `rgba(255,70,50,${0.3 + 0.1 * Math.sin(t * 6)})`;
       for (const key of view.skillArea.tiles) {
-        const { x: sx, y: sy } = this.camera.tileToScreen(parseKey(key));
+        const { x: sx, y: sy } = this.tilePx(parseKey(key));
         ctx.fillRect(sx, sy, ts, ts);
       }
       this.strokePerimeter(view.skillArea.tiles, '#ffe0a0', 2.5, 2);
@@ -308,8 +318,8 @@ export class CanvasRenderer {
       .map((u) => ({ u, d: this.fx.displayPos(u) }))
       .sort((a, b) => a.d.y - b.d.y);
     for (const { u, d } of drawList) {
-      const cx = (d.x + 0.5) * ts + this.camera.offsetX;
-      const baseY = (d.y + 0.5) * ts + this.camera.offsetY;
+      const cx = (d.x + 0.5) * ts;
+      const baseY = (d.y + 0.5) * ts;
       const r = ts * 0.34;
       const isCurrent = u.id === currentId;
       const seed = (parseInt(u.id.replace(/\D/g, ''), 10) || 0) * 1.7;
@@ -444,6 +454,18 @@ export class CanvasRenderer {
 
   // ── 繪製輔助 ────────────────────────────────────
 
+  /** 格子左上角在地圖層的座標（地圖層已平移過捲動量） */
+  private tilePx(pos: Pos): { x: number; y: number } {
+    const ts = this.camera.tileSize;
+    return { x: pos.x * ts, y: pos.y * ts };
+  }
+
+  /** 標籤不要超出畫布左右邊（地圖層座標） */
+  private clampLabelX(x: number, w: number): number {
+    const left = -this.camera.offsetX + 2;
+    return Math.max(left, Math.min(left + this.width - w - 4, x));
+  }
+
   /** 沿格子集合的外緣描邊（只畫與集合外相鄰的邊） */
   private strokePerimeter(keys: Set<string>, color: string, width: number, inset: number): void {
     const { ctx } = this;
@@ -453,7 +475,7 @@ export class CanvasRenderer {
     ctx.beginPath();
     for (const key of keys) {
       const p = parseKey(key);
-      const { x: sx, y: sy } = this.camera.tileToScreen(p);
+      const { x: sx, y: sy } = this.tilePx(p);
       const l = sx + inset, r = sx + ts - inset, tp = sy + inset, b = sy + ts - inset;
       if (!keys.has(posKey({ x: p.x, y: p.y - 1 }))) { ctx.moveTo(sx, tp); ctx.lineTo(sx + ts, tp); }
       if (!keys.has(posKey({ x: p.x, y: p.y + 1 }))) { ctx.moveTo(sx, b); ctx.lineTo(sx + ts, b); }
@@ -495,7 +517,7 @@ export class CanvasRenderer {
   private drawBrackets(pos: Pos, color: string, len: number, width: number): void {
     const { ctx } = this;
     const ts = this.camera.tileSize;
-    const { x: sx, y: sy } = this.camera.tileToScreen(pos);
+    const { x: sx, y: sy } = this.tilePx(pos);
     const l = ts * len;
     const i = 2;
     ctx.strokeStyle = color;
@@ -522,7 +544,7 @@ export class CanvasRenderer {
       for (let x = 0; x < state.map.width; x++) {
         const key = posKey({ x, y });
         if (visible.has(key)) continue;
-        const { x: sx, y: sy } = this.camera.tileToScreen({ x, y });
+        const { x: sx, y: sy } = this.tilePx({ x, y });
         hidden.push({ x, y, sx, sy, known: explored.has(key) });
       }
     }
@@ -579,7 +601,7 @@ export class CanvasRenderer {
     for (let y = 0; y < state.map.height; y++) {
       for (let x = 0; x < state.map.width; x++) {
         if (!visible.has(posKey({ x, y }))) continue;
-        const { x: sx, y: sy } = this.camera.tileToScreen({ x, y });
+        const { x: sx, y: sy } = this.tilePx({ x, y });
         const dark = (dx: number, dy: number) => {
           const n = { x: x + dx, y: y + dy };
           return n.x >= 0 && n.y >= 0 && n.x < state.map.width && n.y < state.map.height && !visible.has(posKey(n));
@@ -679,7 +701,7 @@ export class CanvasRenderer {
   private drawWallHp(w: FortressWall, max: number): void {
     const { ctx } = this;
     const ts = this.camera.tileSize;
-    const { x, y } = this.camera.tileToScreen(w.pos);
+    const { x, y } = this.tilePx(w.pos);
     const bw = ts * 0.7;
     const bx = x + (ts - bw) / 2;
     const by = y + ts * 0.08;
@@ -700,7 +722,7 @@ export class CanvasRenderer {
     ctx.font = `bold ${Math.round(ts * 0.2)}px 'Segoe UI', 'Microsoft JhengHei', sans-serif`;
     const w = ctx.measureText(label).width + 10;
     const cx = (f.center.x + 0.5) * ts;
-    const lx = Math.max(2, Math.min(this.width - w - 2, cx - w / 2));
+    const lx = this.clampLabelX(cx - w / 2, w);
     const ly = Math.max(2, f.center.y * ts - ts * 0.32);
     ctx.fillStyle = 'rgba(40,32,10,0.85)';
     roundRect(ctx, lx, ly, w, ts * 0.28, 4);
@@ -719,7 +741,7 @@ export class CanvasRenderer {
     const label = `剩 ${remaining.toFixed(1)}${warns.length ? `　⚠ ${warns.join('・')}` : ''}`;
     ctx.font = `bold ${Math.round(ts * 0.22)}px 'Segoe UI', 'Microsoft JhengHei', sans-serif`;
     const w = ctx.measureText(label).width + 10;
-    const lx = Math.max(2, Math.min(this.width - w - 2, end.x - w / 2));
+    const lx = this.clampLabelX(end.x - w / 2, w);
     const ly = Math.max(2, end.y - ts * 0.5 - 2);
     ctx.fillStyle = 'rgba(12,24,40,0.88)';
     roundRect(ctx, lx, ly, w, ts * 0.3, 4);

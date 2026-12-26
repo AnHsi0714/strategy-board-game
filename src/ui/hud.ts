@@ -2,7 +2,7 @@
 // 技能列（主動技可點擊）、hover 格子資訊、地形圖例（程序化縮圖）、操作按鈕。
 
 import type { Pos } from '../core/grid';
-import { posKey } from '../core/grid';
+import { DIR_VECTORS, add, inBounds, posKey } from '../core/grid';
 import type { GameState, TileState } from '../core/state';
 import { tileAt, unitById } from '../core/state';
 import { effectiveStats, isAlive, playerOwner } from '../core/unit';
@@ -10,7 +10,7 @@ import type { PlayerId, Unit } from '../core/unit';
 import { skillDef, statusDef } from '../core/skills/defs';
 import { castBlockReason, skillCost } from '../core/skills/skillSystem';
 import { isStealthed, raceCombosOf } from '../core/skills/traits';
-import { terrainDef, allTerrains, isWater } from '../core/terrain/terrain';
+import { terrainDef, allTerrains, isPipe, isWater, pipeOpenings } from '../core/terrain/terrain';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isAquatic } from '../core/terrain/water';
 import { perspectiveOf } from '../core/vision';
@@ -75,6 +75,14 @@ export function describeTile(state: GameState, pos: Pos, view: TileView = {}): s
   const parts: string[] = [terrainDef(tile.terrainId).name];
   if (tile.fortress) parts.push(`${TEAM_NAMES[tile.fortress.owner]}堡壘${tile.fortress.wall ? '城牆' : ''}`);
   if (tile.height) parts.push(`高度 ${tile.height}`);
+  // 管道走向由地圖固定的相鄰管道決定，記憶中的格子也照樣顯示
+  if (isPipe(tile)) {
+    const openings = pipeOpenings((d) => {
+      const q = add(pos, DIR_VECTORS[d]);
+      return inBounds(q, state.map.width, state.map.height) ? tileAt(state, q) : undefined;
+    });
+    parts.push(`開口：${openings.map((d) => DIR_NAMES[d]).join('、')}`);
+  }
   if (view.memory) {
     parts.push('（記憶）');
     if (tile.terrainId === 'snow') parts.push(`積雪 ${tile.snowLevel ?? 1} 級`);
