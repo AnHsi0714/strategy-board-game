@@ -11,7 +11,9 @@ import { startNextRound } from './core/turnOrder';
 import { registerBountyListeners } from './core/economy';
 import { registerCreeps } from './core/creeps';
 import { registerTerrainRules } from './core/terrain/terrain';
-import { annihilationMode } from './core/modes/annihilation';
+import { gameModeOf } from './core/modes/index';
+import type { Victory } from './core/modes/mode';
+import { relocateError } from './core/modes/ctf';
 import type { Pos } from './core/grid';
 import { DIR_VECTORS, distance, eq, posKey } from './core/grid';
 import { createSkillInstance, skillDef, type LeaderEffectDef } from './core/skills/defs';
@@ -29,7 +31,7 @@ import { fieldSkillText } from './ui/fieldSkillText';
 import { allFieldSkills, createFieldSkillState, fieldSkillBlockReason, fieldSkillDef, registerFieldSkills } from './core/fieldSkills';
 import { config } from './data/config';
 import { basicAttackRange } from './core/combat';
-import { runDraftScreen } from './ui/menus';
+import { runDraftScreen, runModeSelectScreen } from './ui/menus';
 import { autoDeployPositions } from './core/draft';
 import { canSeeUnit, perspectiveOf, registerVisionMemory } from './core/vision';
 
@@ -72,6 +74,8 @@ function spawn(templateId: string, owner: PlayerId, pos: Pos): Unit {
 }
 
 const map = loadMap(demoMapJson as RawMapJson);
+const modeId = await runModeSelectScreen(document.body, { config, ctfAvailable: (map.objectiveSpawns?.length ?? 0) > 0 });
+const mode = gameModeOf(modeId);
 // 換手遮蔽在選角（秘密指定隊長）與對戰中共用
 const handoff = createHandoff(document.body);
 const roster = await runDraftScreen(document.body, {
@@ -94,14 +98,14 @@ for (const side of ['A', 'B'] satisfies PlayerId[]) {
   });
 }
 
-const state: GameState = createGameState(map, units, { seed: 42, leaders });
+const state: GameState = createGameState(map, units, { seed: 42, leaders, modeId });
 registerBountyListeners(state);
 registerTerrainRules(state);
 registerPassives(state);
 registerCreeps(state);
 registerFieldSkills(state);
 registerVisionMemory(state);
-annihilationMode.register(state);
+mode.register(state);
 
 // FX 層要在第一輪開始前掛上，才收得到「第 1 輪」橫幅
 const fx = new FxLayer();
@@ -123,9 +127,10 @@ const view: ViewState = {
   skillRange: null,
   skillArea: null,
   canAttack: false,
+  relocateTiles: null,
   winner: null,
 };
-let winner: PlayerId | null = null;
+let winner: Victory | null = null;
 
 // 目前行動者的回合上下文（移動點可拆段、行動限一次）
 let ctx: TurnContext = { movePointsLeft: 0, hasActed: false };
@@ -182,9 +187,21 @@ syncTurnContext();
 
 function refreshReachable(): void {
   const currentId = state.turnQueue.currentUnitId();
+  view.relocateTiles = null;
   if (view.selectedUnitId === currentId && currentId) {
     const unit = unitById(state, currentId)!;
     view.reachable = preventingStatus(unit, 'move') ? null : computeReachable(state, unit, ctx.movePointsLeft);
+    if (unit.canRelocate && isPlayerUnit(unit)) {
+      const owner = unit.owner;
+      // 迷霧中的敵人佔著的格子照樣標成可選，否則會洩漏它的位置（實際擺放時才失敗）
+      const hiddenFoe = (p: Pos) => {
+        const u = unitAt(state, p);
+        return !!u && !canSeeUnit(state, owner, u);
+      };
+      view.relocateTiles = new Set(
+        state.map.deployZones[owner].filter((p) => !relocateError(state, unit, p) || hiddenFoe(p)).map(posKey),
+      );
+    }
   } else {
     view.reachable = null;
   }
@@ -331,7 +348,7 @@ function visibleUnitAt(pos: Pos): Unit | undefined {
 }
 
 function afterCommand(): void {
-  winner = annihilationMode.checkVictory(state);
+  winner = mode.checkVictory(state);
   checkHandoff();
   syncTurnContext();
   refreshReachable();
@@ -461,6 +478,14 @@ attachInput(canvas, camera, map, {
       view.selectedUnitId = clicked.id;
       if (clicked.id === currentId && !view.reachable) refreshReachable();
       else if (clicked.id !== currentId) view.reachable = null;
+      return;
+    }
+
+    // 搶奪戰剛復活：點己方部署區的空格改選位置（不耗移動點）
+    if (view.relocateTiles?.has(posKey(pos))) {
+      const result = executeCommand(state, { kind: 'relocate', unitId: currentId, pos }, ctx);
+      if (!result.ok) console.warn(result.error);
+      afterCommand();
       return;
     }
 

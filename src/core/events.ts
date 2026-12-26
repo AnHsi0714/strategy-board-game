@@ -39,6 +39,8 @@ export interface EventPayloads {
   /** 被處決（緊接著發 unitKilled） */
   unitExecuted: { unit: Unit; killer?: Unit };
   unitMoved: { unit: Unit; from: Pos; to: Pos; path: Pos[] };
+  /** 搶奪戰復活後在己方部署區改選位置：是擺放而非移動，不觸發「移動後」被動 */
+  unitRelocated: { unit: Unit; from: Pos; to: Pos };
   tileEntered: { unit: Unit; pos: Pos };
   /** tiles＝實際影響的格子；在所有效果執行完後發出 */
   skillCast: { caster?: Unit; skillId: string; target: Pos | string; tiles: Pos[] };

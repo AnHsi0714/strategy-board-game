@@ -54,7 +54,8 @@ export interface RawMapJson {
   teamSize?: number;
   /** 每方 ban 數；省略＝config.defaultBansPerSide */
   bansPerSide?: number;
-  objectiveSpawns?: [number, number][];
+  /** 搶奪戰目標物的候選生成點，開局隨機擇一（座標用 x／y 欄位，理由同 creepSpawns） */
+  objectiveSpawns?: { x: number; y: number }[];
   /** 野怪生成點（JSON 推不出 tuple 型別，座標用 x／y 欄位） */
   creepSpawns?: { x: number; y: number; creepId: string }[];
   obstacleHp?: number;
@@ -104,7 +105,7 @@ export function loadMap(raw: RawMapJson): MapData {
     height: raw.height,
     tiles,
     deployZones: { A: expandZone(raw.deployZones.A), B: expandZone(raw.deployZones.B) },
-    objectiveSpawns: raw.objectiveSpawns?.map(([x, y]) => ({ x, y })),
+    objectiveSpawns: raw.objectiveSpawns?.map(({ x, y }) => ({ x, y })),
     creepSpawns: raw.creepSpawns?.map((c) => ({ pos: { x: c.x, y: c.y }, creepId: c.creepId })),
     teamSize: raw.teamSize ?? config.defaultTeamSize,
     bansPerSide: raw.bansPerSide ?? config.defaultBansPerSide,
@@ -140,6 +141,16 @@ export interface GameState {
   richRound: Partial<Record<PlayerId, number>>;
   /** 金幣收入紀錄（已套用事件層修正後的實得金額），供「發大財」等依輪次統計 */
   goldLog: GoldRecord[];
+  /** 搶奪攻防戰的目標物（見 modes/ctf.ts）；其他模式沒有 */
+  objective?: Objective;
+}
+
+/** 目標物：有搬運者時跟著搬運者走（pos 為最後落地的位置，搬運中不使用） */
+export interface Objective {
+  pos: Pos;
+  carrierId?: string;
+  /** 各玩家最後一次看見地上目標物的位置；被拿走不會通知另一方，看到原處空了才清掉 */
+  seenAt: Record<PlayerId, Pos | null>;
 }
 
 export interface GoldRecord {
@@ -188,6 +199,11 @@ export function unitAt(state: GameState, pos: Pos): Unit | undefined {
 
 export function unitById(state: GameState, id: string): Unit | undefined {
   return state.units.find((u) => u.id === id);
+}
+
+/** 是否正在搬運目標物（搬運懲罰見 config.carrier*） */
+export function carriesObjective(state: GameState, unit: Unit): boolean {
+  return state.objective?.carrierId === unit.id;
 }
 
 export function aliveUnits(state: GameState, owner?: Side): Unit[] {

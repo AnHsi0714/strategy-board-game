@@ -2,6 +2,7 @@
 
 import type { Dir, Pos } from './grid';
 import type { GameState } from './state';
+import { carriesObjective } from './state';
 import { terrainSpeedModifier } from './terrain/snow';
 import type { LeaderEffectDef, StatModifiers } from './skills/defs';
 import { traitsOf } from './skills/traits';
@@ -89,13 +90,14 @@ export interface Unit {
   /** 中立野怪才有：定義 id 與排定的重生輪（見 creeps.ts） */
   creep?: { defId: string; respawnAtRoundEnd?: number };
   drownCount: number;
-  carryingObjective?: boolean;
   /** 開局位置（復活點） */
   spawnPos: Pos;
   /** 已排定的復活：於此輪結束時復活（見 PassiveSkillDef.reviveOnDeath） */
   pendingRevive?: { atRoundEnd: number; skillId: string };
-  /** 搶奪攻防戰：死亡後於此輪數復活；undefined = 存活或永久死亡 */
+  /** 搶奪攻防戰：死亡後於此輪結束時復活；undefined = 存活或永久死亡 */
   deadUntilRound?: number;
+  /** 搶奪攻防戰：剛復活、本回合還沒行動或移動前，可在己方部署區改選位置（見 relocate 指令） */
+  canRelocate?: boolean;
 }
 
 let unitSeq = 0;
@@ -162,7 +164,7 @@ export function hasShield(u: Unit): boolean {
 /**
  * 最終屬性 = base → 裝備 → 被動 → 狀態 → 地形，疊加順序固定。
  * 裝備、被動（含種族陣容、隊長光環）與狀態的修正由 traitsOf 依序提供。
- * 地形修正：冰 +10 速度、雪 −10/−20/−30（依站立格）。TODO(M10): 搬運目標 −10
+ * 地形修正：冰 +10 速度、雪 −10/−20/−30（依站立格）；搬運目標物再加 carrierSpeedPenalty。
  */
 export function effectiveStats(u: Unit, state: GameState, opts: { forVision?: boolean } = {}): UnitStats {
   const s = { ...u.base };
@@ -191,6 +193,7 @@ export function effectiveStats(u: Unit, state: GameState, opts: { forVision?: bo
   }
   for (const [k, v] of Object.entries(pct) as [keyof StatModifiers, number][]) s[k] = Math.round(s[k] * (1 + v / 100));
   s.speed += terrainSpeedModifier(state, u.pos);
+  if (carriesObjective(state, u)) s.speed += state.config.carrierSpeedPenalty;
 
   s.maxHp = Math.max(1, s.maxHp);
   s.pAtk = Math.max(0, s.pAtk);

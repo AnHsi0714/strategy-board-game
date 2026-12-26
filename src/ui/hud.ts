@@ -22,6 +22,8 @@ import { raceDef } from '../data/races';
 import { terrainThumb } from '../render/terrainArt';
 import { TEAM_NAMES, unitPortrait } from '../render/unitArt';
 import { itemsPanelHtml } from './shop';
+import { modeStatusHtml } from './modeStatus';
+import type { Victory } from '../core/modes/mode';
 
 export interface HudCallbacks {
   onEndTurn(): void;
@@ -50,7 +52,7 @@ export interface HudFrame {
   canAct: boolean;
   /** 滑鼠所在格（顯示地形資訊） */
   hoverPos: Pos | null;
-  winner: PlayerId | null;
+  winner: Victory | null;
 }
 
 export interface Hud {
@@ -245,7 +247,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
   container.innerHTML = `
     <header class="hud-header">
       <h2>戰棋遊戲</h2>
-      <span class="version">M9 · 戰場技能</span>
+      <span class="version">M10 · 遊戲模式</span>
     </header>
     <div class="round-row">
       <div id="hud-round"></div>
@@ -255,6 +257,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
         <span id="hud-fog-label"></span>
       </label>
     </div>
+    <div id="hud-mode" class="mode-status"></div>
     <section class="panel" id="hud-unit"></section>
     <section class="panel">
       <h3>技能</h3>
@@ -283,6 +286,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
   endBtn.addEventListener('click', () => callbacks.onEndTurn());
 
   const roundEl = container.querySelector<HTMLElement>('#hud-round')!;
+  const modeEl = container.querySelector<HTMLElement>('#hud-mode')!;
   const unitEl = container.querySelector<HTMLElement>('#hud-unit')!;
   const skillsEl = container.querySelector<HTMLElement>('#hud-skills')!;
   const itemsEl = container.querySelector<HTMLElement>('#hud-items')!;
@@ -323,7 +327,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
   });
 
   // 每幀重設 innerHTML 會打斷點擊，內容沒變就不動 DOM
-  const last = { round: '', unit: '', skills: '', items: '', field: '', order: '', tile: '' };
+  const last = { round: '', mode: '', unit: '', skills: '', items: '', field: '', order: '', tile: '' };
   const setHtml = (el: HTMLElement, key: keyof typeof last, html: string) => {
     if (last[key] !== html) {
       el.innerHTML = html;
@@ -336,7 +340,9 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
       const currentId = state.turnQueue.currentUnitId();
       const current = currentId ? unitById(state, currentId) : undefined;
       const roundHtml = frame.winner
-        ? `<span class="winner team-${frame.winner}">${TEAM_NAMES[frame.winner]}獲勝！</span>`
+        ? frame.winner.winner === 'draw'
+          ? '<span class="winner">平手！</span>'
+          : `<span class="winner team-${frame.winner.winner}">${TEAM_NAMES[frame.winner.winner]}獲勝！</span>`
         : `<span class="round-badge">第 ${state.round} 輪</span>${
             current ? `<span class="turn-of team-${current.owner}">${TEAM_NAMES[current.owner]}・${current.name}</span>` : ''
           }`;
@@ -348,6 +354,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
       // 迷霧開啟時以目前行動方的視角只列我方，避免熱座時洩漏敵方速度與順位。
       const viewer = current ? playerOwner(current) : undefined;
       const hideEnemies = !state.config.debugFullVision && !frame.winner && viewer !== undefined;
+      setHtml(modeEl, 'mode', modeStatusHtml(state, hideEnemies && viewer !== undefined ? viewer : null));
       const toUnits = (ids: string[]) =>
         ids
           .map((id) => unitById(state, id))

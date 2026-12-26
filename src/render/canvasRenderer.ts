@@ -20,6 +20,9 @@ import type { FxLayer } from './animations';
 import { drawTerrainAnim, drawTerrainBase, hash2 } from './terrainArt';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isAquatic } from '../core/terrain/water';
+import type { Victory } from '../core/modes/mode';
+import { inSafeZone, nextShrinkRound, safeZone } from '../core/modes/annihilation';
+import { objectiveCarrier, objectiveShownTo } from '../core/modes/ctf';
 import { TEAM_NAMES, TEAM_PALETTES, drawStatusPips, drawToken, drawTokenShadow, drawUnitBars, roundRect } from './unitArt';
 
 /** 純 UI 層的暫態（選取、hover、預覽），與核心狀態分離 */
@@ -33,7 +36,9 @@ export interface ViewState {
   skillArea: { tiles: Set<string>; targets: Pos[] } | null;
   /** 目前行動者本回合還能普攻（顯示可攻擊目標準星） */
   canAttack: boolean;
-  winner: PlayerId | null;
+  /** 搶奪戰剛復活的角色可改選位置的部署區格子 */
+  relocateTiles: Set<string> | null;
+  winner: Victory | null;
 }
 
 export class CanvasRenderer {
@@ -144,6 +149,52 @@ export class CanvasRenderer {
 
     // ── 戰爭迷霧 ──
     if (viewer && visible) this.drawFogOfWar(state, visible, state.explored[viewer], t);
+
+    // ── 殲滅戰縮圈：圈外染紅；本輪結束就要縮的下一圈以虛線預告（全場公開資訊，不受迷霧影響） ──
+    if (state.modeId === 'annihilation') {
+      const zone = safeZone(state);
+      if (zone) {
+        ctx.fillStyle = `rgba(200,40,30,${0.2 + 0.05 * Math.sin(t * 2)})`;
+        const inside = new Set<string>();
+        for (let y = 0; y < state.map.height; y++) {
+          for (let x = 0; x < state.map.width; x++) {
+            if (inSafeZone(zone, { x, y })) {
+              inside.add(posKey({ x, y }));
+              continue;
+            }
+            const { x: sx, y: sy } = this.camera.tileToScreen({ x, y });
+            ctx.fillRect(sx, sy, ts, ts);
+          }
+        }
+        this.strokePerimeter(inside, 'rgba(255,110,90,0.95)', 2, 0);
+      }
+      if (nextShrinkRound(state) === state.round) {
+        const next = safeZone(state, state.round + 1);
+        const keys = new Set<string>();
+        for (let y = 0; y < state.map.height; y++)
+          for (let x = 0; x < state.map.width; x++) if (inSafeZone(next, { x, y })) keys.add(posKey({ x, y }));
+        ctx.setLineDash([6, 4]);
+        this.strokePerimeter(keys, 'rgba(255,190,90,0.95)', 2, 2);
+        ctx.setLineDash([]);
+      }
+    }
+
+    // ── 搶奪戰：可改選的復活位置 ──
+    if (view.relocateTiles) {
+      ctx.fillStyle = `rgba(120,230,140,${0.18 + 0.06 * Math.sin(t * 3)})`;
+      for (const key of view.relocateTiles) {
+        const { x: sx, y: sy } = this.camera.tileToScreen(parseKey(key));
+        ctx.fillRect(sx, sy, ts, ts);
+      }
+      this.strokePerimeter(view.relocateTiles, 'rgba(160,255,170,0.9)', 2, 1.5);
+    }
+
+    // ── 搶奪戰：地上的目標物（看不見的格子依記憶顯示，被拿走也不會知道） ──
+    const groundObjective = objectiveShownTo(state, viewer);
+    if (groundObjective) {
+      const { x: sx, y: sy } = this.camera.tileToScreen(groundObjective);
+      this.drawObjective(sx + ts / 2, sy + ts * 0.55, ts * 0.22, t, isVisible(groundObjective) ? 1 : 0.55);
+    }
 
     // ── 持續區域：偵查視野只給施放方看；其餘只畫看得見的格子 ──
     for (const zone of state.zones) {
@@ -285,6 +336,7 @@ export class CanvasRenderer {
         stats.maxEnergy > 0 ? u.energy / stats.maxEnergy : 0,
         shieldMax > 0 ? (u.pShield + u.mShield) / shieldMax : 0,
       );
+      if (objectiveCarrier(state)?.id === u.id) this.drawObjective(cx + r * 0.85, cy - r * 0.75, ts * 0.13, t, 1);
       if (current && u.owner !== current.owner) this.drawWeakSides(cx, baseY, weakSidesKnown(state, playerOwner(current), u));
       if (isCurrent) {
         // 頭頂跳動箭頭
@@ -375,7 +427,9 @@ export class CanvasRenderer {
     if (view.winner) {
       ctx.fillStyle = 'rgba(5,8,14,0.55)';
       ctx.fillRect(0, 0, this.width, this.height);
-      this.drawBanner(`${TEAM_NAMES[view.winner]}獲勝！`, '對方全軍覆沒', TEAM_PALETTES[view.winner].light, 0.5, 0.6);
+      const w = view.winner.winner;
+      if (w === 'draw') this.drawBanner('平手！', view.winner.reason, '#e8e8e8', 0.5, 0.6);
+      else this.drawBanner(`${TEAM_NAMES[w]}獲勝！`, view.winner.reason, TEAM_PALETTES[w].light, 0.5, 0.6);
     }
 
     // 邊緣暗角
@@ -405,6 +459,35 @@ export class CanvasRenderer {
       if (!keys.has(posKey({ x: p.x + 1, y: p.y }))) { ctx.moveTo(r, sy); ctx.lineTo(r, sy + ts); }
     }
     ctx.stroke();
+  }
+
+  /** 目標物：發光的金色晶石 */
+  private drawObjective(cx: number, cy: number, r: number, t: number, alpha: number): void {
+    const { ctx } = this;
+    const bob = Math.sin(t * 2.5) * r * 0.15;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const glow = ctx.createRadialGradient(cx, cy + bob, 0, cx, cy + bob, r * 2);
+    glow.addColorStop(0, 'rgba(255,220,100,0.55)');
+    glow.addColorStop(1, 'rgba(255,220,100,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(cx - r * 2, cy + bob - r * 2, r * 4, r * 4);
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + bob - r * 1.3);
+    ctx.lineTo(cx + r * 0.8, cy + bob);
+    ctx.lineTo(cx, cy + bob + r * 1.1);
+    ctx.lineTo(cx - r * 0.8, cy + bob);
+    ctx.closePath();
+    const fill = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+    fill.addColorStop(0, '#fff6c0');
+    fill.addColorStop(0.5, '#ffc93a');
+    fill.addColorStop(1, '#c07a10');
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(70,40,0,0.9)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawBrackets(pos: Pos, color: string, len: number, width: number): void {

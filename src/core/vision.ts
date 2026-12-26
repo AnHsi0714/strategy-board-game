@@ -112,7 +112,7 @@ function trueSightOf(state: GameState, owner: PlayerId): Set<string> {
 }
 
 /** 玩家真實看得見的格子：所有存活單位視野與己方偵查區域的聯集 */
-function realTeamVision(state: GameState, owner: PlayerId): Set<string> {
+export function realTeamVision(state: GameState, owner: PlayerId): Set<string> {
   const out = new Set<string>();
   for (const u of aliveUnits(state, owner)) {
     for (const key of visibleTiles(state, u)) out.add(key);
@@ -172,6 +172,7 @@ export function registerVisionMemory(state: GameState): void {
   state.events.on('unitTurnEnd', update);
   state.events.on('unitMoved', update);
   state.events.on('unitPushed', update);
+  state.events.on('unitRelocated', update);
   state.events.on('tileChanged', update);
   state.events.on('obstacleDamaged', update);
   state.events.on('skillCast', update);

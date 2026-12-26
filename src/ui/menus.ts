@@ -1,7 +1,7 @@
-// 開戰前的選角畫面：ban pick（公開進行，雙方都看得到），選完後雙方輪流在換手遮蔽下
+// 開戰前的畫面：先選遊玩模式，再進選角。選角為 ban pick（公開進行，雙方都看得到），選完後雙方輪流在換手遮蔽下
 // 秘密指定隊長與每名角色配備的戰場技能。
 // 只負責介面；選角規則在 core/draft.ts。
-// TODO(M11): 主選單、模式與地圖選擇。
+// TODO(M11): 主選單、地圖選擇。
 
 import type { UnitStats, PlayerId } from '../core/unit';
 import { createDraft, currentStep, draftChoose, isTaken, type Draft } from '../core/draft';
@@ -9,6 +9,71 @@ import { skillDef, type LeaderEffectDef } from '../core/skills/defs';
 import { raceDef } from '../data/races';
 import { TEAM_NAMES, unitPortrait } from '../render/unitArt';
 import type { Handoff } from './handoff';
+import type { GameState } from '../core/state';
+import type { GameConfig } from '../data/config';
+
+type ModeId = GameState['modeId'];
+
+export interface ModeSelectOptions {
+  config: GameConfig;
+  /** 地圖沒有目標點時無法玩搶奪攻防戰 */
+  ctfAvailable: boolean;
+}
+
+function modeCards(opts: ModeSelectOptions): { id: ModeId; name: string; lines: string[]; disabled?: string }[] {
+  const c = opts.config;
+  return [
+    {
+      id: 'annihilation',
+      name: '殲滅戰',
+      lines: [
+        '擊敗對方全員即獲勝。',
+        `第 ${c.shrinkStartRound} 輪結束開始縮圈，之後每 ${c.shrinkInterval} 輪縮一圈。`,
+        `圈外角色每輪結束受到 ${c.outsideZoneDamage} 點真實傷害。`,
+      ],
+    },
+    {
+      id: 'ctf',
+      name: '搶奪攻防戰',
+      lines: [
+        '把地圖上的目標物搬回己方部署區即獲勝。',
+        `搬運者速度 ${c.carrierSpeedPenalty}、每步 +${c.carrierStepExtraCost}、技能能量 ×${c.carrierEnergyCostMult}，死亡才會掉落。`,
+        `陣亡後經過 ${c.respawnRounds} 輪於己方部署區復活。`,
+      ],
+      disabled: opts.ctfAvailable ? undefined : '此地圖沒有設定目標點',
+    },
+  ];
+}
+
+/** 選角前先選遊玩模式（雙方共用同一畫面，公開進行） */
+export function runModeSelectScreen(root: HTMLElement, opts: ModeSelectOptions): Promise<ModeId> {
+  const el = document.createElement('div');
+  el.id = 'draft';
+  const cards = modeCards(opts)
+    .map(
+      (m) => `
+      <button class="mode-card" data-mode="${m.id}"${m.disabled ? ' disabled' : ''}>
+        <span class="mode-card-name">${m.name}</span>
+        <ul>${m.lines.map((l) => `<li>${l}</li>`).join('')}</ul>
+        ${m.disabled ? `<span class="mode-card-off">${m.disabled}</span>` : ''}
+      </button>`,
+    )
+    .join('');
+  el.innerHTML = `
+    <header class="draft-header"><h1>選擇遊玩模式</h1></header>
+    <div class="mode-grid">${cards}</div>`;
+  root.appendChild(el);
+  return new Promise((resolve) => {
+    el.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-mode]');
+      if (!btn || btn.disabled) return;
+      const id = btn.dataset.mode;
+      if (id !== 'annihilation' && id !== 'ctf') return;
+      el.remove();
+      resolve(id);
+    });
+  });
+}
 
 export interface DraftCharacter {
   id: string;

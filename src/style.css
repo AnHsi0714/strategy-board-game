@@ -206,6 +206,19 @@ body {
 .winner.team-A { color: var(--team-a); text-shadow: 0 0 10px rgba(90, 169, 255, 0.6); }
 .winner.team-B { color: var(--team-b); text-shadow: 0 0 10px rgba(255, 106, 92, 0.6); }
 
+/* 模式狀態列 */
+.mode-status {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.mode-status .mode-name {
+  font-weight: 700;
+  color: #ffe69a;
+  margin-right: 6px;
+}
+.mode-status .warn { color: #ff8a5c; }
+
 /* 迷霧開關 */
 .fog-toggle {
   display: flex;
@@ -591,6 +604,23 @@ kbd {
     var(--bg);
 }
 .draft-header { text-align: center; margin-bottom: 16px; }
+
+.mode-grid { display: flex; justify-content: center; flex-wrap: wrap; gap: 16px; margin-top: 24px; }
+.mode-card {
+  width: 300px;
+  padding: 18px 20px;
+  text-align: left;
+  color: var(--text);
+  background: linear-gradient(180deg, #2f3846, #262d38);
+  border: 1px solid #3c4554;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.mode-card:hover:not(:disabled) { border-color: var(--gold); box-shadow: 0 0 12px rgba(255, 217, 102, 0.35); }
+.mode-card:disabled { opacity: 0.4; cursor: not-allowed; }
+.mode-card-name { display: block; font-size: 20px; font-weight: 800; color: var(--gold); margin-bottom: 8px; }
+.mode-card ul { list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.mode-card-off { display: block; margin-top: 8px; font-size: 12px; color: #ff9a8a; }
 .draft-header h1 { font-size: 24px; font-weight: 800; letter-spacing: 1px; }
 .draft-header h1 small { margin-left: 10px; font-size: 13px; font-weight: 400; color: var(--muted); }
 .draft-header .team-A { color: var(--team-a); margin-right: 6px; }

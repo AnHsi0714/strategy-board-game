@@ -105,9 +105,14 @@ function executeThreshold(state: GameState, source: Unit, target: Unit): number 
   return undefined;
 }
 
+/** 被會處決自己的敵人（如光明帝皇之於闇黑族）擊殺的單位無法復活，含搶奪戰的復活 */
+export function revivalBlocked(state: GameState, unit: Unit, killer?: Unit): boolean {
+  return !!killer && executeThreshold(state, killer, unit) !== undefined;
+}
+
 /** 陣亡時若有可用的死後復活被動，排定復活的輪數並用掉一次 */
 function scheduleRevive(state: GameState, unit: Unit, killer?: Unit): void {
-  if (killer && executeThreshold(state, killer, unit) !== undefined) return;
+  if (revivalBlocked(state, unit, killer)) return;
   for (const inst of unit.skills) {
     const def = skillDef(inst.skillId);
     if (def.kind !== 'passive' || !def.reviveOnDeath || inst.chargesLeft === 0) continue;
@@ -239,7 +244,7 @@ export function registerPassives(state: GameState): void {
     syncPresenceStatuses(s);
   };
   scan(undefined, state);
-  for (const ev of ['roundStart', 'beforeTurnStart', 'unitTurnStart', 'unitTurnEnd', 'unitMoved', 'unitPushed', 'tileChanged', 'skillCast', 'beforeBasicAttack', 'unitKilled', 'unitRevived'] as const) {
+  for (const ev of ['roundStart', 'beforeTurnStart', 'unitTurnStart', 'unitTurnEnd', 'unitMoved', 'unitPushed', 'unitRelocated', 'tileChanged', 'skillCast', 'beforeBasicAttack', 'unitKilled', 'unitRevived'] as const) {
     state.events.on(ev, scan);
   }
 }

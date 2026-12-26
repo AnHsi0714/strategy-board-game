@@ -4,7 +4,7 @@
 import type { Pos } from '../grid';
 import { manhattan } from '../grid';
 import type { GameState } from '../state';
-import { tileAt, unitAt, unitById } from '../state';
+import { carriesObjective, tileAt, unitAt, unitById } from '../state';
 import { damageFortress, fortressAt } from '../fortress';
 import type { Unit } from '../unit';
 import { isAlive, playerOwner } from '../unit';
@@ -32,8 +32,10 @@ function leaps(def: ActiveSkillDef): boolean {
 /** 施放者目前施放此技能要付的能量與生命 */
 export function skillCost(state: GameState, caster: Unit, def: ActiveSkillDef): { energy: number; hp: number } {
   const mult = def.costMult && conditionMet(state, def.costMult.condition, caster) ? def.costMult.mult : 1;
-  // TODO(M10): 搬運目標時能量消耗 ×carrierEnergyCostMult
-  return { energy: def.cost * mult, hp: (def.hpCost ?? 0) * mult };
+  const energy = def.cost * mult;
+  // 搬運懲罰只加在能量上；倍率後的小數無條件進位
+  const carried = carriesObjective(state, caster) ? Math.ceil(energy * state.config.carrierEnergyCostMult) : energy;
+  return { energy: carried, hp: (def.hpCost ?? 0) * mult };
 }
 
 /** 不論目標為何，此技能目前無法施放的原因；可施放則為 null */

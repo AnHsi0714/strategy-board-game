@@ -19,6 +19,7 @@ import { endStatus } from './skills/effects';
 import { skillDef, statusDef } from './skills/defs';
 import { isStealthed, preventingStatus } from './skills/traits';
 import { canSee, canSeeUnit } from './vision';
+import { relocateUnit } from './modes/ctf';
 
 export type Command =
   | { kind: 'move'; unitId: string; path: Pos[] }
@@ -32,6 +33,8 @@ export type Command =
   /** 買賣裝備：限自己的回合、站在己方部署區內，不耗行動 */
   | { kind: 'buyItem'; unitId: string; itemId: string }
   | { kind: 'sellItem'; unitId: string; slot: number }
+  /** 搶奪戰復活後、第一次移動或行動前，在己方部署區改選位置（不耗移動點） */
+  | { kind: 'relocate'; unitId: string; pos: Pos }
   | { kind: 'endTurn'; unitId: string };
 
 export interface CommandResult {
@@ -184,6 +187,14 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
       const unit = actingUnit(state, cmd.unitId);
       if (!unit) return { ok: false, error: '單位不存在或已陣亡' };
       const error = cmd.kind === 'buyItem' ? buyItem(state, unit, cmd.itemId) : sellItem(state, unit, cmd.slot);
+      return error ? { ok: false, error } : { ok: true };
+    }
+
+    case 'relocate': {
+      const unit = actingUnit(state, cmd.unitId);
+      if (!unit) return { ok: false, error: '單位不存在或已陣亡' };
+      if (!inBounds(cmd.pos, state.map.width, state.map.height)) return { ok: false, error: '座標出界' };
+      const error = relocateUnit(state, unit, cmd.pos);
       return error ? { ok: false, error } : { ok: true };
     }
 
