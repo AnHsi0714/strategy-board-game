@@ -42,7 +42,7 @@ function start(units: Unit[], rows = OPEN, leaders: GameState['leaders'] = {}): 
 }
 
 function run(state: GameState, cmd: Command) {
-  return executeCommand(state, cmd, { movePointsLeft: 9, hasActed: false });
+  return executeCommand(state, cmd, { movePointsLeft: 9 });
 }
 
 /** 結束回合直到再次輪到該單位 */

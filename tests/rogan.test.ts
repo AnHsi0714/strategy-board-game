@@ -43,7 +43,7 @@ function start(units: Unit[], rows = OPEN, leaders: GameState['leaders'] = {}): 
   return state;
 }
 
-const freshCtx = (): TurnContext => ({ movePointsLeft: 9, hasActed: false });
+const freshCtx = (): TurnContext => ({ movePointsLeft: 9 });
 const run = (state: GameState, cmd: Command, ctx = freshCtx()) => executeCommand(state, cmd, ctx);
 const cast = (state: GameState, unit: Unit, skillId: string, target: Pos | string, ctx = freshCtx()) =>
   run(state, { kind: 'skill', unitId: unit.id, skillId, target }, ctx);
@@ -129,13 +129,12 @@ describe('羅剛：精密分析', () => {
 });
 
 describe('羅剛：燃燒自我', () => {
-  it('施放即第 1 階段並換成兩個提升鈕；提升不耗行動，同回合再次提升消耗加倍，階段取代不疊加', () => {
+  it('施放即第 1 階段並換成兩個提升鈕；同回合再次提升消耗加倍，階段取代不疊加', () => {
     const hero = rogan('A', { x: 0, y: 0 });
     const foe = foeAt({ x: 8, y: 8 });
     const state = start([hero, foe]);
     const ctx = freshCtx();
     expect(cast(state, hero, 'burnSelf', hero.pos, ctx).ok).toBe(true);
-    expect(ctx.hasActed).toBe(true);
     expect(hero.energy).toBe(80);
     expect(has(hero, 'burnStage1')).toBe(true);
     expect(effectiveStats(hero, state).pAtk).toBe(7 + 3);
@@ -203,7 +202,6 @@ describe('羅剛：斧首墜地', () => {
     const state = start([hero, landed, near, far]);
     const ctx = freshCtx();
     expect(cast(state, hero, 'axeDrop', landed.pos, ctx).ok).toBe(true);
-    expect(ctx.hasActed).toBe(true);
     expect(hero.pos).toEqual({ x: 4, y: 4 });
     expect(landed.pos).toEqual({ x: 5, y: 4 });
     expect(landed.hp).toBe(1000 - 8 - 4);
@@ -266,7 +264,7 @@ describe('羅剛：隊長效果', () => {
     expect(has(mage, 'axeFury')).toBe(false);
   });
 
-  it('不耗行動的提升階段不算施放主動技', () => {
+  it('提升階段不算施放主動技', () => {
     const hero = rogan('A', { x: 0, y: 0 });
     const state = start([hero, foeAt({ x: 8, y: 8 })], OPEN, { A: hero.id });
     cast(state, hero, 'burnSelf', hero.pos);

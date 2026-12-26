@@ -22,7 +22,7 @@ function setup(units: Unit[], creepSpawns: { pos: Pos; creepId: string }[] = [],
   return state;
 }
 
-const freshTurn = (): TurnContext => ({ movePointsLeft: 3, hasActed: false });
+const freshTurn = (): TurnContext => ({ movePointsLeft: 3 });
 
 function creepOf(state: GameState): Unit {
   const creep = state.units.find((u) => u.owner === 'neutral');
@@ -45,7 +45,7 @@ describe('裝備', () => {
     expect(stats.vision).toBe(5);
   });
 
-  it('自己的回合站在己方部署區可購買，扣金幣且不耗行動', () => {
+  it('自己的回合站在己方部署區可購買，扣金幣', () => {
     const a = makeUnit('A', { x: 0, y: 1 });
     const state = setup([a]);
     a.gold = 200;
@@ -53,7 +53,6 @@ describe('裝備', () => {
     expect(executeCommand(state, { kind: 'buyItem', unitId: a.id, itemId: 'sword' }, ctx)).toEqual({ ok: true });
     expect(a.gold).toBe(50);
     expect(a.items).toEqual(['sword']);
-    expect(ctx.hasActed).toBe(false);
   });
 
   it('不在己方部署區、不是自己的回合都不能購買', () => {

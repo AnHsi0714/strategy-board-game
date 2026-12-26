@@ -207,7 +207,7 @@ export function registerPassives(state: GameState): void {
   });
   state.events.on('skillCast', ({ caster, skillId }, s) => {
     const def = skillDef(skillId);
-    if (def.kind === 'active' && def.freeAction) return;
+    if (def.kind === 'active' && def.noCastTrigger) return;
     if (caster && isAlive(caster)) runTriggers(s, 'skillCast', caster);
   });
   state.events.on('unitTurnStart', ({ unit }, s) => runTriggers(s, 'turnStart', unit));

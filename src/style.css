@@ -297,7 +297,6 @@ body {
   background: #2a3240;
 }
 .chip-move { color: #a8d8ff; }
-.chip-done { color: #c0c6d0; background: #3a3030; }
 .chip-race { color: #c8d0dc; }
 .chip-warn { color: #ffd0a0; background: #4a2e1a; }
 .chip-buff { color: #b0f0c0; background: #1e3d2a; }

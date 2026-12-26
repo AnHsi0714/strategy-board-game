@@ -48,7 +48,7 @@ function start(units: Unit[], rows = BIG, leaders: GameState['leaders'] = {}): G
   return state;
 }
 
-const freshCtx = (): TurnContext => ({ movePointsLeft: 9, hasActed: false });
+const freshCtx = (): TurnContext => ({ movePointsLeft: 9 });
 const run = (state: GameState, cmd: Command, ctx = freshCtx()) => executeCommand(state, cmd, ctx);
 const cast = (state: GameState, unit: Unit, skillId: string, target: Pos | string, ctx = freshCtx()) =>
   run(state, { kind: 'skill', unitId: unit.id, skillId, target }, ctx);
@@ -199,7 +199,7 @@ describe('光明帝皇：光明堡壘', () => {
 });
 
 describe('光明帝皇：固若金湯', () => {
-  it('需要堡壘；不耗行動，同一回合第 n 次施放給 +10×n，各持續 3 回合', () => {
+  it('需要堡壘；同一回合第 n 次施放給 +10×n，各持續 3 回合', () => {
     const hero = spawn('lightEmperor', 'A', CENTER);
     const foe = foeAt({ x: 12, y: 6 });
     const state = start([hero, foe]);

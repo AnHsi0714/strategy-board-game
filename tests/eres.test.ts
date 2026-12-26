@@ -44,7 +44,7 @@ function start(units: Unit[], rows = BIG, leaders: GameState['leaders'] = {}): G
   return state;
 }
 
-const freshCtx = (): TurnContext => ({ movePointsLeft: 9, hasActed: false });
+const freshCtx = (): TurnContext => ({ movePointsLeft: 9 });
 const run = (state: GameState, cmd: Command, ctx = freshCtx()) => executeCommand(state, cmd, ctx);
 const cast = (state: GameState, unit: Unit, skillId: string, target: Pos | string, ctx = freshCtx()) =>
   run(state, { kind: 'skill', unitId: unit.id, skillId, target }, ctx);
@@ -102,7 +102,7 @@ describe('艾雷斯：靈霧延滯', () => {
 
     nextTurnOf(state, corner);
     expect(movePoints(corner, state)).toBe(1.5);
-    const moved = run(state, { kind: 'move', unitId: corner.id, path: [{ x: 5, y: 3 }, { x: 5, y: 4 }] }, { movePointsLeft: 1.5, hasActed: false });
+    const moved = run(state, { kind: 'move', unitId: corner.id, path: [{ x: 5, y: 3 }, { x: 5, y: 4 }] }, { movePointsLeft: 1.5 });
     expect(moved.ok).toBe(true);
     expect(hasStatus(corner, 'mistbound')).toBe(false);
     expect(effectiveStats(corner, state).speed).toBe(10);

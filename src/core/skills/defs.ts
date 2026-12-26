@@ -155,8 +155,8 @@ export interface ActiveSkillDef extends SkillBase, TraitDef {
   costMult?: { condition: ConditionDef; mult: number };
   /** 施放者須符合此條件才能施放 */
   requires?: ConditionDef;
-  /** 不佔本回合的行動（普攻／主動技擇一），已行動後仍可使用；也不觸發「施放主動技後」的特性 */
-  freeAction?: boolean;
+  /** 不觸發「施放主動技後」的特性（例如提升燃燒階段只是推進既有效果，不算另一次施放） */
+  noCastTrigger?: boolean;
   targeting: TargetingDef;
   effects: EffectDef[];
 }

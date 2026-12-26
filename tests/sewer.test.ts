@@ -8,7 +8,7 @@ import { endUnitTurn, startNextRound } from '../src/core/turnOrder';
 import { visibleTiles } from '../src/core/vision';
 import { makeState, makeUnit } from './helpers';
 
-const ctx = (): TurnContext => ({ movePointsLeft: 3, hasActed: false });
+const ctx = (): TurnContext => ({ movePointsLeft: 3 });
 
 describe('下水道地形', () => {
   it('汙水比照水：非適水性角色整輪結束時待在汙水裡會落水扣血', () => {

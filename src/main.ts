@@ -163,8 +163,8 @@ const view: ViewState = {
 };
 let winner: Victory | null = null;
 
-// 目前行動者的回合上下文（移動點可拆段、行動限一次）
-let ctx: TurnContext = { movePointsLeft: 0, hasActed: false };
+// 目前行動者的回合上下文（移動點可拆段）
+let ctx: TurnContext = { movePointsLeft: 0 };
 let ctxUnitId: string | null = null;
 let ctxRound = 0;
 
@@ -208,7 +208,7 @@ function syncTurnContext(): void {
     ctxRound = state.round;
     const unit = currentId ? unitById(state, currentId) : undefined;
     // 被「我的回合」中斷的角色接續時，沿用中斷當下的移動點與行動狀態
-    ctx = state.turnQueue.resumeContext() ?? { movePointsLeft: unit ? movePoints(unit, state) : 0, hasActed: false };
+    ctx = state.turnQueue.resumeContext() ?? { movePointsLeft: unit ? movePoints(unit, state) : 0 };
     // 大地圖上輪到的角色可能在畫面外
     if (unit) camera.centerOn(unit.pos);
     view.selectedUnitId = currentId;
@@ -387,7 +387,7 @@ function afterCommand(): void {
   refreshReachable();
 }
 
-/** 買賣裝備：只影響目前行動者，不耗行動 */
+/** 買賣裝備：只影響目前行動者 */
 function runShopCommand(build: (unitId: string) => Command): void {
   if (inputLocked()) return;
   const currentId = state.turnQueue.currentUnitId();
@@ -592,7 +592,7 @@ function frame(now: number): void {
   fx.update(dt);
   refreshSkillArea();
   const actor = ctxUnitId ? unitById(state, ctxUnitId) : undefined;
-  view.canAttack = !winner && !ctx.hasActed && !!actor && !attackBlockReason(actor);
+  view.canAttack = !winner && !!actor && !attackBlockReason(actor);
   view.winner = winner;
   renderer.render(state, view);
   const inspected = view.selectedUnitId ? unitById(state, view.selectedUnitId) : undefined;
@@ -601,7 +601,7 @@ function frame(now: number): void {
     movePointsLeft: view.selectedUnitId === ctxUnitId ? ctx.movePointsLeft : null,
     pendingSkillId,
     pendingField: pendingField !== null,
-    canAct: !winner && view.selectedUnitId === ctxUnitId && !ctx.hasActed,
+    canAct: !winner && view.selectedUnitId === ctxUnitId,
     hoverPos: view.hover,
     winner,
   });

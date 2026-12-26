@@ -16,7 +16,7 @@ import { buyItem, sellItem } from './economy';
 import { castFieldSkill } from './fieldSkills';
 import { castSkill } from './skills/skillSystem';
 import { endStatus } from './skills/effects';
-import { skillDef, statusDef } from './skills/defs';
+import { statusDef } from './skills/defs';
 import { isStealthed, preventingStatus } from './skills/traits';
 import { canSee, canSeeUnit } from './vision';
 import { relocateUnit } from './modes/ctf';
@@ -29,9 +29,9 @@ export type Command =
   | { kind: 'skill'; unitId: string; skillId: string; target: Pos | string }
   /** 戰場技能：unitId 為配備者；targetId／pos 依技能需要的目標填入（見 FieldSkillDef.target） */
   | { kind: 'fieldSkill'; unitId: string; targetId?: string; pos?: Pos }
-  /** 提前結束隱身，不耗行動 */
+  /** 提前結束隱身 */
   | { kind: 'endStealth'; unitId: string }
-  /** 買賣裝備：限自己的回合、站在己方部署區內，不耗行動 */
+  /** 買賣裝備：限自己的回合、站在己方部署區內 */
   | { kind: 'buyItem'; unitId: string; itemId: string }
   | { kind: 'sellItem'; unitId: string; slot: number }
   /** 搶奪戰復活後、第一次移動或行動前，在己方部署區改選位置（不耗移動點） */
@@ -45,10 +45,12 @@ export interface CommandResult {
   error?: string;
 }
 
-/** 本回合的行動狀態（移動可拆段：走幾步→行動→再走剩餘步數） */
+/**
+ * 本回合的行動狀態。移動可拆段，中間穿插普攻與主動技；普攻與主動技不限次數，
+ * 只受能量（普攻耗能、技能消耗）與技能 CD、使用次數限制
+ */
 export interface TurnContext {
   movePointsLeft: number;
-  hasActed: boolean; // 普攻或主動技擇一
 }
 
 /** 不論目標為何，此單位目前無法普攻的原因；可普攻則為 null */
@@ -117,7 +119,6 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
       const target = unitById(state, cmd.targetId);
       if (!unit) return { ok: false, error: '單位不存在或已陣亡' };
       if (!target || !isAlive(target)) return { ok: false, error: '目標不存在或已陣亡' };
-      if (ctx.hasActed) return { ok: false, error: '本回合已行動' };
       const blocked = attackBlockReason(unit);
       if (blocked) return { ok: false, error: blocked };
       if (effectiveStats(unit, state).atkRange <= 0) return { ok: false, error: '此單位無法攻擊' };
@@ -127,7 +128,6 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
       if (!canSeeUnit(state, unit.owner, target)) return { ok: false, error: '看不見目標' };
       unit.energy -= unit.attackCost;
       basicAttack(state, unit, target);
-      ctx.hasActed = true;
       // 可能被野怪反擊致死，輪到死者會卡住流程
       if (!isAlive(unit)) endUnitTurn(state);
       return { ok: true };
@@ -136,7 +136,6 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
     case 'attackTile': {
       const unit = actingUnit(state, cmd.unitId);
       if (!unit) return { ok: false, error: '單位不存在或已陣亡' };
-      if (ctx.hasActed) return { ok: false, error: '本回合已行動' };
       const blocked = attackBlockReason(unit);
       if (blocked) return { ok: false, error: blocked };
       if (!inBounds(cmd.pos, state.map.width, state.map.height)) return { ok: false, error: '座標出界' };
@@ -152,19 +151,13 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
       unit.energy -= unit.attackCost;
       if (fortress) attackFortress(state, unit, fortress, cmd.pos);
       else attackObstacle(state, unit, cmd.pos);
-      ctx.hasActed = true;
       return { ok: true };
     }
 
     case 'skill': {
       const unit = actingUnit(state, cmd.unitId);
       if (!unit) return { ok: false, error: '單位不存在或已陣亡' };
-      // 先確認持有再查定義：不存在的技能 id 應回報錯誤而不是丟例外
-      const def = unit.skills.some((s) => s.skillId === cmd.skillId) ? skillDef(cmd.skillId) : undefined;
-      const free = def?.kind === 'active' && !!def.freeAction;
-      if (ctx.hasActed && !free) return { ok: false, error: '本回合已行動' };
       const result = castSkill(state, unit, cmd.skillId, cmd.target);
-      if (result.ok && !free) ctx.hasActed = true;
       // 技能效果可能作用於自己而致死，輪到死者會卡住流程
       if (!isAlive(unit)) endUnitTurn(state);
       return result;

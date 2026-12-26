@@ -48,7 +48,7 @@ export interface HudFrame {
   movePointsLeft: number | null;
   /** 瞄準中的技能（高亮該按鈕） */
   pendingSkillId: string | null;
-  /** 選取單位本回合是否還能出手（普攻/主動技擇一） */
+  /** 選取單位是目前行動者、可以普攻與施放技能（分出勝負後為 false） */
   canAct: boolean;
   /** 滑鼠所在格（顯示地形資訊） */
   hoverPos: Pos | null;
@@ -132,7 +132,6 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
     frame.movePointsLeft !== null
       ? `<span class="chip chip-move">移動點 ${frame.movePointsLeft.toFixed(1)}</span>`
       : '';
-  const acted = frame.movePointsLeft !== null && !frame.canAct ? '<span class="chip chip-done">已行動</span>' : '';
   const aquatic = isAquatic(unit);
   const raceNames = unit.races.map((r) => raceDef(r)?.name ?? r).join('・');
   const raceChip = raceNames || aquatic ? `<span class="chip chip-race">${raceNames}${aquatic ? '・適水' : ''}</span>` : '';
@@ -165,7 +164,7 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
       <div class="unit-title">
         <strong>${unit.name}</strong>
         <span class="team-tag team-${unit.owner}">${TEAM_NAMES[unit.owner]}</span>
-        <div class="chips">${leaderChip}${raceChip}${comboChip}${tauntChip}${move}${acted}${statusChips}${drown}${inWater}</div>
+        <div class="chips">${leaderChip}${raceChip}${comboChip}${tauntChip}${move}${statusChips}${drown}${inWater}</div>
       </div>
     </div>
     ${bar('bar-hp', unit.hp, s.maxHp, `生命 ${unit.hp} / ${s.maxHp}`)}
@@ -225,12 +224,11 @@ function skillListHtml(state: GameState, unit: Unit, frame: HudFrame): string {
 
     const blocked = castBlockReason(state, unit, inst.skillId);
     const pending = frame.pendingSkillId === inst.skillId;
-    // 不佔行動的技能在自己回合內隨時可用，包含已行動後
-    const usable = def.freeAction ? frame.movePointsLeft !== null && !frame.winner : frame.canAct;
+    const usable = frame.canAct;
     return `
       <button class="skill-btn${pending ? ' pending' : ''}${def.isUltimate ? ' ult' : ''}" data-skill="${inst.skillId}"
         ${usable && !blocked ? '' : 'disabled'} title="${blocked ?? ''}">
-        <span class="skill-name">${def.name}${def.isUltimate ? '<small>大招</small>' : ''}${def.freeAction ? '<small>不耗行動</small>' : ''}</span>
+        <span class="skill-name">${def.name}${def.isUltimate ? '<small>大招</small>' : ''}</span>
         <span class="skill-info">${info.join('')}</span>
         <span class="skill-desc">${def.description}</span>
       </button>`;

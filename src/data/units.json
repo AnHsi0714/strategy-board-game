@@ -1,8 +1,8 @@
 [
-  {"id": "warrior", "name": "戰士", "races": ["human"], "stats": {"maxHp": 120, "pAtk": 25, "mAtk": 0, "pDef": 15, "mDef": 8, "speed": 31, "atkRange": 1, "vision": 4, "maxEnergy": 100}, "skillIds": ["shieldBash", "warCry", "judgement"], "passiveIds": ["ironWill"]},
-  {"id": "archer", "name": "弓手", "races": ["human"], "stats": {"maxHp": 85, "pAtk": 20, "mAtk": 0, "pDef": 8, "mDef": 8, "speed": 42, "atkRange": 4, "vision": 5, "maxEnergy": 100}, "skillIds": ["piercingArrow", "eagleEye", "arrowRain"], "passiveIds": ["longShot"]},
-  {"id": "mage", "name": "法師", "races": ["human"], "stats": {"maxHp": 75, "pAtk": 0, "mAtk": 28, "pDef": 5, "mDef": 14, "speed": 33, "atkRange": 3, "vision": 4, "maxEnergy": 120}, "skillIds": ["fireball", "frostNova", "meteor"], "passiveIds": ["soulSiphon"]},
-  {"id": "scout", "name": "斥候", "races": ["merfolk"], "stats": {"maxHp": 80, "pAtk": 18, "mAtk": 6, "pDef": 8, "mDef": 10, "speed": 45, "atkRange": 2, "vision": 5, "maxEnergy": 100}, "skillIds": ["frostTouch", "tideLeap", "whirlpool"], "passiveIds": ["tidewalker"]},
+  {"id": "warrior", "name": "戰士", "races": ["human"], "stats": {"maxHp": 120, "pAtk": 25, "mAtk": 0, "pDef": 15, "mDef": 8, "speed": 31, "atkRange": 1, "vision": 4, "maxEnergy": 100}, "skillIds": ["shieldBash", "warCry", "judgement"], "passiveIds": ["ironWill"], "attackCost": 20, "energyRegen": 30},
+  {"id": "archer", "name": "弓手", "races": ["human"], "stats": {"maxHp": 85, "pAtk": 20, "mAtk": 0, "pDef": 8, "mDef": 8, "speed": 42, "atkRange": 4, "vision": 5, "maxEnergy": 100}, "skillIds": ["piercingArrow", "eagleEye", "arrowRain"], "passiveIds": ["longShot"], "attackCost": 20, "energyRegen": 30},
+  {"id": "mage", "name": "法師", "races": ["human"], "stats": {"maxHp": 75, "pAtk": 0, "mAtk": 28, "pDef": 5, "mDef": 14, "speed": 33, "atkRange": 3, "vision": 4, "maxEnergy": 120}, "skillIds": ["fireball", "frostNova", "meteor"], "passiveIds": ["soulSiphon"], "attackCost": 20, "energyRegen": 30},
+  {"id": "scout", "name": "斥候", "races": ["merfolk"], "stats": {"maxHp": 80, "pAtk": 18, "mAtk": 6, "pDef": 8, "mDef": 10, "speed": 45, "atkRange": 2, "vision": 5, "maxEnergy": 100}, "skillIds": ["frostTouch", "tideLeap", "whirlpool"], "passiveIds": ["tidewalker"], "attackCost": 20, "energyRegen": 30},
   {
     "id": "darkEmperor", "name": "凡黯", "races": ["dark"],
     "stats": {"maxHp": 2400, "pAtk": 320, "mAtk": 0, "pDef": 120, "mDef": 200, "speed": 105, "atkRange": 1, "vision": 2, "maxEnergy": 100},

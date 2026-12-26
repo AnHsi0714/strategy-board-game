@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { basicAttack, resetTurnShields, resolveDamage } from '../src/core/combat';
+import { executeCommand, type Command } from '../src/core/commands';
+import { createSkillInstance } from '../src/core/skills/defs';
 import { makeState, makeUnit } from './helpers';
 
 const ROWS = ['.....', '.....', '.....'];
@@ -87,5 +89,38 @@ describe('combat 護盾池結算', () => {
     expect(target.hp).toBe(93);
     expect(target.pShield).toBe(0);
     expect(target.mShield).toBe(0);
+  });
+});
+
+describe('普攻與主動技不限次數，只受能量與 CD 限制', () => {
+  it('同一回合可以連續普攻，直到能量不夠付普攻耗能', () => {
+    const atk = makeUnit('A', { x: 0, y: 0 });
+    const foe = makeUnit('B', { x: 1, y: 0 }, { maxHp: 999 });
+    const state = makeState(['...'], [atk, foe]);
+    atk.attackCost = 20;
+    atk.energy = 50;
+    const ctx = { movePointsLeft: 3 };
+    const attack = () => executeCommand(state, { kind: 'attack', unitId: atk.id, targetId: foe.id }, ctx);
+    expect(attack().ok).toBe(true);
+    expect(attack().ok).toBe(true);
+    expect(attack()).toEqual({ ok: false, error: '能量不足' });
+    expect(atk.energy).toBe(10);
+    expect(foe.hp).toBeLessThan(999);
+  });
+
+  it('普攻、主動技、再普攻、再放另一個主動技可以在同一回合穿插；同一技能受 CD 限制', () => {
+    // 盾擊會把目標擊退 2 格，射程放長才打得到被擊退的目標
+    const atk = makeUnit('A', { x: 0, y: 0 }, { atkRange: 4 });
+    const foe = makeUnit('B', { x: 1, y: 0 }, { maxHp: 999 });
+    const state = makeState(['......'], [atk, foe]);
+    atk.skills = ['shieldBash', 'piercingArrow'].map(createSkillInstance);
+    atk.energy = 100;
+    const ctx = { movePointsLeft: 3 };
+    const run = (cmd: Command) => executeCommand(state, cmd, ctx).ok;
+    expect(run({ kind: 'attack', unitId: atk.id, targetId: foe.id })).toBe(true);
+    expect(run({ kind: 'skill', unitId: atk.id, skillId: 'shieldBash', target: foe.id })).toBe(true);
+    expect(run({ kind: 'attack', unitId: atk.id, targetId: foe.id })).toBe(true);
+    expect(run({ kind: 'skill', unitId: atk.id, skillId: 'piercingArrow', target: { x: 1, y: 0 } })).toBe(true);
+    expect(run({ kind: 'skill', unitId: atk.id, skillId: 'shieldBash', target: foe.id })).toBe(false); // CD 中
   });
 });

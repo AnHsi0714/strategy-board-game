@@ -84,7 +84,7 @@ describe('M6 戰爭迷霧記憶', () => {
     startNextRound(state);
     expect(state.explored.A.has(posKey({ x: 3, y: 0 }))).toBe(false);
     const path = [0, 1, 2].map((x) => ({ x, y: 0 }));
-    executeCommand(state, { kind: 'move', unitId: u.id, path }, { movePointsLeft: 4, hasActed: false });
+    executeCommand(state, { kind: 'move', unitId: u.id, path }, { movePointsLeft: 4 });
     expect(state.explored.A.has(posKey({ x: 3, y: 0 }))).toBe(true);
   });
 });
@@ -95,7 +95,7 @@ describe('M6 攻擊與技能需看見目標', () => {
     const hidden = makeUnit('B', { x: 3, y: 1 });
     const state = makeState(['....', '..#.', '....'], [archer, hidden]);
     state.config.debugFullVision = false;
-    const ctx = () => ({ movePointsLeft: 0, hasActed: false });
+    const ctx = () => ({ movePointsLeft: 0 });
     const blocked = executeCommand(state, { kind: 'attack', unitId: archer.id, targetId: hidden.id }, ctx());
     expect(blocked).toEqual({ ok: false, error: '看不見目標' });
     hidden.pos = { x: 1, y: 2 };
@@ -107,7 +107,7 @@ describe('M6 攻擊與技能需看見目標', () => {
     scout.skills = [{ skillId: 'frostTouch', cd: 0 }];
     const state = makeState(['....', '.#~.', '....'], [scout]);
     state.config.debugFullVision = false;
-    const ctx = { movePointsLeft: 0, hasActed: false };
+    const ctx = { movePointsLeft: 0 };
     const res = executeCommand(state, { kind: 'skill', unitId: scout.id, skillId: 'frostTouch', target: { x: 2, y: 1 } }, ctx);
     expect(res).toEqual({ ok: false, error: '看不見目標' });
   });
@@ -139,7 +139,7 @@ describe('M6 迷霧資訊不外洩', () => {
       interrupted.push(at);
       expect(blockedBy?.id).toBe(hidden.id);
     });
-    const ctx = { movePointsLeft: 5, hasActed: false };
+    const ctx = { movePointsLeft: 5 };
     const path = [0, 1, 2, 3, 4, 5].map((x) => ({ x, y: 0 }));
     expect(executeCommand(state, { kind: 'move', unitId: mover.id, path }, ctx).ok).toBe(true);
     expect(mover.pos).toEqual({ x: 2, y: 0 });
@@ -183,7 +183,7 @@ describe('M6 迷霧資訊不外洩', () => {
 
     const reasons: string[] = [];
     state.events.on('moveInterrupted', ({ reason }) => reasons.push(reason));
-    const ctx = { movePointsLeft: 7, hasActed: false };
+    const ctx = { movePointsLeft: 7 };
     const path = [0, 1, 2, 3, 4, 5, 6].map((x) => ({ x, y: 0 }));
     expect(executeCommand(state, { kind: 'move', unitId: mover.id, path }, ctx).ok).toBe(true);
     expect(mover.pos).toEqual({ x: 4, y: 0 });

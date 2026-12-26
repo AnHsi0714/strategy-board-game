@@ -22,12 +22,12 @@ function setup(units: Unit[], equip: [Unit, string][], rows = ROWS): GameState {
   return state;
 }
 
-const freshTurn = (): TurnContext => ({ movePointsLeft: 3, hasActed: false });
+const freshTurn = (): TurnContext => ({ movePointsLeft: 3 });
 const use = (state: GameState, caster: Unit, target: { targetId?: string; pos?: Pos } = {}, ctx = freshTurn()) =>
   executeCommand(state, { kind: 'fieldSkill', unitId: caster.id, ...target }, ctx);
 
 describe('治癒', () => {
-  it('配備者周圍 2 格內的友軍回復生命，不耗行動；3 輪內被治癒過的友軍（不論誰施放）減半', () => {
+  it('配備者周圍 2 格內的友軍回復生命；3 輪內被治癒過的友軍（不論誰施放）減半', () => {
     const a = makeUnit('A', { x: 0, y: 0 }, { speed: 40 });
     const c = makeUnit('A', { x: 1, y: 2 }, { speed: 35 });
     const ally = makeUnit('A', { x: 0, y: 2 }, { speed: 10 });
@@ -37,7 +37,6 @@ describe('治癒', () => {
     const ctx = freshTurn();
     expect(use(state, a, {}, ctx)).toEqual({ ok: true });
     expect([a.hp, ally.hp, c.hp, foe.hp]).toEqual([80, 80, 50, 50]);
-    expect(ctx.hasActed).toBe(false);
     expect(a.fieldSkill?.charges).toBe(1);
 
     endUnitTurn(state); // 輪到 c
@@ -177,7 +176,7 @@ describe('我的回合', () => {
     const state = setup([a, foe, ally], [[a, 'interrupt'], [ally, 'interrupt']]);
     endUnitTurn(state); // 輪到 foe
     foe.energy = 50;
-    const foeCtx: TurnContext = { movePointsLeft: 1.5, hasActed: true };
+    const foeCtx: TurnContext = { movePointsLeft: 1.5 };
 
     expect(use(state, a, {}, foeCtx).error).toBe('只能在本輪還沒行動時發動');
     expect(use(state, ally, {}, foeCtx).ok).toBe(true);

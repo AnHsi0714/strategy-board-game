@@ -97,7 +97,7 @@ describe('M5 水與落水', () => {
     const state = makeState(['.~~.'], [walker]);
     expect(stepCost(state, { x: 0, y: 0 }, { x: 1, y: 0 }, walker)).toBe(Infinity);
     expect(computeReachable(state, walker, 5).has('3,0')).toBe(false);
-    expect(executeCommand(state, { kind: 'move', unitId: walker.id, path: [{ x: 0, y: 0 }, { x: 1, y: 0 }] }, { movePointsLeft: 5, hasActed: false }).ok).toBe(false);
+    expect(executeCommand(state, { kind: 'move', unitId: walker.id, path: [{ x: 0, y: 0 }, { x: 1, y: 0 }] }, { movePointsLeft: 5 }).ok).toBe(false);
     expect(walker.pos).toEqual({ x: 0, y: 0 });
 
     walker.pos = { x: 1, y: 0 }; // 例如被推下水
@@ -164,7 +164,7 @@ describe('M5 水與落水', () => {
     const other = makeUnit('B', { x: 2, y: 1 }, { speed: 20 });
     const state = makeState(['~..', '...'], [walker, other]);
     startNextRound(state);
-    const ctx = { movePointsLeft: 4, hasActed: false };
+    const ctx = { movePointsLeft: 4 };
     const res = executeCommand(state, { kind: 'move', unitId: walker.id, path: [{ x: 0, y: 0 }, { x: 0, y: 1 }] }, ctx);
     expect(res.ok).toBe(true);
     endUnitTurn(state);
@@ -220,7 +220,7 @@ describe('M5 冰與雪', () => {
     const u = makeUnit('A', { x: 0, y: 0 }, { speed: 90 });
     const state = makeState(['.s.'], [u]);
     registerTerrainRules(state);
-    const ctx = { movePointsLeft: 99, hasActed: false };
+    const ctx = { movePointsLeft: 99 };
     const there = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }];
     const back = [...there].reverse();
     executeCommand(state, { kind: 'move', unitId: u.id, path: there }, ctx);

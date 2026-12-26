@@ -83,7 +83,7 @@ export class TurnQueue {
     return this.currentId;
   }
 
-  /** 目前行動者若是接續被中斷的回合，回傳當時的上下文（移動點、是否已行動） */
+  /** 目前行動者若是接續被中斷的回合，回傳當時的上下文（剩餘移動點） */
   resumeContext(): TurnContext | null {
     return this.currentResume ? { ...this.currentResume } : null;
   }

@@ -36,7 +36,7 @@ function finishRound(state: GameState): void {
 const kill = (state: GameState, target: Unit, source?: Unit) =>
   resolveDamage(state, { source, target, kind: 'true', amount: 9999 });
 
-const freshTurn = (u: Unit, state: GameState): TurnContext => ({ movePointsLeft: movePoints(u, state), hasActed: false });
+const freshTurn = (u: Unit, state: GameState): TurnContext => ({ movePointsLeft: movePoints(u, state) });
 
 describe('殲滅戰縮圈', () => {
   it('第 shrinkStartRound 輪結束時縮第一圈，之後每 shrinkInterval 輪再縮一圈，最多留下中央', () => {

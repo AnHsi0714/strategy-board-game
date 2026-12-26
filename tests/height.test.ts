@@ -60,7 +60,7 @@ describe('高度：視線與射程', () => {
     const low = makeUnit('B', { x: 2, y: 0 });
     const state = makeState(OPEN, [high, low]);
     setHeight(state, 0, 0, 1);
-    const ctx = () => ({ movePointsLeft: 0, hasActed: false });
+    const ctx = () => ({ movePointsLeft: 0 });
     expect(executeCommand(state, { kind: 'attack', unitId: low.id, targetId: high.id }, ctx()).error).toBe('超出攻擊範圍');
     expect(executeCommand(state, { kind: 'attack', unitId: high.id, targetId: low.id }, ctx()).ok).toBe(true);
   });

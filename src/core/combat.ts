@@ -131,7 +131,7 @@ export interface ObstacleHitResult {
 /**
  * 攻擊障礙物：障礙物沒有護盾，物攻＋魔攻全額扣除其生命。
  * 生命歸零 → 該格轉為碎石（可通行、不擋視線），發出 tileChanged。
- * 距離／是否已行動等合法性由 commands 層檢查。
+ * 距離、能量等合法性由 commands 層檢查。
  */
 export function attackObstacle(state: GameState, attacker: Unit, pos: Pos): ObstacleHitResult | null {
   const tile = tileAt(state, pos);

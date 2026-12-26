@@ -32,7 +32,7 @@ function give(unit: Unit, ...skillIds: string[]): Unit {
 }
 
 function cast(state: GameState, unit: Unit, skillId: string, target: Pos | string) {
-  return executeCommand(state, { kind: 'skill', unitId: unit.id, skillId, target }, { movePointsLeft: 0, hasActed: false });
+  return executeCommand(state, { kind: 'skill', unitId: unit.id, skillId, target }, { movePointsLeft: 0 });
 }
 
 function active(id: string): ActiveSkillDef {
@@ -87,7 +87,7 @@ describe('M7 施放條件', () => {
     const mage = give(makeUnit('A', { x: 0, y: 0 }), 'fireball', 'tideLeap');
     const ally = makeUnit('A', { x: 1, y: 0 });
     const state = setup(OPEN, [mage, ally]);
-    const ctx = { movePointsLeft: 0, hasActed: false };
+    const ctx = { movePointsLeft: 0 };
     const tryCast = (skillId: string, target: Pos | string) =>
       executeCommand(state, { kind: 'skill', unitId: mage.id, skillId, target }, ctx).error;
     expect(tryCast('fireball', ally.id)).toBe('此技能只能指定敵人');
@@ -95,7 +95,6 @@ describe('M7 施放條件', () => {
     expect(tryCast('tideLeap', { x: 1, y: 0 })).toBe('目標格無法站立');
     expect(mage.energy).toBe(100);
     expect(mage.skills.every((s) => s.cd === 0)).toBe(true);
-    expect(ctx.hasActed).toBe(false);
   });
 });
 
@@ -244,7 +243,7 @@ describe('M7 狀態', () => {
         executeCommand(
           state,
           { kind: 'move', unitId: foe.id, path: [{ x: 1, y: 0 }, { x: 2, y: 0 }] },
-          { movePointsLeft: 3, hasActed: false },
+          { movePointsLeft: 3 },
         );
       expect(move().error).toBe('定身中，無法移動');
       expect(cast(state, foe, 'tideLeap', { x: 3, y: 0 }).error).toBe('定身中，無法位移');
@@ -293,7 +292,7 @@ describe('M7 被動', () => {
       archer.passiveIds = ['longShot'];
       const foe = makeUnit('B', { x, y: 0 }, NO_DEF);
       const state = setup(['.....'], [archer, foe]);
-      executeCommand(state, { kind: 'attack', unitId: archer.id, targetId: foe.id }, { movePointsLeft: 0, hasActed: false });
+      executeCommand(state, { kind: 'attack', unitId: archer.id, targetId: foe.id }, { movePointsLeft: 0 });
       return 100 - foe.hp;
     };
     expect(run(2)).toBe(20);

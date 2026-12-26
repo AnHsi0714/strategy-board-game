@@ -77,7 +77,7 @@ export function runDeployPhase(opts: DeployOptions): Promise<void> {
       select(mine?.id ?? null);
       return;
     }
-    const result = executeCommand(state, { kind: 'deploy', unitId: view.selectedUnitId, pos }, { movePointsLeft: 0, hasActed: false });
+    const result = executeCommand(state, { kind: 'deploy', unitId: view.selectedUnitId, pos }, { movePointsLeft: 0 });
     if (!result.ok) {
       console.warn(result.error);
       select(mine?.id ?? null);

@@ -7,7 +7,7 @@ import { registerTerrainRules, tickStationCooldowns, tryStationCharge } from '..
 import { blocksVision } from '../src/core/terrain/terrain';
 import { makeState, makeUnit } from './helpers';
 
-const ctx = (): TurnContext => ({ movePointsLeft: 3, hasActed: false });
+const ctx = (): TurnContext => ({ movePointsLeft: 3 });
 
 describe('M4 障礙物破壞', () => {
   it('攻擊障礙物扣除物攻＋魔攻，未歸零前仍阻擋', () => {
@@ -34,14 +34,15 @@ describe('M4 障礙物破壞', () => {
     expect(computeReachable(state, u).has('2,0')).toBe(true);
   });
 
-  it('超出射程、已行動、非障礙物格都會被拒絕', () => {
+  it('超出射程、非障礙物格、能量不足都會被拒絕', () => {
     const u = makeUnit('A', { x: 0, y: 0 });
     const state = makeState(['..#'], [u]);
     expect(executeCommand(state, { kind: 'attackTile', unitId: u.id, pos: { x: 2, y: 0 } }, ctx()).ok).toBe(false);
     expect(executeCommand(state, { kind: 'attackTile', unitId: u.id, pos: { x: 1, y: 0 } }, ctx()).ok).toBe(false);
-    const acted = { movePointsLeft: 0, hasActed: true };
     u.pos = { x: 1, y: 0 };
-    expect(executeCommand(state, { kind: 'attackTile', unitId: u.id, pos: { x: 2, y: 0 } }, acted).ok).toBe(false);
+    u.attackCost = 20;
+    u.energy = 10;
+    expect(executeCommand(state, { kind: 'attackTile', unitId: u.id, pos: { x: 2, y: 0 } }, ctx()).ok).toBe(false);
   });
 });
 

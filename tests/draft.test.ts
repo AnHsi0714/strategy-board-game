@@ -69,7 +69,7 @@ describe('暫代擺位', () => {
 describe('部署階段', () => {
   const ROWS = ['.....', '~....', '#....'];
   const deploy = (state: ReturnType<typeof makeState>, unitId: string, pos: { x: number; y: number }) =>
-    executeCommand(state, { kind: 'deploy', unitId, pos }, { movePointsLeft: 0, hasActed: false });
+    executeCommand(state, { kind: 'deploy', unitId, pos }, { movePointsLeft: 0 });
 
   it('在己方部署區內自由擺放，擺好的位置就是開局位置；點己方角色所在格則兩人互換', () => {
     const a1 = makeUnit('A', { x: 0, y: 0 });
