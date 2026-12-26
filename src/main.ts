@@ -75,18 +75,20 @@ const units: Unit[] = [
   spawn('warrior', 'A', { x: 1, y: 4 }),
   spawn('archer', 'A', { x: 0, y: 6 }),
   spawn('mage', 'A', { x: 1, y: 8 }),
-  spawn('nightWitch', 'A', { x: 1, y: 0 }),
+  spawn('eres', 'A', { x: 1, y: 0 }),
   spawn('lykaen', 'A', { x: 1, y: 6 }),
   spawn('mazoul', 'A', { x: 0, y: 4 }),
   spawn('rogan', 'A', { x: 1, y: 2 }),
+  spawn('lightEmperor', 'A', { x: 0, y: 11 }),
   spawn('scout', 'B', { x: 11, y: 9 }),
   spawn('warrior', 'B', { x: 10, y: 7 }),
   spawn('archer', 'B', { x: 11, y: 5 }),
   spawn('mage', 'B', { x: 10, y: 3 }),
-  spawn('nightWitch', 'B', { x: 10, y: 11 }),
+  spawn('eres', 'B', { x: 10, y: 11 }),
   spawn('lykaen', 'B', { x: 10, y: 5 }),
   spawn('mazoul', 'B', { x: 11, y: 7 }),
   spawn('rogan', 'B', { x: 10, y: 9 }),
+  spawn('lightEmperor', 'B', { x: 11, y: 0 }),
 ];
 
 const state: GameState = createGameState(map, units, { seed: 42, leaders: { A: leaderA.id, B: leaderB.id } });
@@ -341,8 +343,8 @@ attachInput(canvas, camera, map, {
       const result = executeCommand(state, { kind: 'attack', unitId: currentId, targetId: target.id }, ctx);
       if (!result.ok) console.warn(result.error);
       afterCommand();
-    } else if (!target && tileAt(state, pos).terrainId === 'obstacle') {
-      // 攻擊障礙物（打爆後變碎石，可通行）
+    } else if (!target && (tileAt(state, pos).terrainId === 'obstacle' || tileAt(state, pos).fortress?.wall)) {
+      // 攻擊障礙物（打爆後變碎石，可通行）或敵方堡壘的城牆
       const result = executeCommand(state, { kind: 'attackTile', unitId: currentId, pos }, ctx);
       if (!result.ok) console.warn(result.error);
       afterCommand();

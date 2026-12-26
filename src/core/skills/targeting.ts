@@ -66,7 +66,8 @@ export function affectedTiles(
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const p = { x, y };
-      if (manhattan(p, center) > radius) continue;
+      const far = shape === 'square' ? Math.max(Math.abs(x - center.x), Math.abs(y - center.y)) : manhattan(p, center);
+      if (far > radius) continue;
       if (shape === 'cross' && x !== center.x && y !== center.y) continue;
       out.push(p);
     }

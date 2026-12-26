@@ -6,7 +6,7 @@ import type { Pos } from '../src/core/grid';
 import { computeReachable } from '../src/core/movement';
 import type { GameState } from '../src/core/state';
 import { endUnitTurn, startNextRound } from '../src/core/turnOrder';
-import { createUnit, effectiveStats, type PlayerId, type Unit } from '../src/core/unit';
+import { createUnit, effectiveStats, isAlive, type PlayerId, type Unit } from '../src/core/unit';
 import { createSkillInstance, type LeaderEffectDef } from '../src/core/skills/defs';
 import { registerPassives } from '../src/core/skills/passives';
 import { isStealthed } from '../src/core/skills/traits';
@@ -15,9 +15,9 @@ import { makeState, makeUnit } from './helpers';
 
 const OPEN = Array<string>(9).fill('.........');
 
-function emperor(owner: PlayerId, pos: Pos): Unit {
-  const tpl = unitsJson.find((u) => u.id === 'darkEmperor');
-  if (!tpl) throw new Error('缺少闇黑大帝');
+function spawn(id: string, owner: PlayerId, pos: Pos): Unit {
+  const tpl = unitsJson.find((u) => u.id === id);
+  if (!tpl) throw new Error(`缺少 ${id}`);
   return createUnit({
     owner,
     pos,
@@ -26,11 +26,21 @@ function emperor(owner: PlayerId, pos: Pos): Unit {
     base: tpl.stats,
     skills: tpl.skillIds.map(createSkillInstance),
     passiveIds: tpl.passiveIds,
+    initialEnergy: tpl.initialEnergy,
     attackCost: tpl.attackCost,
     energyRegen: tpl.energyRegen,
     leaderEffect: tpl.leaderEffect as LeaderEffectDef,
   });
 }
+const emperor = (owner: PlayerId, pos: Pos) => spawn('darkEmperor', owner, pos);
+
+/** 生命 1000、無防禦的慢速敵人 */
+const foeAt = (pos: Pos, overrides = {}) => makeUnit('B', pos, { speed: 10, maxHp: 1000, pDef: 0, mDef: 0, ...overrides });
+const darkAlly = (pos: Pos) => {
+  const u = makeUnit('A', pos, { speed: 20 });
+  u.races = ['dark'];
+  return u;
+};
 
 function start(units: Unit[], leaders: GameState['leaders'] = {}): GameState {
   const state = makeState(OPEN, units);
@@ -50,60 +60,36 @@ function nextTurnOf(state: GameState, unit: Unit): void {
   while (state.turnQueue.currentUnitId() !== unit.id);
 }
 
-const vanish = (state: GameState, unit: Unit) => run(state, { kind: 'skill', unitId: unit.id, skillId: 'vanish', target: unit.pos });
-const attack = (state: GameState, from: Unit, to: Unit) => run(state, { kind: 'attack', unitId: from.id, targetId: to.id });
-const slay = (state: GameState, source: Unit, target: Unit) => resolveDamage(state, { source, target, kind: 'true', amount: 999 });
+/** 把目前這一輪剩下的回合都結束掉 */
+function finishRound(state: GameState): void {
+  const round = state.round;
+  while (state.round === round) endUnitTurn(state);
+}
 
-describe('闇黑大帝：能量', () => {
-  it('普攻消耗 20 能量、每回合回復 20，能量不足時不能普攻', () => {
+const cast = (state: GameState, unit: Unit, skillId: string) => run(state, { kind: 'skill', unitId: unit.id, skillId, target: unit.pos });
+const attack = (state: GameState, from: Unit, to: Unit) => run(state, { kind: 'attack', unitId: from.id, targetId: to.id });
+const slay = (state: GameState, source: Unit, target: Unit) => resolveDamage(state, { source, target, kind: 'true', amount: 99999 });
+const has = (unit: Unit, statusId: string) => unit.statuses.some((s) => s.id === statusId);
+
+describe('凡黯：能量', () => {
+  it('開局 80 能量、每回合回 40（上限 100），普攻消耗 20', () => {
     const hero = emperor('A', { x: 0, y: 0 });
-    const foe = makeUnit('B', { x: 1, y: 0 }, { speed: 10 });
+    const foe = foeAt({ x: 1, y: 0 });
     const state = start([hero, foe]);
+    expect(hero.energy).toBe(100);
     expect(attack(state, hero, foe).ok).toBe(true);
     expect(hero.energy).toBe(80);
-    nextTurnOf(state, hero);
-    expect(hero.energy).toBe(100);
-    hero.energy = 19;
-    expect(attack(state, hero, foe).error).toBe('能量不足');
-    expect(hero.energy).toBe(19);
   });
 });
 
-describe('闇黑大帝：闇黑恐懼', () => {
-  it('每個敵人分開計數，第 5 次普攻爆開，恐懼持續對方 2 個回合', () => {
-    const hero = emperor('A', { x: 1, y: 0 });
-    const foe = makeUnit('B', { x: 2, y: 0 }, { speed: 10 });
-    const other = makeUnit('B', { x: 0, y: 0 }, { speed: 9 });
-    const state = start([hero, foe, other]);
-    attack(state, hero, other);
-    for (let i = 0; i < 4; i++) {
-      hero.energy = 100;
-      attack(state, hero, foe);
-    }
-    expect(foe.statuses.map((s) => s.id)).toEqual(['darkMark']);
-    hero.energy = 100;
-    attack(state, hero, foe);
-    expect(foe.statuses.map((s) => s.id)).toEqual(['fear']);
-    expect(other.statuses.map((s) => s.id)).toEqual(['darkMark']);
-
-    endUnitTurn(state);
-    expect(attack(state, foe, hero).error).toBe('恐懼中，無法攻擊');
-    expect(run(state, { kind: 'move', unitId: foe.id, path: [foe.pos, { x: 2, y: 1 }] }).ok).toBe(true);
-    foe.pos = { x: 2, y: 0 };
-    nextTurnOf(state, foe);
-    expect(attack(state, foe, hero).ok).toBe(false);
-    nextTurnOf(state, foe);
-    expect(attack(state, foe, hero).ok).toBe(true);
-  });
-});
-
-describe('闇黑大帝：銷聲匿跡', () => {
+describe('凡黯：暗影潛行', () => {
   it('隱身時敵方看不見也不能指定，且移動範圍不會透露位置', () => {
     const hero = emperor('A', { x: 0, y: 0 });
-    const foe = give(makeUnit('B', { x: 1, y: 0 }, { speed: 10 }), 'fireball');
+    const foe = foeAt({ x: 1, y: 0 });
+    foe.skills = [createSkillInstance('fireball')];
     const state = start([hero, foe]);
-    expect(vanish(state, hero).ok).toBe(true);
-    expect(hero.energy).toBe(40);
+    expect(cast(state, hero, 'shadowProwl').ok).toBe(true);
+    expect(hero.energy).toBe(70);
     expect(canSeeUnit(state, 'B', hero)).toBe(false);
     expect(canSeeUnit(state, 'A', hero)).toBe(true);
     endUnitTurn(state);
@@ -114,108 +100,147 @@ describe('闇黑大帝：銷聲匿跡', () => {
     expect(foe.pos).toEqual({ x: 1, y: 0 });
   });
 
-  it('隱身 3 回合各回 3 血，到期當回合與後 2 回合物攻 +10', () => {
+  it('持續 2 回合（施放的回合算第 1 回合）；可提前結束，沒有隱身時不能結束', () => {
     const hero = emperor('A', { x: 0, y: 0 });
-    const foe = makeUnit('B', { x: 8, y: 8 }, { speed: 10 });
-    const state = start([hero, foe]);
-    hero.hp = 100;
-    vanish(state, hero);
-    nextTurnOf(state, hero);
+    const state = start([hero, foeAt({ x: 8, y: 8 })]);
+    expect(run(state, { kind: 'endStealth', unitId: hero.id }).ok).toBe(false);
+    cast(state, hero, 'shadowProwl');
     nextTurnOf(state, hero);
     expect(isStealthed(hero)).toBe(true);
-    expect(effectiveStats(hero, state).pAtk).toBe(4);
-    nextTurnOf(state, hero);
-    expect(isStealthed(hero)).toBe(false);
-    expect(hero.hp).toBe(109);
-    for (const pAtk of [14, 14, 14, 4]) {
-      expect(effectiveStats(hero, state).pAtk).toBe(pAtk);
-      nextTurnOf(state, hero);
-    }
-  });
-
-  it('可提前結束並立刻得到加成；沒有隱身時不能結束', () => {
-    const hero = emperor('A', { x: 0, y: 0 });
-    const state = start([hero, makeUnit('B', { x: 8, y: 8 }, { speed: 10 })]);
-    expect(run(state, { kind: 'endStealth', unitId: hero.id }).ok).toBe(false);
-    vanish(state, hero);
     expect(run(state, { kind: 'endStealth', unitId: hero.id }).ok).toBe(true);
     expect(isStealthed(hero)).toBe(false);
-    expect(effectiveStats(hero, state).pAtk).toBe(14);
-  });
-});
-
-describe('闇黑大帝：死而復生與至尊帝王', () => {
-  it('抵免致死傷害，血量不變、隱身、第 1 回合無敵，CD 13', () => {
-    const hero = emperor('A', { x: 0, y: 0 });
-    const foe = makeUnit('B', { x: 1, y: 0 }, { speed: 10, pAtk: 50, mAtk: 50 });
-    const state = start([hero, foe]);
-    hero.hp = 5;
-    endUnitTurn(state);
-    expect(attack(state, foe, hero).ok).toBe(true); // 物理段致死被抵免，魔法段遇上無敵
-    expect(hero.hp).toBe(5);
-    expect([hero.pShield, hero.mShield]).toEqual([17, 13]);
-    expect(isStealthed(hero)).toBe(true);
-    expect(hero.skills.find((s) => s.skillId === 'rebirth')?.cd).toBe(13);
-    slay(state, foe, hero);
-    expect(hero.hp).toBe(5);
-    nextTurnOf(state, hero); // 無敵結束，CD 中擋不住第二次
-    slay(state, foe, hero);
-    expect(hero.hp).toBe(0);
-  });
-
-  it('解除隱身時先造成傷害再套用三技能；第二次復活吃到前次加成', () => {
-    const hero = emperor('A', { x: 0, y: 0 });
-    const near = makeUnit('B', { x: 3, y: 0 }, { speed: 10, pDef: 0, maxHp: 200 });
-    const far = makeUnit('B', { x: 4, y: 0 }, { speed: 9, pDef: 0 });
-    const state = start([hero, near, far]);
-    hero.hp = 5;
-    slay(state, near, hero);
-    run(state, { kind: 'endStealth', unitId: hero.id });
-    expect(near.hp).toBe(192);
-    expect(far.hp).toBe(100);
-    expect(effectiveStats(hero, state)).toMatchObject({ pAtk: 10, pDef: 15, mDef: 3, maxHp: 197 });
-    expect(hero.hp).toBe(15);
 
     hero.skills.forEach((s) => (s.cd = 0));
-    hero.statuses = hero.statuses.filter((s) => s.id !== 'invincible');
-    slay(state, near, hero);
-    run(state, { kind: 'endStealth', unitId: hero.id });
-    expect(near.hp).toBe(178);
-    expect(effectiveStats(hero, state)).toMatchObject({ pAtk: 16, pDef: 23, maxHp: 207 });
-  });
-
-  it('隱身自然到期的那回合，護盾以復活後的防禦重置', () => {
-    const hero = emperor('A', { x: 0, y: 0 });
-    const state = start([hero, makeUnit('B', { x: 8, y: 8 }, { speed: 10 })]);
-    slay(state, state.units[1], hero);
-    for (let i = 0; i < 3; i++) nextTurnOf(state, hero);
+    cast(state, hero, 'shadowProwl');
+    nextTurnOf(state, hero);
+    nextTurnOf(state, hero);
     expect(isStealthed(hero)).toBe(false);
-    expect([hero.pShield, hero.mShield]).toEqual([15, 3]);
   });
-});
 
-describe('闇黑大帝：隊長效果', () => {
-  it('只影響同種族的其他單位，隊長陣亡的回合結束後消失', () => {
-    const leader = emperor('A', { x: 0, y: 0 });
-    const ally = emperor('A', { x: 0, y: 2 });
-    const foe = emperor('B', { x: 8, y: 8 });
-    const human = makeUnit('A', { x: 4, y: 4 }, { pAtk: 20 });
-    const state = start([leader, ally, foe, human], { A: leader.id });
-    const patk = (u: Unit) => effectiveStats(u, state).pAtk;
-    expect([leader, ally, foe, human].map(patk)).toEqual([4, 8, 1, 20]);
-    expect(effectiveStats(ally, state).pDef).toBe(11);
-    expect(ally.hp).toBe(195);
+  it('隱身中普攻額外造成 200 真實傷害，並沉默目標到它下一個回合結束', () => {
+    const hero = emperor('A', { x: 0, y: 0 });
+    const foe = foeAt({ x: 1, y: 0 });
+    foe.skills = [createSkillInstance('fireball')];
+    const state = start([hero, foe]);
+    cast(state, hero, 'shadowProwl');
+    nextTurnOf(state, hero);
+    expect(attack(state, hero, foe).ok).toBe(true);
+    expect(foe.hp).toBe(1000 - 320 - 200);
+    expect(has(foe, 'silence')).toBe(true);
 
-    leader.skills = [];
-    slay(state, foe, leader);
-    expect(patk(ally)).toBe(8);
     endUnitTurn(state);
-    expect([ally, foe].map(patk)).toEqual([4, 4]);
-    expect(ally.hp).toBe(187);
+    expect(run(state, { kind: 'skill', unitId: foe.id, skillId: 'fireball', target: hero.id }).ok).toBe(false);
+    endUnitTurn(state);
+    expect(has(foe, 'silence')).toBe(false);
   });
 });
 
-function give(unit: Unit, ...skillIds: string[]): Unit {
-  unit.skills = skillIds.map(createSkillInstance);
-  return unit;
-}
+describe('凡黯：靜噬回旋', () => {
+  it('周圍 1 格敵人受 150 物理＋100 魔法，剩餘護盾削減 20%，物防魔防 −20% 持續 2 回合', () => {
+    const hero = emperor('A', { x: 4, y: 4 });
+    const near = foeAt({ x: 4, y: 5 }, { pDef: 50, mDef: 50 });
+    const far = foeAt({ x: 4, y: 6 });
+    const state = start([hero, near, far]);
+    near.pShield = 300;
+    near.mShield = 300;
+    expect(cast(state, hero, 'silentReap').ok).toBe(true);
+    expect(near.hp).toBe(1000);
+    expect([near.pShield, near.mShield]).toEqual([120, 160]);
+    expect(effectiveStats(near, state)).toMatchObject({ pDef: 40, mDef: 40 });
+    expect(far.hp).toBe(1000);
+
+    nextTurnOf(state, near);
+    expect([near.pShield, near.mShield]).toEqual([40, 40]);
+    nextTurnOf(state, near);
+    expect(effectiveStats(near, state).pDef).toBe(40);
+    endUnitTurn(state);
+    expect(effectiveStats(near, state).pDef).toBe(50);
+  });
+});
+
+describe('凡黯：無聲獵者', () => {
+  it('敵人在自身視野外陣亡：獲得 30 能量並回復 10% 生命；在視野內陣亡則沒有', () => {
+    const hero = emperor('A', { x: 0, y: 0 });
+    const ally = makeUnit('A', { x: 8, y: 7 });
+    const farFoe = foeAt({ x: 8, y: 8 });
+    const nearFoe = foeAt({ x: 1, y: 0 });
+    const state = start([hero, ally, farFoe, nearFoe]);
+    hero.energy = 50;
+    hero.hp = 1000;
+    slay(state, ally, farFoe);
+    expect(hero.energy).toBe(80);
+    expect(hero.hp).toBe(1240);
+
+    slay(state, ally, nearFoe);
+    expect(hero.energy).toBe(80);
+  });
+});
+
+describe('凡黯：亡焰再臨', () => {
+  it('陣亡 2 輪後若有其他闇黑族友軍存活，在開局位置復活（50% 生命與能量）並免費施放靜噬回旋', () => {
+    const hero = emperor('A', { x: 0, y: 0 });
+    const kin = darkAlly({ x: 8, y: 0 });
+    const foe = foeAt({ x: 1, y: 0 });
+    const state = start([hero, kin, foe]);
+    hero.pos = { x: 4, y: 4 };
+    slay(state, foe, hero);
+    finishRound(state);
+    expect(isAlive(hero)).toBe(false);
+    finishRound(state);
+
+    expect(isAlive(hero)).toBe(true);
+    expect(hero.pos).toEqual({ x: 0, y: 0 });
+    expect(hero.hp).toBe(1200);
+    // 復活後馬上輪到它（速度最快）：50 能量＋回合回復 40
+    expect(state.turnQueue.currentUnitId()).toBe(hero.id);
+    expect(hero.energy).toBe(90);
+    expect(foe.hp).toBe(1000 - 250);
+    expect(hero.skills.find((s) => s.skillId === 'silentReap')?.cd).toBe(0);
+
+    // 每場只有一次
+    slay(state, foe, hero);
+    finishRound(state);
+    finishRound(state);
+    expect(isAlive(hero)).toBe(false);
+  });
+
+  it('到時沒有其他闇黑族友軍存活就不會復活；開局位置被佔時落在最近的空格', () => {
+    const hero = emperor('A', { x: 0, y: 0 });
+    const kin = darkAlly({ x: 8, y: 0 });
+    const foe = foeAt({ x: 5, y: 5 });
+    const state = start([hero, kin, foe]);
+    slay(state, foe, hero);
+    slay(state, foe, kin);
+    finishRound(state);
+    finishRound(state);
+    expect(isAlive(hero)).toBe(false);
+
+    const hero2 = emperor('A', { x: 0, y: 0 });
+    const kin2 = darkAlly({ x: 8, y: 0 });
+    const foe2 = foeAt({ x: 5, y: 5 });
+    const state2 = start([hero2, kin2, foe2]);
+    hero2.pos = { x: 3, y: 3 };
+    slay(state2, foe2, hero2);
+    foe2.pos = { x: 0, y: 0 };
+    finishRound(state2);
+    finishRound(state2);
+    expect(isAlive(hero2)).toBe(true);
+    expect(hero2.pos).toEqual({ x: 1, y: 0 });
+  });
+});
+
+describe('凡黯：隊長效果《沉默軍團》', () => {
+  it('闇黑族友軍（含自身）物攻與魔攻 +10%、開局能量 +15；其他種族沒有', () => {
+    const hero = emperor('A', { x: 0, y: 0 });
+    const kin = darkAlly({ x: 0, y: 2 });
+    const human = makeUnit('A', { x: 0, y: 4 });
+    kin.energy = 50;
+    human.energy = 50;
+    const state = start([hero, kin, human, foeAt({ x: 8, y: 8 })], { A: hero.id });
+    expect(effectiveStats(hero, state).pAtk).toBe(352);
+    expect(effectiveStats(kin, state)).toMatchObject({ pAtk: 22, mAtk: 11 });
+    expect(effectiveStats(human, state)).toMatchObject({ pAtk: 20, mAtk: 10 });
+    expect(kin.energy).toBe(65);
+    expect(human.energy).toBe(50);
+  });
+});

@@ -11,7 +11,7 @@ import type { GameState } from './state';
 import { unitAt } from './state';
 import type { Unit } from './unit';
 import { movePoints } from './unit';
-import { terrainEntryCost } from './terrain/terrain';
+import { climbCost, heightPassable, terrainEntryCost } from './terrain/terrain';
 import { effectiveWindAt, windStepModifier } from './terrain/wind';
 import { flowStepModifier } from './terrain/water';
 import type { Perspective } from './knowledge';
@@ -30,15 +30,16 @@ export function stepCost(
   perspective: Perspective | null = null,
 ): number {
   const toTile = knownTile(state, to, perspective);
+  const fromTile = knownTile(state, from, perspective);
   const base = terrainEntryCost(toTile);
-  if (!isFinite(base)) return Infinity;
+  if (!isFinite(base) || !heightPassable(fromTile, toTile, unit)) return Infinity;
   // 佔位規則：有存活單位的格不可進入（看不見的敵人除外）。TODO: 友軍是否可穿越（開放問題）
   const occupant = unitAt(state, to);
   if (occupant && seesUnit(perspective, occupant)) return Infinity;
 
   const dir = stepDir(from, to);
   if (!dir) return Infinity;
-  let cost = base;
+  let cost = base + climbCost(fromTile, toTile);
   cost += windStepModifier(dir, effectiveWindAt(state, to, { ignoreUnitId: unit.id, perspective }));
   // 水流只在水格生效（冰上的流向資料要等融化才有作用）
   if (toTile.terrainId === 'water') cost += flowStepModifier(dir, toTile.flow ?? null);

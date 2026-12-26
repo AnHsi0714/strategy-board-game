@@ -10,9 +10,12 @@ import { resolveDamage } from '../combat';
 import type { DamageKind } from '../events';
 import { canStandOn, transformTerrain } from '../terrain/terrain';
 import type { ConditionDef } from './defs';
-import { createSkillInstance, statusDef } from './defs';
+import { createSkillInstance, isSlowStatus, statusDef } from './defs';
+import { traitsOf } from './traits';
 import { conditionMet } from './conditions';
 import { dominantDir } from './targeting';
+import type { BuildFortressDef } from '../fortress';
+import { buildFortress, fortify, fortressOf } from '../fortress';
 
 /** 數值公式：固定值＋攻擊力係數＋施放者身上某狀態的每層加值＋目標身上某狀態的每層加值 */
 export interface Formula {
@@ -21,6 +24,8 @@ export interface Formula {
   mAtkScale?: number;
   perStack?: { statusId: string; amount: number };
   perTargetStack?: { statusId: string; amount: number };
+  /** 施放者生命上限的係數 */
+  maxHpScale?: number;
 }
 
 function stacksOf(unit: Unit, statusId: string): number {
@@ -32,7 +37,7 @@ export function evalFormula(f: Formula, caster: Unit | undefined, state: GameSta
   if (target && f.perTargetStack) v += f.perTargetStack.amount * stacksOf(target, f.perTargetStack.statusId);
   if (caster) {
     const stats = effectiveStats(caster, state);
-    v += (f.pAtkScale ?? 0) * stats.pAtk + (f.mAtkScale ?? 0) * stats.mAtk;
+    v += (f.pAtkScale ?? 0) * stats.pAtk + (f.mAtkScale ?? 0) * stats.mAtk + (f.maxHpScale ?? 0) * stats.maxHp;
     const { perStack } = f;
     if (perStack) v += perStack.amount * stacksOf(caster, perStack.statusId);
   }
@@ -58,14 +63,16 @@ export type EffectDef = {
   | { type: 'displace'; mode: 'teleport' } // 施放者移到目標格
   | { type: 'displace'; mode: 'dash' } // 施放者突進到目標單位旁（見 dashDestination）
   | { type: 'displace'; mode: 'leap' } // 施放者跳到目標格；格上仍有單位（如擊退失敗）就落在它旁邊
-  | { type: 'breakShields' } // 回合護盾歸零並移除所有特殊護盾
+  | { type: 'breakShields' } // 回合護盾歸零
   | { type: 'removeStatus'; statusId: string } // 移除此狀態的所有層（視同提前結束）
   | { type: 'advanceStage'; statusId: string } // 推進此階段狀態到下一階段（見 StatusDef.stages）
   | { type: 'reduceCd'; skillId: string; amount: number } // 縮短技能的剩餘冷卻（含被型態換下的技能）
   | { type: 'status'; statusId: string; duration: number }
   | { type: 'terrainTransform'; tag: 'heat' | 'freeze' | 'destroy' } // 冰→水、雪降級、毀障礙
   | { type: 'execute'; hpThresholdPct: number }
-  | { type: 'revive' } // 宣告復活完畢，觸發 revive 時機
+  | { type: 'cutShields'; pct: number } // 目前的物理與魔法回合護盾各減少此百分比
+  | { type: 'fortify'; amount: Formula; duration: number } // 加固施放者自己的堡壘（見 fortress.ts）
+  | BuildFortressDef
   | ZoneEffectDef
 );
 
@@ -79,7 +86,11 @@ export interface ZoneEffectDef {
   duration: number;
   /** 施放方可看見區域內所有格子，包含隱身單位 */
   reveal?: boolean;
+  /** 施放者這個回合結束就消失 */
+  endsAfterTurn?: boolean;
   pulse?: EffectDef[];
+  /** 站在區域內的敵人身上掛著此狀態（施加者＝施放者），離開區域或區域消失就移除 */
+  enemyStatus?: string;
 }
 
 export interface EffectContext {
@@ -101,7 +112,7 @@ function pushOrPull(state: GameState, unit: Unit, mode: 'push' | 'pull', steps: 
     const dir = mode === 'push' ? dominantDir(origin, unit.pos) : dominantDir(unit.pos, origin);
     if (!dir) break;
     const to = add(unit.pos, DIR_VECTORS[dir]);
-    if (!canStandOn(state, to, unit)) break;
+    if (!canStandOn(state, to, unit, unit.pos)) break;
     unit.pos = to;
     state.events.emit('tileEntered', { unit, pos: { ...to } }, state);
   }
@@ -182,12 +193,16 @@ export function endStatus(state: GameState, unit: Unit, status: StatusInstance):
   }
 }
 
+/** 施放者身上延長緩速的特性加總 */
+function slowBonus(state: GameState, caster: Unit | undefined): number {
+  return caster ? traitsOf(state, caster).reduce((sum, { trait }) => sum + (trait.slowDurationBonus ?? 0), 0) : 0;
+}
+
 function applyStatus(state: GameState, unit: Unit, statusId: string, duration: number, caster?: Unit): void {
-  const { stacking, barrier, maxCopies } = statusDef(statusId);
-  if (maxCopies !== undefined && unit.statuses.filter((s) => s.id === statusId).length >= maxCopies) return;
-  let status = maxCopies === undefined
-    ? unit.statuses.find((s) => s.id === statusId && (!stacking || stacking.shared || s.sourceId === caster?.id))
-    : undefined;
+  const def = statusDef(statusId);
+  const { stacking } = def;
+  if (duration > 0 && isSlowStatus(def)) duration += slowBonus(state, caster);
+  let status = unit.statuses.find((s) => s.id === statusId && (!stacking || stacking.shared || s.sourceId === caster?.id));
   if (status) {
     // 不疊加的狀態只刷新成較長的持續時間
     status.duration = status.duration < 0 || duration < 0 ? -1 : Math.max(status.duration, duration);
@@ -195,19 +210,11 @@ function applyStatus(state: GameState, unit: Unit, statusId: string, duration: n
     if (stacking) status.stacks = Math.min(stacking.max ?? Infinity, (status.stacks ?? 1) + 1);
   } else {
     status = { id: statusId, duration, sourceId: caster?.id };
-    if (barrier !== undefined) status.barrier = barrier;
     unit.statuses.push(status);
     swapSkills(unit, statusId, true);
   }
   syncMaxHp(state, unit);
   state.events.emit('statusApplied', { unit, statusId }, state);
-
-  if (stacking?.burstAt && (status.stacks ?? 1) >= stacking.burstAt) {
-    unit.statuses = unit.statuses.filter((s) => s !== status);
-    for (const effect of stacking.onBurst ?? []) {
-      applyEffect(state, effect, { caster, unit, pos: unit.pos, indirect: true });
-    }
-  }
 }
 
 /** 執行單一效果。已陣亡的單位不受影響（前一個效果可能已將其擊殺）。 */
@@ -220,7 +227,9 @@ export function applyEffect(state: GameState, effect: EffectDef, ctx: EffectCont
   }
   if (effect.type === 'zone') {
     if (caster && ctx.tiles) {
-      state.zones.push({ casterId: caster.id, owner: caster.owner, tiles: ctx.tiles.map((p) => ({ ...p })), turnsLeft: effect.duration, def: effect });
+      const slowing = effect.enemyStatus !== undefined && isSlowStatus(statusDef(effect.enemyStatus));
+      const turnsLeft = effect.duration + (slowing ? slowBonus(state, caster) : 0);
+      state.zones.push({ casterId: caster.id, owner: caster.owner, tiles: ctx.tiles.map((p) => ({ ...p })), turnsLeft, def: effect });
     }
     return;
   }
@@ -238,7 +247,6 @@ export function applyEffect(state: GameState, effect: EffectDef, ctx: EffectCont
   }
 
   if (!unit || !isAlive(unit)) return;
-  if (effect.condition && !conditionMet(state, effect.condition, unit, caster)) return;
   const { enemiesWithin, allEnemies } = effect;
   if (enemiesWithin !== undefined || allEnemies) {
     const targets = aliveUnits(state).filter(
@@ -250,6 +258,8 @@ export function applyEffect(state: GameState, effect: EffectDef, ctx: EffectCont
     for (const u of targets) applyEffect(state, single, { ...ctx, unit: u, pos: u.pos });
     return;
   }
+  // 展開成多個對象後才判定條件，條件才會以每個實際作用對象為主體
+  if (effect.condition && !conditionMet(state, effect.condition, unit, caster)) return;
   switch (effect.type) {
     case 'damage': {
       const result = resolveDamage(state, {
@@ -296,9 +306,18 @@ export function applyEffect(state: GameState, effect: EffectDef, ctx: EffectCont
     case 'status':
       applyStatus(state, unit, effect.statusId, effect.duration, caster);
       return;
-    case 'revive':
-      state.events.emit('unitRevived', { unit }, state);
+    case 'cutShields':
+      unit.pShield = Math.round(unit.pShield * (1 - effect.pct / 100));
+      unit.mShield = Math.round(unit.mShield * (1 - effect.pct / 100));
       return;
+    case 'buildFortress':
+      buildFortress(state, unit, effect);
+      return;
+    case 'fortify': {
+      const fortress = fortressOf(state, unit);
+      if (fortress) fortify(fortress, evalFormula(effect.amount, caster, state), effect.duration);
+      return;
+    }
     case 'displace': {
       if (effect.mode !== 'dash') {
         pushOrPull(state, unit, effect.mode, effect.distance, ctx.origin ?? caster?.pos ?? unit.pos);
@@ -316,9 +335,6 @@ export function applyEffect(state: GameState, effect: EffectDef, ctx: EffectCont
     case 'breakShields': {
       unit.pShield = 0;
       unit.mShield = 0;
-      const broken = unit.statuses.filter((s) => s.barrier !== undefined);
-      unit.statuses = unit.statuses.filter((s) => s.barrier === undefined);
-      for (const status of broken) state.events.emit('barrierBroken', { unit, status }, state);
       return;
     }
     case 'execute':

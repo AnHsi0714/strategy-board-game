@@ -4,7 +4,8 @@
 import type { Pos } from '../grid';
 import { manhattan } from '../grid';
 import type { GameState } from '../state';
-import { unitAt, unitById } from '../state';
+import { tileAt, unitAt, unitById } from '../state';
+import { damageFortress } from '../fortress';
 import type { Unit } from '../unit';
 import { isAlive } from '../unit';
 import { canStandOn } from '../terrain/terrain';
@@ -12,7 +13,7 @@ import { canSeeUnit, perspectiveOf } from '../vision';
 import type { ActiveSkillDef } from './defs';
 import { skillDef } from './defs';
 import { conditionMet } from './conditions';
-import { applyEffect, dashDestination } from './effects';
+import { applyEffect, dashDestination, evalFormula } from './effects';
 import { affectedTiles, affectedUnits, affectsUnit, targetTileError } from './targeting';
 import { preventingStatus } from './traits';
 
@@ -95,7 +96,19 @@ export function castSkill(
   caster.hp -= cost.hp;
   instance.cd = def.cd;
   if (instance.chargesLeft !== undefined) instance.chargesLeft -= 1;
+  resolveSkill(state, caster, def, target, center);
+  return { ok: true };
+}
 
+/** 以自身為中心的技能，不經驗證、不付消耗也不進冷卻直接結算（例如復活時附帶施放） */
+export function castSelfSkillFree(state: GameState, caster: Unit, skillId: string): void {
+  const def = skillDef(skillId);
+  if (def.kind !== 'active' || def.targeting.type !== 'self') throw new Error(`${skillId} 不是以自身為中心的主動技`);
+  resolveSkill(state, caster, def, { ...caster.pos }, { ...caster.pos });
+}
+
+function resolveSkill(state: GameState, caster: Unit, def: ActiveSkillDef, target: Pos | string, center: Pos): void {
+  const skillId = def.id;
   const tiles = affectedTiles(state, caster, def, center);
   const units = affectedUnits(state, caster, def, tiles);
   // 範圍技以落點為中心推拉，其餘以施放者為準
@@ -120,9 +133,18 @@ export function castSkill(
       for (const unit of ordered) applyEffect(state, effect, { caster, unit, pos: unit.pos, origin });
     }
   }
+  // 範圍蓋到敵方城牆：每座堡壘只吃一次這個技能的傷害效果
+  for (const f of [...state.fortresses]) {
+    if (f.owner === caster.owner) continue;
+    const wall = tiles.find((p) => tileAt(state, p).fortress?.id === f.id && tileAt(state, p).fortress?.wall);
+    if (!wall) continue;
+    for (const e of def.effects) {
+      if (e.type !== 'damage' || e.on === 'self' || e.enemiesWithin !== undefined || e.allEnemies) continue;
+      damageFortress(state, f, caster, e.dmg, evalFormula(e.amount, caster, state), wall);
+    }
+  }
   for (const unit of units) {
     if (unit.owner !== caster.owner && isAlive(unit)) state.events.emit('skillHit', { caster, target: unit, skillId }, state);
   }
   state.events.emit('skillCast', { caster, skillId, target, tiles }, state);
-  return { ok: true };
 }

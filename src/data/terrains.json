@@ -1,6 +1,6 @@
 [
   { "id": "plain", "name": "平地", "moveCost": 1.0, "blocksMove": false, "blocksVision": false },
-  { "id": "obstacle", "name": "障礙物", "moveCost": 1.0, "blocksMove": true, "blocksVision": true, "hp": 50 },
+  { "id": "obstacle", "name": "障礙物", "moveCost": 1.0, "blocksMove": true, "blocksVision": true, "hp": 50, "tags": ["wall"] },
   { "id": "water", "name": "水", "moveCost": 1.0, "blocksMove": false, "blocksVision": false, "tags": ["water"] },
   { "id": "ice", "name": "冰", "moveCost": 1.0, "blocksMove": false, "blocksVision": false, "tags": ["ice"] },
   { "id": "snow", "name": "雪地", "moveCost": 1.0, "blocksMove": false, "blocksVision": false, "tags": ["snow"] },

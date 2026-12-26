@@ -30,10 +30,6 @@ export interface StatusInstance {
   stacks?: number;
   /** 施加者（持續傷害的擊殺歸屬） */
   sourceId?: string;
-  /** 剩餘的特殊護盾量（見 StatusDef.barrier） */
-  barrier?: number;
-  /** 帶 onBreak 的狀態已經過持有者幾個回合結束 */
-  turnsHeld?: number;
   /** 階段狀態（見 StatusDef.stages）已走過幾個階段 */
   stage?: number;
 }
@@ -81,6 +77,10 @@ export interface Unit {
   items: string[];
   drownCount: number;
   carryingObjective?: boolean;
+  /** 開局位置（復活點） */
+  spawnPos: Pos;
+  /** 已排定的復活：於此輪結束時復活（見 PassiveSkillDef.reviveOnDeath） */
+  pendingRevive?: { atRoundEnd: number; skillId: string };
   /** 搶奪攻防戰：死亡後於此輪數復活；undefined = 存活或永久死亡 */
   deadUntilRound?: number;
 }
@@ -102,6 +102,7 @@ export function createUnit(
     classId: params.classId,
     base: { ...params.base },
     pos: { ...params.pos },
+    spawnPos: { ...params.pos },
     hp: params.base.maxHp,
     energy: Math.min(params.initialEnergy ?? params.base.maxEnergy, params.base.maxEnergy),
     pShield: 0,
@@ -126,14 +127,9 @@ export function isAlive(u: Unit): boolean {
   return u.hp > 0;
 }
 
-/** 是否有任何護盾（回合護盾或特殊護盾） */
+/** 是否有任何回合護盾 */
 export function hasShield(u: Unit): boolean {
-  return u.pShield > 0 || u.mShield > 0 || barrierTotal(u) > 0;
-}
-
-/** 身上所有特殊護盾的剩餘總量 */
-export function barrierTotal(u: Unit): number {
-  return u.statuses.reduce((sum, s) => sum + (s.barrier ?? 0), 0);
+  return u.pShield > 0 || u.mShield > 0;
 }
 
 /**
@@ -155,14 +151,19 @@ export function effectiveStats(u: Unit, state: GameState, opts: { forVision?: bo
     s.vision += (m.vision ?? 0) * times;
   };
   let enemiesInSight: number | undefined;
+  const pct: Partial<Record<keyof StatModifiers, number>> = {};
   for (const { trait, stacks } of traitsOf(state, u)) {
     if (trait.modifiers) apply(trait.modifiers, stacks);
+    for (const [k, v] of Object.entries(trait.modifiersPct ?? {}) as [keyof StatModifiers, number][]) {
+      pct[k] = (pct[k] ?? 0) + v * stacks;
+    }
     // 視野計算本身要用到這裡的視野值，略過才不會無限遞迴
     if (trait.perVisibleEnemy && !opts.forVision) {
       enemiesInSight ??= visibleEnemies(state, u).length;
       apply(trait.perVisibleEnemy, enemiesInSight * stacks);
     }
   }
+  for (const [k, v] of Object.entries(pct) as [keyof StatModifiers, number][]) s[k] = Math.round(s[k] * (1 + v / 100));
   s.speed += terrainSpeedModifier(state, u.pos);
 
   s.maxHp = Math.max(1, s.maxHp);
@@ -191,7 +192,8 @@ function clampRadius(v: number): number {
   return Math.max(0, Math.min(MAX_RADIUS, v));
 }
 
-/** 每回合移動點數（浮點）：speed / 10 */
+/** 每回合移動點數（浮點）：speed / 10，再套用移動點數的百分比修正 */
 export function movePoints(u: Unit, state: GameState): number {
-  return effectiveStats(u, state).speed / 10;
+  const pct = traitsOf(state, u).reduce((sum, { trait, stacks }) => sum + (trait.movePointsPct ?? 0) * stacks, 0);
+  return Math.max(0, (effectiveStats(u, state).speed / 10) * (1 + pct / 100));
 }

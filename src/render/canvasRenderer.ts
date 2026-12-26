@@ -8,8 +8,10 @@ import type { GameState, TileState } from '../core/state';
 import { aliveUnits, tileAt, unitById } from '../core/state';
 import type { ReachNode } from '../core/movement';
 import type { PlayerId, Unit } from '../core/unit';
-import { barrierTotal, effectiveStats } from '../core/unit';
+import { effectiveStats } from '../core/unit';
 import { perspectiveOf } from '../core/vision';
+import { basicAttackRange } from '../core/combat';
+import { fortificationTotal, type Fortress } from '../core/fortress';
 import { knownTile, seesUnit } from '../core/knowledge';
 import { statusDef } from '../core/skills/defs';
 import { isStealthed } from '../core/skills/traits';
@@ -211,15 +213,16 @@ export class CanvasRenderer {
     // ── 可攻擊目標準星 ──
     let hoverAttackable = false;
     if (current && view.canAttack && view.selectedUnitId === current.id && !view.skillRange) {
-      const range = effectiveStats(current, state).atkRange;
-      const inRange = (p: Pos) => range > 0 && distance(current.pos, p, state.config.rangeMetric) <= range;
+      const inRange = (p: Pos) => distance(current.pos, p, state.config.rangeMetric) <= basicAttackRange(state, current, p);
       for (const u of aliveUnits(state)) {
         if (u.owner === current.owner || !inRange(u.pos) || !seesUnit(perspective, u)) continue;
         const isHover = !!view.hover && view.hover.x === u.pos.x && view.hover.y === u.pos.y;
         hoverAttackable ||= isHover;
         this.drawReticle(u.pos, isHover ? '#ff4a3a' : 'rgba(255,90,70,0.85)', isHover);
       }
-      if (view.hover && inRange(view.hover) && isVisible(view.hover) && tileAt(state, view.hover).terrainId === 'obstacle') {
+      const hoverTile = view.hover ? tileAt(state, view.hover) : undefined;
+      const attackableTile = hoverTile?.terrainId === 'obstacle' || (hoverTile?.fortress?.wall && hoverTile.fortress.owner !== current.owner);
+      if (view.hover && inRange(view.hover) && isVisible(view.hover) && attackableTile) {
         hoverAttackable = true;
         this.drawReticle(view.hover, '#ffb04a', true);
       }
@@ -272,8 +275,7 @@ export class CanvasRenderer {
       });
       drawStatusPips(ctx, cx, cy - r * 0.95, r, u.statuses.map((s) => statusDef(s.id).kind));
       const stats = effectiveStats(u, state);
-      const barrier = barrierTotal(u);
-      const shieldMax = stats.pDef + stats.mDef + barrier;
+      const shieldMax = stats.pDef + stats.mDef;
       drawUnitBars(
         ctx,
         cx,
@@ -281,7 +283,7 @@ export class CanvasRenderer {
         ts * 0.7,
         u.hp / stats.maxHp,
         stats.maxEnergy > 0 ? u.energy / stats.maxEnergy : 0,
-        shieldMax > 0 ? (u.pShield + u.mShield + barrier) / shieldMax : 0,
+        shieldMax > 0 ? (u.pShield + u.mShield) / shieldMax : 0,
       );
       if (current && u.owner !== current.owner) this.drawWeakSides(cx, baseY, weakSidesKnown(state, current.owner, u));
       if (isCurrent) {
@@ -304,6 +306,7 @@ export class CanvasRenderer {
     }
 
     if (pathLabel) this.drawPathLabel(pathLabel.pos, pathLabel.remaining, pathLabel.warns);
+    for (const f of state.fortresses) if (isVisible(f.center)) this.drawFortressLabel(f);
 
     // ── 陣亡殘影 ──
     for (const g of this.fx.ghosts) {
@@ -444,7 +447,7 @@ export class CanvasRenderer {
     for (const h of hidden) {
       const snap = explored.get(posKey(h));
       const now = state.map.tiles[h.y][h.x];
-      if (!snap || (snap.terrainId === now.terrainId && snap.snowLevel === now.snowLevel)) continue;
+      if (!snap || (snap.terrainId === now.terrainId && snap.snowLevel === now.snowLevel && snap.height === now.height && snap.fortress?.id === now.fortress?.id)) continue;
       drawTerrainBase(ctx, snap, h.x, h.y, ts, h.sx, h.sy, (dx, dy) => remembered(h.x + dx, h.y + dy));
     }
 
@@ -584,6 +587,27 @@ export class CanvasRenderer {
   }
 
   /** 路徑標籤畫在單位之上，避免被行動者頭頂箭頭蓋住 */
+  /** 堡壘狀態標籤（畫在中心格上方）：生命、護盾、無敵剩餘回合 */
+  private drawFortressLabel(f: Fortress): void {
+    const { ctx } = this;
+    const ts = this.camera.tileSize;
+    const shield = fortificationTotal(f) > 0 ? `　盾 ${f.pShield}/${f.mShield}` : '';
+    const invuln = f.invulnerableTurns > 0 ? `　無敵 ${f.invulnerableTurns}` : '';
+    const label = `${f.name} ♡${f.hp}/${f.maxHp}${shield}${invuln}`;
+    ctx.font = `bold ${Math.round(ts * 0.2)}px 'Segoe UI', 'Microsoft JhengHei', sans-serif`;
+    const w = ctx.measureText(label).width + 10;
+    const cx = (f.center.x + 0.5) * ts;
+    const lx = Math.max(2, Math.min(this.width - w - 2, cx - w / 2));
+    const ly = Math.max(2, f.center.y * ts - ts * 0.32);
+    ctx.fillStyle = 'rgba(40,32,10,0.85)';
+    roundRect(ctx, lx, ly, w, ts * 0.28, 4);
+    ctx.fill();
+    ctx.fillStyle = TEAM_PALETTES[f.owner].rim;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, lx + w / 2, ly + ts * 0.14 + 0.5);
+  }
+
   private drawPathLabel(endPos: Pos, remaining: number, warns: string[]): void {
     const { ctx } = this;
     const ts = this.camera.tileSize;

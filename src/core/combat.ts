@@ -7,8 +7,9 @@ import type { DamageKind } from './events';
 import type { Pos } from './grid';
 import type { GameState } from './state';
 import { tileAt } from './state';
-import type { StatusInstance, Unit } from './unit';
-import { barrierTotal, effectiveStats, isAlive } from './unit';
+import type { Unit } from './unit';
+import { effectiveStats, isAlive } from './unit';
+import { tileHeight } from './terrain/terrain';
 
 export interface DamageInput {
   source?: Unit;
@@ -51,28 +52,6 @@ export function resolveDamage(state: GameState, input: DamageInput): DamageResul
   let remaining = Math.max(0, ev.amount);
   let shieldAbsorbed = 0;
 
-  const barrier = ev.kind === 'true' ? 0 : barrierTotal(target);
-  const shield = barrier + (ev.kind === 'physical' ? target.pShield : ev.kind === 'magic' ? target.mShield : 0);
-  if (remaining > 0 && remaining - shield >= target.hp) {
-    const lethal = { source: ev.source, target, prevented: false };
-    state.events.emit('lethalDamage', lethal, state);
-    if (lethal.prevented) return { shieldAbsorbed: 0, hpDamage: 0, killed: false, cancelled: true };
-  }
-
-  // 特殊護盾先扣（先獲得的先扣），打光的直接移除
-  const broken: StatusInstance[] = [];
-  if (barrier > 0) {
-    for (const s of target.statuses) {
-      if (!s.barrier || remaining <= 0) continue;
-      const absorbed = Math.min(s.barrier, remaining);
-      s.barrier -= absorbed;
-      shieldAbsorbed += absorbed;
-      remaining -= absorbed;
-      if (s.barrier === 0) broken.push(s);
-    }
-    target.statuses = target.statuses.filter((s) => s.barrier !== 0);
-  }
-
   if (ev.kind === 'physical') {
     const absorbed = Math.min(target.pShield, remaining);
     target.pShield -= absorbed;
@@ -88,6 +67,8 @@ export function resolveDamage(state: GameState, input: DamageInput): DamageResul
 
   const hpDamage = Math.min(target.hp, remaining);
   target.hp -= hpDamage;
+  // 在 afterDamage 之前判定：監聽者若已處決目標（executeUnit），陣亡事件已由它發出
+  const killedByHit = !isAlive(target);
 
   state.events.emit(
     'afterDamage',
@@ -96,12 +77,28 @@ export function resolveDamage(state: GameState, input: DamageInput): DamageResul
   );
 
   const killed = !isAlive(target);
-  if (killed) {
+  if (killedByHit) {
     state.turnQueue.remove(target.id);
     state.events.emit('unitKilled', { unit: target, killer: ev.source }, state);
   }
-  for (const status of broken) state.events.emit('barrierBroken', { unit: target, status }, state);
   return { shieldAbsorbed, hpDamage, killed, cancelled: false };
+}
+
+/** 不經傷害流程直接陣亡（處決） */
+export function executeUnit(state: GameState, target: Unit, killer?: Unit): void {
+  if (!isAlive(target)) return;
+  target.hp = 0;
+  state.turnQueue.remove(target.id);
+  state.events.emit('unitExecuted', { unit: target, killer }, state);
+  state.events.emit('unitKilled', { unit: target, killer }, state);
+}
+
+/** 普攻射程：站得比目標格高時 +1（仍受上限 6 限制）；無法攻擊的單位維持 0 */
+export function basicAttackRange(state: GameState, attacker: Unit, target: Pos): number {
+  const range = effectiveStats(attacker, state).atkRange;
+  if (range <= 0) return 0;
+  const higher = tileHeight(tileAt(state, attacker.pos)) > tileHeight(tileAt(state, target));
+  return Math.min(6, range + (higher ? 1 : 0));
 }
 
 /** 普攻：同時造成物理與魔法兩段傷害，各等於對應攻擊值 */

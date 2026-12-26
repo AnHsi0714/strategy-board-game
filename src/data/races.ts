@@ -16,6 +16,8 @@ export interface RaceDef {
   name: string;
   /** 適水性種族不會落水 */
   aquatic?: boolean;
+  /** 該種族每名成員都有的特性 */
+  trait?: TraitDef;
   comboTiers: RaceComboTier[];
 }
 
@@ -31,6 +33,20 @@ export const races: RaceDef[] = [
   {
     id: 'dark',
     name: '闇黑族',
+    comboTiers: [],
+  },
+  {
+    id: 'light',
+    name: '光之族',
+    trait: {
+      triggers: [
+        {
+          when: 'basicAttack',
+          condition: { otherHasStatus: 'lightMark' },
+          effects: [{ type: 'damage', dmg: 'magic', amount: { flat: 3 }, on: 'other' }],
+        },
+      ],
+    },
     comboTiers: [],
   },
   {

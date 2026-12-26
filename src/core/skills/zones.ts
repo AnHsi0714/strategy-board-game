@@ -35,6 +35,11 @@ export function tickZones(state: GameState, caster: Unit): void {
   }
 }
 
+/** 施放者回合結束：移除只持續到這回合結束的區域 */
+export function endTurnZones(state: GameState, caster: Unit): void {
+  state.zones = state.zones.filter((z) => z.casterId !== caster.id || !z.def.endsAfterTurn);
+}
+
 /** 施放者陣亡後沒有回合可以倒數，區域隨之消失 */
 export function clearZonesOf(state: GameState, casterId: string): void {
   state.zones = state.zones.filter((z) => z.casterId !== casterId);

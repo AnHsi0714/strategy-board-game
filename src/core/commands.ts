@@ -9,7 +9,8 @@ import type { PlayerId, Unit } from './unit';
 import { effectiveStats, isAlive } from './unit';
 import { computeReachable, pathTo, stepCost } from './movement';
 import type { MoveInterruptReason } from './events';
-import { attackObstacle, basicAttack } from './combat';
+import { attackObstacle, basicAttack, basicAttackRange } from './combat';
+import { attackFortress, fortressAt } from './fortress';
 import { endUnitTurn } from './turnOrder';
 import { castSkill } from './skills/skillSystem';
 import { endStatus } from './skills/effects';
@@ -103,9 +104,8 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
       if (ctx.hasActed) return { ok: false, error: '本回合已行動' };
       const blocked = attackBlockReason(unit);
       if (blocked) return { ok: false, error: blocked };
-      const stats = effectiveStats(unit, state);
-      if (stats.atkRange <= 0) return { ok: false, error: '此單位無法攻擊' };
-      if (distance(unit.pos, target.pos, state.config.rangeMetric) > stats.atkRange) {
+      if (effectiveStats(unit, state).atkRange <= 0) return { ok: false, error: '此單位無法攻擊' };
+      if (distance(unit.pos, target.pos, state.config.rangeMetric) > basicAttackRange(state, unit, target.pos)) {
         return { ok: false, error: '超出攻擊範圍' };
       }
       if (!canSeeUnit(state, unit.owner, target)) return { ok: false, error: '看不見目標' };
@@ -122,15 +122,18 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
       const blocked = attackBlockReason(unit);
       if (blocked) return { ok: false, error: blocked };
       if (!inBounds(cmd.pos, state.map.width, state.map.height)) return { ok: false, error: '座標出界' };
-      if (tileAt(state, cmd.pos).terrainId !== 'obstacle') return { ok: false, error: '該格不是障礙物' };
-      const stats = effectiveStats(unit, state);
-      if (stats.atkRange <= 0) return { ok: false, error: '此單位無法攻擊' };
-      if (distance(unit.pos, cmd.pos, state.config.rangeMetric) > stats.atkRange) {
+      const tile = tileAt(state, cmd.pos);
+      const fortress = tile.fortress?.wall ? fortressAt(state, cmd.pos) : undefined;
+      if (fortress?.owner === unit.owner) return { ok: false, error: '不能攻擊己方堡壘' };
+      if (tile.terrainId !== 'obstacle' && !fortress) return { ok: false, error: '該格不是障礙物或城牆' };
+      if (effectiveStats(unit, state).atkRange <= 0) return { ok: false, error: '此單位無法攻擊' };
+      if (distance(unit.pos, cmd.pos, state.config.rangeMetric) > basicAttackRange(state, unit, cmd.pos)) {
         return { ok: false, error: '超出攻擊範圍' };
       }
       if (!canSee(state, unit.owner, cmd.pos)) return { ok: false, error: '看不見目標' };
       unit.energy -= unit.attackCost;
-      attackObstacle(state, unit, cmd.pos);
+      if (fortress) attackFortress(state, unit, fortress, cmd.pos);
+      else attackObstacle(state, unit, cmd.pos);
       ctx.hasActed = true;
       return { ok: true };
     }

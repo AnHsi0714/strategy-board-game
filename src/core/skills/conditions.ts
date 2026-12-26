@@ -1,13 +1,15 @@
 // 特性與效果共用的條件判定。
 
 import type { Dir, Pos } from '../grid';
-import { distance } from '../grid';
+import { distance, posKey } from '../grid';
+import { visibleTiles } from '../vision';
 import type { GameState } from '../state';
 import { tileAt } from '../state';
 import type { Unit } from '../unit';
 import { effectiveStats, hasShield } from '../unit';
 import type { ConditionDef } from './defs';
 import { statusDef } from './defs';
+import { fortressOf } from '../fortress';
 import { isStealthed } from './traits';
 
 /**
@@ -31,6 +33,10 @@ export function conditionMet(state: GameState, c: ConditionDef | undefined, hold
   if (c.stealthed !== undefined && isStealthed(holder) !== c.stealthed) return false;
   if (c.hasStatus !== undefined && !holder.statuses.some((s) => s.id === c.hasStatus)) return false;
   if (c.lacksStatus !== undefined && holder.statuses.some((s) => s.id === c.lacksStatus)) return false;
+  if (c.otherOutOfSight !== undefined) {
+    const out = !!other && !visibleTiles(state, holder).has(posKey(other.pos));
+    if (out !== c.otherOutOfSight) return false;
+  }
   if (c.otherShielded !== undefined && (!other || hasShield(other) !== c.otherShielded)) return false;
   if (c.atWeakPoint !== undefined) {
     const weak = other ? (holder.weakPoints[other.id] ?? []) : [];
@@ -42,6 +48,8 @@ export function conditionMet(state: GameState, c: ConditionDef | undefined, hold
     const total = tracker ? (statusDef(tracker.id).stages?.statusIds.length ?? 0) : 0;
     if (!tracker || (tracker.stage ?? 0) >= total) return false;
   }
+  if (c.hasFortress !== undefined && !!fortressOf(state, holder) !== c.hasFortress) return false;
+  if (c.otherHasStatus !== undefined && !other?.statuses.some((s) => s.id === c.otherHasStatus)) return false;
   if (c.minDistance !== undefined) {
     if (!other || distance(holder.pos, other.pos, state.config.rangeMetric) < c.minDistance) return false;
   }

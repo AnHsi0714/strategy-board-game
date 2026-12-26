@@ -4,24 +4,25 @@
   {"id": "mage", "name": "法師", "races": ["human"], "stats": {"maxHp": 75, "pAtk": 0, "mAtk": 28, "pDef": 5, "mDef": 14, "speed": 33, "atkRange": 3, "vision": 4, "maxEnergy": 120}, "skillIds": ["fireball", "frostNova", "meteor"], "passiveIds": ["soulSiphon"]},
   {"id": "scout", "name": "斥候", "races": ["merfolk"], "stats": {"maxHp": 80, "pAtk": 18, "mAtk": 6, "pDef": 8, "mDef": 10, "speed": 45, "atkRange": 2, "vision": 5, "maxEnergy": 100}, "skillIds": ["frostTouch", "tideLeap", "whirlpool"], "passiveIds": ["tidewalker"]},
   {
-    "id": "darkEmperor", "name": "闇黑大帝", "races": ["dark"],
-    "stats": {"maxHp": 187, "pAtk": 4, "mAtk": 2, "pDef": 7, "mDef": 3, "speed": 22, "atkRange": 1, "vision": 4, "maxEnergy": 100},
-    "attackCost": 20, "energyRegen": 20, "taunt": 3,
-    "skillIds": ["vanish", "rebirth", "supremeEmperor"], "passiveIds": ["darkFear"],
+    "id": "darkEmperor", "name": "凡黯", "races": ["dark"],
+    "stats": {"maxHp": 2400, "pAtk": 320, "mAtk": 0, "pDef": 120, "mDef": 200, "speed": 105, "atkRange": 1, "vision": 2, "maxEnergy": 100},
+    "initialEnergy": 80, "attackCost": 20, "energyRegen": 40,
+    "skillIds": ["shadowProwl", "silentReap", "flameReturn"], "passiveIds": ["silentHunter"],
     "leaderEffect": {
-      "description": "同種族隊友物攻 +4、物防 +4、最大生命 +8；同種族敵軍物攻 −3（自身除外）",
-      "allies": {"modifiers": {"pAtk": 4, "pDef": 4, "maxHp": 8}},
-      "enemies": {"modifiers": {"pAtk": -3}}
-    }
-  },
-  {
-    "id": "nightWitch", "name": "夜霜巫師", "races": ["dark"],
-    "stats": {"maxHp": 204, "pAtk": 2, "mAtk": 6, "pDef": 6, "mDef": 3, "speed": 34, "atkRange": 4, "vision": 2, "maxEnergy": 110},
-    "attackCost": 15, "energyRegen": 30, "taunt": 1,
-    "skillIds": ["blizzard", "insight", "darkOverload"], "passiveIds": ["nightfall"],
-    "leaderEffect": {
-      "description": "同種族隊友速度 +15（自身除外）",
-      "allies": {"modifiers": {"speed": 15}}
+      "description": "《沉默軍團》所有闇黑族友軍（含自身）物攻與魔攻 +10%，開局能量 +15",
+      "includeSelf": true,
+      "allies": {
+        "modifiersPct": {"pAtk": 10, "mAtk": 10},
+        "triggers": [{"when": "battleStart", "effects": [{"type": "energy", "amount": {"flat": 15}}]}]
+      }
+    },
+    "lore": {
+      "title": "闇黑大帝",
+      "englishName": "Vandarn, the Silent Sovereign",
+      "role": "暗殺者 / 隱身 / 復活 / 爆發高機動",
+      "background": "掌控死亡與寂靜領域的神秘君王。沒有人知道他從何而來，只知凡黯騎乘幽綠火焰馬在亡者國度間穿梭。他從不說話，黑洞吞沒他的聲音。他統御著沉默的靈魂軍團，手持殘破的詛咒劍「靜噬」，讓敵人無聲消逝。",
+      "personality": "神祕、沉默、威壓感極強。",
+      "quote": "他的寂靜就是死亡的預告，言語對他毫無意義，凡黯的存在即是審判。"
     }
   },
   {
@@ -76,6 +77,39 @@
     },
     "lore": {
       "title": "紅色斧頭幫幫主"
+    }
+  },
+  {
+    "id": "lightEmperor", "name": "光明帝皇", "races": ["light"],
+    "stats": {"maxHp": 270, "pAtk": 3, "mAtk": 2, "pDef": 8, "mDef": 7, "speed": 17, "atkRange": 4, "vision": 4, "maxEnergy": 150},
+    "initialEnergy": 150, "attackCost": 20, "energyRegen": 10, "taunt": 2,
+    "skillIds": ["lightBastion", "divineGaze", "ironclad"], "passiveIds": ["lightJudgement"],
+    "leaderEffect": {
+      "description": "同種族（光之族）友軍物防與魔防 +8",
+      "allies": {"modifiers": {"pDef": 8, "mDef": 8}}
+    },
+    "lore": {
+      "title": "光明帝皇"
+    }
+  },
+  {
+    "id": "eres", "name": "艾雷斯", "races": ["dark"],
+    "stats": {"maxHp": 1800, "pAtk": 140, "mAtk": 260, "pDef": 60, "mDef": 160, "speed": 95, "atkRange": 3, "vision": 4, "maxEnergy": 100},
+    "initialEnergy": 90, "attackCost": 15, "energyRegen": 35,
+    "skillIds": ["spiritMist", "illuminate", "visionBurst"], "passiveIds": ["darkSight"],
+    "leaderEffect": {
+      "description": "《預兆壓制》所有友軍（含自身）視野 +1；友軍施加的緩速效果（降低速度或移動點數的狀態、靈霧）多持續 1 回合",
+      "includeSelf": true,
+      "allRaces": true,
+      "allies": {"modifiers": {"vision": 1}, "slowDurationBonus": 1}
+    },
+    "lore": {
+      "title": "陰影之眼",
+      "englishName": "Eres, the Vision Warden",
+      "role": "偵查 / 範圍緩速 / 控場 / 範圍照明 / 敏捷支援",
+      "background": "凡黯的右手、陰影之眼。艾雷斯是暗黑軍團的偵查與情報總管，監控戰場、支配陰影。他可釋放緩速靈霧、照亮地形，打亂敵軍節奏，將戰場化為掌心棋盤。",
+      "personality": "冷靜、自信、控制慾強、擅長布局",
+      "quote": "對艾雷斯來說，戰爭不是殺戮，而是編排精準邏輯的演出。"
     }
   }
 ]

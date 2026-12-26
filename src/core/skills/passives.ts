@@ -3,13 +3,17 @@
 import type { GameState } from '../state';
 import { aliveUnits, unitById } from '../state';
 import type { PlayerId, Unit } from '../unit';
-import { isAlive, syncMaxHp } from '../unit';
+import { effectiveStats, isAlive, syncMaxHp } from '../unit';
 import type { DamageModDef, StatusDef, TriggerDef } from './defs';
 import { skillDef, statusDef } from './defs';
 import { conditionMet } from './conditions';
 import { applyEffect, endStatus, healUnit } from './effects';
 import { refreshRaceCounts, traitsOf } from './traits';
-import { clearZonesOf, tickZones } from './zones';
+import { clearZonesOf, endTurnZones, tickZones } from './zones';
+import { executeUnit, resetTurnShields } from '../combat';
+import { nearestStandable } from '../terrain/terrain';
+import { castSelfSkillFree } from './skillSystem';
+import { registerFortressRules } from '../fortress';
 import type { Dir } from '../grid';
 import { ALL_DIRS } from '../grid';
 import { visibleEnemies } from '../vision';
@@ -55,6 +59,86 @@ function scanWeakPoints(state: GameState): void {
   }
 }
 
+/**
+ * 同步存在型狀態（StatusDef.presence）：視野標記（TraitDef.marksVisibleEnemies）與區域狀態（ZoneEffectDef.enemyStatus）。
+ * 不再成立的直接移除（不執行結束效果），成立而還沒掛上的才施加，免得每次掃描都重發 statusApplied
+ */
+function syncPresenceStatuses(state: GameState): void {
+  const wanted = new Map<Unit, Map<string, Unit>>(); // 對象 → 狀態 → 施加者
+  const want = (target: Unit, statusId: string, source: Unit) => {
+    const byStatus = wanted.get(target) ?? new Map<string, Unit>();
+    if (!byStatus.has(statusId)) byStatus.set(statusId, source);
+    wanted.set(target, byStatus);
+  };
+  for (const unit of aliveUnits(state)) {
+    for (const { trait } of traitsOf(state, unit)) {
+      if (!trait.marksVisibleEnemies) continue;
+      for (const target of visibleEnemies(state, unit)) want(target, trait.marksVisibleEnemies, unit);
+    }
+  }
+  for (const z of state.zones) {
+    const caster = unitById(state, z.casterId);
+    const statusId = z.def.enemyStatus;
+    if (!statusId || !caster || !isAlive(caster)) continue;
+    for (const u of aliveUnits(state)) {
+      if (u.owner !== z.owner && z.tiles.some((p) => p.x === u.pos.x && p.y === u.pos.y)) want(u, statusId, caster);
+    }
+  }
+  for (const unit of aliveUnits(state)) {
+    const byStatus = wanted.get(unit);
+    const before = unit.statuses.length;
+    unit.statuses = unit.statuses.filter((s) => !statusDef(s.id).presence || byStatus?.has(s.id));
+    if (unit.statuses.length !== before) syncMaxHp(state, unit);
+    for (const [statusId, source] of byStatus ?? []) {
+      if (unit.statuses.some((s) => s.id === statusId)) continue;
+      applyEffect(state, { type: 'status', statusId, duration: -1 }, { caster: source, unit, pos: unit.pos, indirect: true });
+    }
+  }
+}
+
+/** source 是否會處決 target（見 TraitDef.executesRace），回傳門檻百分比 */
+function executeThreshold(state: GameState, source: Unit, target: Unit): number | undefined {
+  for (const { trait } of traitsOf(state, source)) {
+    const ex = trait.executesRace;
+    if (ex && source.owner !== target.owner && target.races.includes(ex.race)) return ex.hpPct;
+  }
+  return undefined;
+}
+
+/** 陣亡時若有可用的死後復活被動，排定復活的輪數並用掉一次 */
+function scheduleRevive(state: GameState, unit: Unit, killer?: Unit): void {
+  if (killer && executeThreshold(state, killer, unit) !== undefined) return;
+  for (const inst of unit.skills) {
+    const def = skillDef(inst.skillId);
+    if (def.kind !== 'passive' || !def.reviveOnDeath || inst.chargesLeft === 0) continue;
+    if (inst.chargesLeft !== undefined) inst.chargesLeft -= 1;
+    unit.pendingRevive = { atRoundEnd: state.round + def.reviveOnDeath.delayRounds - 1, skillId: inst.skillId };
+    return;
+  }
+}
+
+/** 執行排定的復活；屆時已沒有其他指定種族的友軍存活就作廢 */
+function revive(state: GameState, unit: Unit): void {
+  const pending = unit.pendingRevive;
+  unit.pendingRevive = undefined;
+  const def = pending ? skillDef(pending.skillId) : undefined;
+  const rule = def?.kind === 'passive' ? def.reviveOnDeath : undefined;
+  if (!rule) return;
+  const kin = aliveUnits(state, unit.owner).some((u) => u.races.includes(rule.requiresAliveRace));
+  const pos = nearestStandable(state, unit, unit.spawnPos);
+  if (!kin || !pos) return;
+  // 陣亡時身上的狀態不帶回場上（直接清掉，不執行結束效果）
+  unit.statuses = [];
+  unit.pos = pos;
+  const stats = effectiveStats(unit, state);
+  unit.hp = Math.max(1, Math.round((stats.maxHp * rule.hpPct) / 100));
+  unit.syncedMaxHp = stats.maxHp;
+  unit.energy = Math.round((stats.maxEnergy * rule.energyPct) / 100);
+  resetTurnShields(state, unit);
+  state.events.emit('unitRevived', { unit }, state);
+  if (rule.castSkill) castSelfSkillFree(state, unit, rule.castSkill);
+}
+
 /** 倒數屬於此時機的狀態（tick 省略＝整輪結束），到期者結束 */
 function tickStatuses(state: GameState, unit: Unit, tick?: StatusDef['tick']): void {
   // 先全部倒數再逐一結束：結束效果新加上的狀態不該在同一時機就被扣掉
@@ -77,37 +161,21 @@ function clearDeadLeaders(state: GameState): void {
 /** 需在第一輪開始前、registerVisionMemory 之前呼叫：首輪的護盾才會計入種族陣容加成，開局效果（如視野降低）也不會先被記進地形記憶 */
 export function registerPassives(state: GameState): void {
   refreshRaceCounts(state);
+  registerFortressRules(state);
   for (const u of aliveUnits(state)) syncMaxHp(state, u);
   for (const u of aliveUnits(state)) runTriggers(state, 'battleStart', u);
-  scanWeakPoints(state);
-  // 任何可能讓敵人進入視野的時機都重新掃描（同 registerVisionMemory 的時機）
-  const scan = (_ev: unknown, s: GameState) => scanWeakPoints(s);
-  for (const ev of ['roundStart', 'unitTurnStart', 'unitTurnEnd', 'unitMoved', 'unitPushed', 'tileChanged', 'skillCast', 'beforeBasicAttack'] as const) {
-    state.events.on(ev, scan);
-  }
 
   state.events.on('beforeDamage', (ev, s) => {
-    if (traitsOf(s, ev.target).some(({ trait }) => trait.invulnerable)) {
-      ev.cancelled = true;
-      return;
-    }
     let pct = damagePct(s, 'taken', ev.kind, ev.target, ev.source);
     // 灼燒等間接傷害不是施放者當下打出的，不吃「造成傷害」加成
     if (ev.source && !ev.indirect) pct += damagePct(s, 'dealt', ev.kind, ev.source, ev.target);
     if (pct !== 0) ev.amount = Math.max(0, Math.round(ev.amount * (1 + pct / 100)));
   });
 
-  state.events.on('lethalDamage', (ev, s) => {
-    for (const inst of ev.target.skills) {
-      const def = skillDef(inst.skillId);
-      if (def.kind !== 'passive' || !def.onLethal || inst.cd > 0) continue;
-      ev.prevented = true;
-      inst.cd = def.cd ?? 0;
-      for (const effect of def.onLethal) {
-        applyEffect(s, effect, { caster: ev.target, unit: ev.target, pos: ev.target.pos, indirect: true });
-      }
-      return;
-    }
+  state.events.on('afterDamage', ({ source, target, hpDamage, shieldAbsorbed }, s) => {
+    if (!source || !isAlive(target) || hpDamage + shieldAbsorbed <= 0) return;
+    const pct = executeThreshold(s, source, target);
+    if (pct !== undefined && (target.hp / effectiveStats(target, s).maxHp) * 100 <= pct) executeUnit(s, target, source);
   });
 
   state.events.on('basicAttacked', ({ attacker, target, damage }, s) => {
@@ -141,18 +209,13 @@ export function registerPassives(state: GameState): void {
   state.events.on('unitKilled', ({ unit, killer }, s) => {
     clearZonesOf(s, unit.id);
     if (killer && killer.owner !== unit.owner) runTriggers(s, 'kill', killer, unit);
-  });
-
-  state.events.on('barrierBroken', ({ unit, status }, s) => {
-    const onBreak = statusDef(status.id).onBreak;
-    if (!onBreak || (status.turnsHeld ?? 0) < onBreak.afterTurns) return;
-    const caster = status.sourceId ? unitById(s, status.sourceId) : undefined;
-    for (const effect of onBreak.effects) applyEffect(s, effect, { caster, unit, pos: unit.pos, indirect: true });
+    for (const u of aliveUnits(s)) if (u.owner !== unit.owner) runTriggers(s, 'enemyDied', u, unit);
+    scheduleRevive(s, unit, killer);
   });
 
   state.events.on('unitTurnEnd', ({ unit }, s) => {
-    for (const st of unit.statuses) if (statusDef(st.id).onBreak) st.turnsHeld = (st.turnsHeld ?? 0) + 1;
     runTriggers(s, 'turnEnd', unit);
+    endTurnZones(s, unit);
     unit.statuses = unit.statuses.filter((st) => !statusDef(st.id).endsAfterTurn);
     tickStatuses(s, unit, 'turnEnd');
     clearDeadLeaders(s);
@@ -162,7 +225,19 @@ export function registerPassives(state: GameState): void {
   state.events.on('roundEnd', (_ev, s) => {
     for (const u of aliveUnits(s)) runTriggers(s, 'roundEnd', u);
     for (const u of aliveUnits(s)) tickStatuses(s, u);
+    for (const u of s.units) if (u.pendingRevive && u.pendingRevive.atRoundEnd <= s.round) revive(s, u);
     refreshRaceCounts(s);
     clearDeadLeaders(s);
   });
+
+  // 任何可能讓敵人進入視野的時機都重新掃描（同 registerVisionMemory 的時機）。
+  // 最後才註冊：移動後先跑「移動後」觸發，離開靈霧的單位才會先吃到靈霧的移動後效果再被移除狀態
+  const scan = (_ev: unknown, s: GameState) => {
+    scanWeakPoints(s);
+    syncPresenceStatuses(s);
+  };
+  scan(undefined, state);
+  for (const ev of ['roundStart', 'beforeTurnStart', 'unitTurnStart', 'unitTurnEnd', 'unitMoved', 'unitPushed', 'tileChanged', 'skillCast', 'beforeBasicAttack', 'unitKilled', 'unitRevived'] as const) {
+    state.events.on(ev, scan);
+  }
 }

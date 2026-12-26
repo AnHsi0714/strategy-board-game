@@ -131,6 +131,23 @@ export class FxLayer {
       this.shake = Math.max(this.shake, destroyed ? 0.4 : 0.15);
     });
 
+    ev.on('fortressDamaged', ({ source, pos, hpDamage, shieldAbsorbed, blocked }) => {
+      const impact = this.playAttack(source?.id, source?.pos, pos, source ? attackKind(source) : 'bolt');
+      const text = blocked ? '無敵' : hpDamage > 0 ? `-${hpDamage}` : `盾 -${shieldAbsorbed}`;
+      this.addFloat(pos, text, blocked ? '#fff2b0' : '#e8d3a8', 0.3, impact);
+      this.burst(pos, '#d8d0b8', 8, impact, 2.2, 6);
+    });
+
+    ev.on('fortressDestroyed', ({ fortress }) => {
+      this.addFloat(fortress.center, `${fortress.name}倒塌！`, '#ffd27a', 0.4, 0.1);
+      this.shake = Math.max(this.shake, 0.5);
+    });
+
+    ev.on('unitExecuted', ({ unit }) => {
+      this.addFloat(unit.pos, '制裁！', '#fff6c0', 0.4, 0.05);
+      this.burst(unit.pos, '#fff2a0', 24, 0.05, 3.5);
+    });
+
     ev.on('energyGained', ({ unit, amount }) => {
       this.addFloat(unit.pos, `+${amount} 能量`, '#8fe8ff', 0.28, 0.05);
       for (let i = 0; i < 14; i++) {

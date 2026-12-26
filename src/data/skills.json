@@ -5,7 +5,6 @@
     "description": "在水中不會落水",
     "kind": "passive"
   },
-
   {
     "id": "ironWill",
     "name": "堅毅",
@@ -53,7 +52,6 @@
       { "type": "execute", "hpThresholdPct": 20 }
     ]
   },
-
   {
     "id": "longShot",
     "name": "遠射",
@@ -95,7 +93,6 @@
       { "type": "status", "statusId": "slow", "duration": 2 }
     ]
   },
-
   {
     "id": "soulSiphon",
     "name": "奧術汲取",
@@ -147,7 +144,6 @@
       { "type": "terrainTransform", "tag": "heat" }
     ]
   },
-
   {
     "id": "tidewalker",
     "name": "潮行",
@@ -195,97 +191,6 @@
       { "type": "status", "statusId": "silence", "duration": 2 }
     ]
   },
-
-  {
-    "id": "darkFear",
-    "name": "闇黑恐懼",
-    "description": "普攻會標記敵人 1 次，同一敵人第 5 次時標記爆開，恐懼 2 回合",
-    "kind": "passive",
-    "triggers": [
-      { "when": "basicAttack", "effects": [{ "type": "status", "statusId": "darkMark", "duration": -1, "on": "other" }] }
-    ]
-  },
-  {
-    "id": "vanish",
-    "name": "銷聲匿跡",
-    "description": "隱身 3 回合，可提前結束；結束的回合與之後 2 回合物攻 +10。隱身中每回合結束回復 3 生命",
-    "kind": "active",
-    "cost": 60,
-    "cd": 6,
-    "targeting": { "type": "self", "range": 0, "needsVision": false },
-    "effects": [{ "type": "status", "statusId": "vanished", "duration": 3, "on": "self" }],
-    "triggers": [
-      { "when": "turnEnd", "condition": { "stealthed": true }, "effects": [{ "type": "heal", "amount": { "flat": 3 } }] }
-    ]
-  },
-  {
-    "id": "rebirth",
-    "name": "死而復生",
-    "description": "受到致死傷害時抵免該次傷害，隱身 3 回合且雙防 +10（第 1 回合無敵）；隱身解除時對 3 格內敵人造成 8 點物理傷害（至尊帝王每層 +6）",
-    "kind": "passive",
-    "cd": 13,
-    "onLethal": [
-      { "type": "status", "statusId": "reborn", "duration": 3 },
-      { "type": "status", "statusId": "invincible", "duration": 1 },
-      { "type": "shield", "which": "p", "amount": { "flat": 10 } },
-      { "type": "shield", "which": "m", "amount": { "flat": 10 } }
-    ]
-  },
-  {
-    "id": "supremeEmperor",
-    "name": "至尊帝王",
-    "description": "每次復活後，物攻 +6、物防 +8、最大生命 +10（永久，可疊加）",
-    "kind": "passive",
-    "isUltimate": true,
-    "triggers": [{ "when": "revive", "effects": [{ "type": "status", "statusId": "supreme", "duration": -1 }] }]
-  },
-
-  {
-    "id": "nightfall",
-    "name": "黑夜降臨",
-    "description": "開場起 10 輪內，全體敵軍視野 −1（無法清除）",
-    "kind": "passive",
-    "triggers": [
-      { "when": "battleStart", "effects": [{ "type": "status", "statusId": "nightfall", "duration": 10, "allEnemies": true }] }
-    ]
-  },
-  {
-    "id": "blizzard",
-    "name": "暴風雪",
-    "description": "在看得見的位置召喚半徑 4 的暴風雪，持續 3 回合：落下時範圍內敵人速度 −15（3 回合，可疊加）；施放當下與之後 2 個回合開始時，對範圍內敵人造成 9 點魔法傷害",
-    "kind": "active",
-    "cost": 40,
-    "cd": 2,
-    "targeting": { "type": "area", "shape": "diamond", "radius": 4, "needsVision": true, "affects": "enemies" },
-    "effects": [
-      { "type": "damage", "dmg": "magic", "amount": { "flat": 9 } },
-      { "type": "status", "statusId": "frostbite", "duration": 3 },
-      { "type": "zone", "name": "暴風雪", "duration": 3, "pulse": [{ "type": "damage", "dmg": "magic", "amount": { "flat": 9 } }] }
-    ]
-  },
-  {
-    "id": "insight",
-    "name": "靈光一閃",
-    "description": "選定任意位置（可在迷霧中）半徑 2 的區域，獲得該區域 2 回合的視野並速度 +2，對區域內敵人造成 10 點魔法傷害",
-    "kind": "active",
-    "cost": 10,
-    "cd": 0,
-    "targeting": { "type": "area", "shape": "diamond", "radius": 2, "needsVision": false, "affects": "enemies" },
-    "effects": [
-      { "type": "damage", "dmg": "magic", "amount": { "flat": 10 } },
-      { "type": "zone", "name": "靈光", "duration": 2, "reveal": true },
-      { "type": "status", "statusId": "insight", "duration": 2, "on": "self" }
-    ]
-  },
-  {
-    "id": "darkOverload",
-    "name": "黑暗超載",
-    "description": "每施放 3 次主動技，獲得一層 3 點特殊護盾（同時擋物理與魔法、比一般護盾先扣，存在直到被打破，最多 3 層）；護盾撐過 3 個回合後被打破時，對 4 格內敵人造成 6 點真實傷害（無視牆壁）",
-    "kind": "passive",
-    "isUltimate": true,
-    "triggers": [{ "when": "skillCast", "effects": [{ "type": "status", "statusId": "darkCharge", "duration": -1 }] }]
-  },
-
   {
     "id": "phantomAfterimage",
     "name": "烈魂殘影",
@@ -298,7 +203,7 @@
   {
     "id": "phantomSlash",
     "name": "幽魂斬",
-    "description": "朝一個方向斬出 2 格，對路徑上所有敵人造成 300 物理傷害，之後破壞其全部物理與魔法護盾（含特殊護盾）",
+    "description": "朝一個方向斬出 2 格，對路徑上所有敵人造成 300 物理傷害，之後破壞其全部物理與魔法護盾",
     "kind": "active",
     "cost": 50,
     "cd": 3,
@@ -334,7 +239,6 @@
     "targeting": { "type": "self", "range": 0, "shape": "diamond", "radius": 2, "needsVision": false, "affects": "enemies" },
     "effects": [{ "type": "status", "statusId": "bleed", "duration": 2 }]
   },
-
   {
     "id": "soulImprint",
     "name": "靈魂印記",
@@ -411,5 +315,17 @@
   {"id": "burnSelf", "name": "燃燒自我", "kind": "active", "cost": 20, "cd": 6, "description": "進入燃燒狀態 6 回合並到達第 1 階段（物攻 +3）。期間可不耗行動地消耗 ⚡1 或 ♡10 提升階段（+5、+7，取代上一階段），同回合再次提升消耗加倍；每階段持續到下一回合結束。三個階段提早走完則冷卻 −2", "targeting": {"type": "self", "range": 0, "needsVision": false}, "effects": [{"type": "status", "statusId": "burning", "duration": 6, "on": "self"}, {"type": "advanceStage", "statusId": "burning", "on": "self"}, {"type": "status", "statusId": "stokedThisTurn", "duration": 1, "on": "self"}]},
   {"id": "stokeEnergy", "name": "提升階段（能量）", "description": "推進燃燒自我的階段，消耗 ⚡1；同一回合再次提升消耗加倍", "kind": "active", "cost": 1, "cd": 0, "freeAction": true, "requires": {"canAdvanceStage": "burning"}, "costMult": {"condition": {"hasStatus": "stokedThisTurn"}, "mult": 2}, "targeting": {"type": "self", "range": 0, "needsVision": false}, "effects": [{"type": "advanceStage", "statusId": "burning", "on": "self"}, {"type": "status", "statusId": "stokedThisTurn", "duration": 1, "on": "self"}]},
   {"id": "stokeHp", "name": "提升階段（生命）", "description": "推進燃燒自我的階段，消耗 ♡10；同一回合再次提升消耗加倍", "kind": "active", "cost": 0, "hpCost": 10, "cd": 0, "freeAction": true, "requires": {"canAdvanceStage": "burning"}, "costMult": {"condition": {"hasStatus": "stokedThisTurn"}, "mult": 2}, "targeting": {"type": "self", "range": 0, "needsVision": false}, "effects": [{"type": "advanceStage", "statusId": "burning", "on": "self"}, {"type": "status", "statusId": "stokedThisTurn", "duration": 1, "on": "self"}]},
-  {"id": "axeDrop", "name": "斧首墜地", "kind": "active", "isUltimate": true, "cost": 20, "cd": 5, "description": "跳到 5 格內的空格或敵人所在格。落點上的敵人受到 8 物理傷害、速度 −10 持續 2 回合並被擊退 1 格；落地後對自身 4 格內的敵人造成 4 真實傷害", "targeting": {"type": "tile", "range": 5, "needsVision": true, "affects": "enemies"}, "effects": [{"type": "damage", "dmg": "physical", "amount": {"flat": 8}}, {"type": "status", "statusId": "sluggish", "duration": 2}, {"type": "displace", "mode": "push", "distance": 1}, {"type": "displace", "mode": "leap"}, {"type": "damage", "dmg": "true", "amount": {"flat": 4}, "on": "self", "enemiesWithin": 4}]}
+  {"id": "axeDrop", "name": "斧首墜地", "kind": "active", "isUltimate": true, "cost": 20, "cd": 5, "description": "跳到 5 格內的空格或敵人所在格。落點上的敵人受到 8 物理傷害、速度 −10 持續 2 回合並被擊退 1 格；落地後對自身 4 格內的敵人造成 4 真實傷害", "targeting": {"type": "tile", "range": 5, "needsVision": true, "affects": "enemies"}, "effects": [{"type": "damage", "dmg": "physical", "amount": {"flat": 8}}, {"type": "status", "statusId": "sluggish", "duration": 2}, {"type": "displace", "mode": "push", "distance": 1}, {"type": "displace", "mode": "leap"}, {"type": "damage", "dmg": "true", "amount": {"flat": 4}, "on": "self", "enemiesWithin": 4}]},
+  {"id": "lightJudgement", "name": "光之制裁", "kind": "passive", "description": "對闇黑族敵人造成傷害後，若其生命 ≤ 15% 則直接處決，任何復活效果都擋不住", "executesRace": {"race": "dark", "hpPct": 15}},
+  {"id": "lightBastion", "name": "光明堡壘", "kind": "active", "cost": 60, "cd": 0, "charges": 2, "description": "以自身為中心建造半徑 5 格的堡壘（生命 70，每回合回 3）：範圍內地形夷平並抬高（城牆 2 層、內部 1 層），敵人被推出且無法進入。建造後 2 回合內無敵。己方在堡壘內射程 +1、物防 +3、魔防 +5、視野 +1。同時只能有一座，共可使用 2 次", "requires": {"hasFortress": false}, "targeting": {"type": "self", "radius": 5, "needsVision": false}, "effects": [{"type": "buildFortress", "on": "self", "name": "光明堡壘", "radius": 5, "hp": 70, "regen": 3, "invulnerableTurns": 2, "allies": {"modifiers": {"atkRange": 1, "pDef": 3, "mDef": 5, "vision": 1}}}]},
+  {"id": "divineGaze", "name": "神光照耀", "kind": "active", "cost": 30, "cd": 8, "description": "全圖可見（含隱身敵人）直到此回合結束，並對所有敵人施加光明標記 6 回合：光之族普攻被標記的敵人時額外造成 3 魔法傷害", "targeting": {"type": "self", "radius": 99, "needsVision": false}, "effects": [{"type": "zone", "name": "神光照耀", "duration": 1, "reveal": true, "endsAfterTurn": true}, {"type": "status", "statusId": "lightMark", "duration": 6, "on": "self", "allEnemies": true}]},
+  {"id": "ironclad", "name": "固若金湯", "kind": "active", "isUltimate": true, "cost": 30, "cd": 0, "freeAction": true, "description": "加固自己的堡壘：物防與魔防 +10，持續 3 回合；同一回合第 n 次施放改為 +10×n。不耗行動", "requires": {"hasFortress": true}, "targeting": {"type": "self", "range": 0, "needsVision": false}, "effects": [{"type": "fortify", "on": "self", "amount": {"flat": 10, "perStack": {"statusId": "fortifiedThisTurn", "amount": 10}}, "duration": 3}, {"type": "status", "statusId": "fortifiedThisTurn", "duration": 1, "on": "self"}]},
+  {"id": "silentHunter", "name": "無聲獵者", "kind": "passive", "description": "敵人在凡黯自身視野外陣亡時，凡黯獲得 30 能量並回復 10% 生命", "triggers": [{"when": "enemyDied", "condition": {"otherOutOfSight": true}, "effects": [{"type": "energy", "amount": {"flat": 30}}, {"type": "heal", "amount": {"flat": 0, "maxHpScale": 0.1}}]}]},
+  {"id": "shadowProwl", "name": "暗影潛行", "kind": "active", "cost": 30, "cd": 3, "description": "隱身 2 回合（施放的回合算第 1 回合），期間無法被指定；隱身中普攻額外造成 200 真實傷害並使目標沉默 1 回合", "targeting": {"type": "self", "range": 0, "needsVision": false}, "effects": [{"type": "status", "statusId": "vanished", "duration": 2, "on": "self"}]},
+  {"id": "silentReap", "name": "靜噬回旋", "kind": "active", "cost": 40, "cd": 4, "description": "對周圍 1 格的敵人造成 150 物理 + 100 魔法傷害，目前的物理與魔法護盾各削減 20%，並使其物防與魔防 −20% 持續 2 回合", "targeting": {"type": "self", "radius": 1, "needsVision": false, "affects": "enemies"}, "effects": [{"type": "damage", "dmg": "physical", "amount": {"flat": 150}}, {"type": "damage", "dmg": "magic", "amount": {"flat": 100}}, {"type": "cutShields", "pct": 20}, {"type": "status", "statusId": "shieldCrack", "duration": 2}]},
+  {"id": "flameReturn", "name": "亡焰再臨", "kind": "passive", "isUltimate": true, "charges": 1, "description": "每場一次：陣亡後經過 2 輪，若仍有其他闇黑族友軍存活，就在開局位置復活（回復 50% 生命與能量），並立即免費施放一次靜噬回旋", "reviveOnDeath": {"delayRounds": 2, "requiresAliveRace": "dark", "hpPct": 50, "energyPct": 50, "castSkill": "silentReap"}},
+  {"id": "darkSight", "name": "黑視通明", "kind": "passive", "description": "視野無視霧與高低差的遮蔽（障礙物、城牆等牆壁類仍會擋住）；自身視野內的敵人被標記，受到的物理與魔法傷害 +10%", "seesThroughTerrain": true, "marksVisibleEnemies": "eresMark"},
+  {"id": "spiritMist", "name": "靈霧延滯", "kind": "active", "cost": 40, "cd": 3, "description": "在看得見的位置召喚 3×3 的靈霧，持續 2 回合：霧中的敵人回合開始時移動點數減半，在霧中移動後速度 −20 持續到它下一個回合結束", "targeting": {"type": "area", "shape": "square", "radius": 1, "needsVision": true, "affects": "enemies"}, "effects": [{"type": "zone", "name": "靈霧", "duration": 2, "enemyStatus": "mistbound"}]},
+  {"id": "illuminate", "name": "靈光一閃", "kind": "active", "cost": 30, "cd": 4, "description": "照亮自身周圍 3 格 2 回合（無視地形遮蔽，含隱身單位），並使自身速度 +15 持續 2 回合", "targeting": {"type": "self", "radius": 3, "needsVision": false}, "effects": [{"type": "zone", "name": "靈光", "duration": 2, "reveal": true}, {"type": "status", "statusId": "eresHaste", "duration": 2, "on": "self"}]},
+  {"id": "visionBurst", "name": "幻視引爆", "kind": "active", "isUltimate": true, "cost": 100, "cd": 5, "description": "對目前被黑視標記的所有敵人造成 300 真實傷害，並全圖可見（含隱身敵人）直到此回合結束", "targeting": {"type": "self", "radius": 99, "needsVision": false}, "effects": [{"type": "damage", "dmg": "true", "amount": {"flat": 300}, "on": "self", "allEnemies": true, "condition": {"hasStatus": "eresMark"}}, {"type": "zone", "name": "幻視", "duration": 1, "reveal": true, "endsAfterTurn": true}]}
 ]

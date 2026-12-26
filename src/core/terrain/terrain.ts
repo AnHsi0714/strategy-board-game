@@ -5,7 +5,7 @@ import terrainsJson from '../../data/terrains.json';
 import type { GameState, TileState } from '../state';
 import { tileAt, unitAt } from '../state';
 import type { Dir, Pos } from '../grid';
-import { DIR_VECTORS, add, inBounds } from '../grid';
+import { DIR_VECTORS, add, inBounds, manhattan } from '../grid';
 import type { Unit } from '../unit';
 import { effectiveStats, isAlive } from '../unit';
 import { windPushDir } from './wind';
@@ -50,9 +50,36 @@ export function terrainEntryCost(tile: TileState): number {
   return def.moveCost;
 }
 
-/** 該格是否遮蔽視線（障礙物與霧共用同一套演算法，計畫書 3.7） */
-export function blocksVision(state: GameState, pos: Pos): boolean {
-  return terrainDef(tileAt(state, pos).terrainId).blocksVision;
+/**
+ * 該格是否遮蔽視線（障礙物與霧共用同一套演算法，計畫書 3.7）；比觀看者高 2 層以上的格子也會。
+ * piercing：觀看者無視地形遮蔽，只剩牆壁類（wall 標籤的地形、堡壘城牆）擋得住
+ */
+export function blocksVision(state: GameState, pos: Pos, viewerHeight = 0, piercing = false): boolean {
+  const tile = tileAt(state, pos);
+  const def = terrainDef(tile.terrainId);
+  const blocks = def.blocksVision || tileHeight(tile) >= viewerHeight + 2;
+  if (!piercing) return blocks;
+  return blocks && (def.tags?.includes('wall') === true || tile.fortress?.wall === true);
+}
+
+// ── 高度 ──────────────────────────────────────────
+
+export function tileHeight(tile: TileState): number {
+  return tile.height ?? 0;
+}
+
+/**
+ * 高度規則下能否從 from 走（或被推）進 to：敵方堡壘一律不能進入；
+ * 每步最多往上 1 層，但己方堡壘的格子有城門，不受高度限制
+ */
+export function heightPassable(from: TileState, to: TileState, unit: Unit): boolean {
+  if (to.fortress) return to.fortress.owner === unit.owner;
+  return tileHeight(to) - tileHeight(from) <= 1;
+}
+
+/** 往上爬每層多耗 1 移動點，往下不加成本 */
+export function climbCost(from: TileState, to: TileState): number {
+  return Math.max(0, tileHeight(to) - tileHeight(from));
 }
 
 // ── 能量補充站（計畫書 3.7、M4） ──────────────────────
@@ -99,18 +126,41 @@ export function registerTerrainRules(state: GameState): void {
 
 // ── 輪末地形結算與強制位移（M5） ──────────────────────
 
-/** 該格能否被「推入」：在界內、可通行、沒有其他存活單位 */
-export function canStandOn(state: GameState, pos: Pos, unit: Unit): boolean {
+/**
+ * 該格能否被「推入」：在界內、可通行、不是敵方堡壘、沒有其他存活單位。
+ * 給 from（推動、拉動的上一格）時另外檢查爬升限制；瞬移、跳躍不必
+ */
+export function canStandOn(state: GameState, pos: Pos, unit: Unit, from?: Pos): boolean {
   if (!inBounds(pos, state.map.width, state.map.height)) return false;
-  if (!isFinite(terrainEntryCost(tileAt(state, pos)))) return false;
+  const tile = tileAt(state, pos);
+  if (!isFinite(terrainEntryCost(tile))) return false;
+  if (tile.fortress && tile.fortress.owner !== unit.owner) return false;
+  if (from && !heightPassable(tileAt(state, from), tile, unit)) return false;
   const occupant = unitAt(state, pos);
   return !occupant || occupant.id === unit.id;
+}
+
+/** 離 from 最近、單位站得上去的格子（含 from 本身；敵方堡壘不算）；同距離依由上而下、由左而右 */
+export function nearestStandable(state: GameState, unit: Unit, from: Pos): Pos | null {
+  let best: Pos | null = null;
+  let bestD = Infinity;
+  for (let y = 0; y < state.map.height; y++) {
+    for (let x = 0; x < state.map.width; x++) {
+      const p = { x, y };
+      const d = manhattan(p, from);
+      if (d < bestD && canStandOn(state, p, unit)) {
+        best = p;
+        bestD = d;
+      }
+    }
+  }
+  return best;
 }
 
 /** 推動一格；目標不可站立則不動。成功時發出 tileEntered（可觸發能量站、踩雪）與 unitPushed */
 export function pushUnit(state: GameState, unit: Unit, dir: Dir, cause: 'wind' | 'flow'): boolean {
   const to = add(unit.pos, DIR_VECTORS[dir]);
-  if (!canStandOn(state, to, unit)) return false;
+  if (!canStandOn(state, to, unit, unit.pos)) return false;
   const from = { ...unit.pos };
   unit.pos = to;
   state.events.emit('tileEntered', { unit, pos: { ...to } }, state);

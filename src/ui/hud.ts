@@ -5,7 +5,7 @@ import type { Pos } from '../core/grid';
 import { posKey } from '../core/grid';
 import type { GameState, TileState } from '../core/state';
 import { tileAt, unitById } from '../core/state';
-import { barrierTotal, effectiveStats, isAlive } from '../core/unit';
+import { effectiveStats, isAlive } from '../core/unit';
 import type { PlayerId, Unit } from '../core/unit';
 import { skillDef, statusDef } from '../core/skills/defs';
 import { castBlockReason, skillCost } from '../core/skills/skillSystem';
@@ -58,6 +58,8 @@ export interface TileView {
 export function describeTile(state: GameState, pos: Pos, view: TileView = {}): string {
   const tile = view.memory ?? tileAt(state, pos);
   const parts: string[] = [terrainDef(tile.terrainId).name];
+  if (tile.fortress) parts.push(`${TEAM_NAMES[tile.fortress.owner]}堡壘${tile.fortress.wall ? '城牆' : ''}`);
+  if (tile.height) parts.push(`高度 ${tile.height}`);
   if (view.memory) {
     parts.push('（記憶）');
     if (tile.terrainId === 'snow') parts.push(`積雪 ${tile.snowLevel ?? 1} 級`);
@@ -99,7 +101,6 @@ function bar(cls: string, value: number, max: number, label: string, extra = '')
 function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
   const s = effectiveStats(unit, state);
   const shieldMax = s.pDef + s.mDef;
-  const barrier = barrierTotal(unit);
   const portrait = unitPortrait(unit.owner, unit.classId, unit.name.charAt(0), 56);
   const move =
     frame.movePointsLeft !== null
@@ -117,13 +118,8 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
       const def = statusDef(s.id);
       const left = s.duration > 0 ? ` ${s.duration} ${def.tick ? '回合' : '輪'}` : '';
       const { stacking } = def;
-      const stacks = stacking ? ` ${s.stacks ?? 1}${stacking.burstAt ? `/${stacking.burstAt}` : ''} 層` : '';
-      const barrier = s.barrier !== undefined ? ` ${s.barrier} 盾` : '';
-      const { onBreak } = def;
-      const armed = onBreak
-        ? (s.turnsHeld ?? 0) >= onBreak.afterTurns ? '・已蓄能' : `・蓄能 ${s.turnsHeld ?? 0}/${onBreak.afterTurns}`
-        : '';
-      return `<span class="chip chip-${def.kind}" title="${def.description}">${def.name}${stacks}${barrier}${armed}${left}</span>`;
+      const stacks = stacking ? ` ${s.stacks ?? 1} 層` : '';
+      return `<span class="chip chip-${def.kind}" title="${def.description}">${def.name}${stacks}${left}</span>`;
     })
     .join('');
   const leaderChip =
@@ -147,7 +143,7 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
       </div>
     </div>
     ${bar('bar-hp', unit.hp, s.maxHp, `生命 ${unit.hp} / ${s.maxHp}`)}
-    ${bar('bar-shield', unit.pShield + unit.mShield + barrier, shieldMax + barrier, `物盾 ${unit.pShield}　魔盾 ${unit.mShield}${barrier ? `　特殊 ${barrier}` : ''}`)}
+    ${bar('bar-shield', unit.pShield + unit.mShield, shieldMax, `物盾 ${unit.pShield}　魔盾 ${unit.mShield}`)}
     ${bar('bar-energy', unit.energy, s.maxEnergy, `能量 ${unit.energy} / ${s.maxEnergy}${costText}`)}
     <div class="stat-grid">
       <span title="物理攻擊"><i class="ico ico-patk"></i>${s.pAtk}</span>

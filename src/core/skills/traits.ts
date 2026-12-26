@@ -3,7 +3,8 @@
 
 import { raceDef, type RaceComboTier } from '../../data/races';
 import type { GameState } from '../state';
-import { aliveUnits, unitById } from '../state';
+import { aliveUnits, tileAt, unitById } from '../state';
+import { fortressById } from '../fortress';
 import type { PlayerId, Unit } from '../unit';
 import type { StatusDef, TraitDef } from './defs';
 import { skillDef, statusDef } from './defs';
@@ -37,7 +38,14 @@ export function traitsOf(state: GameState, unit: Unit): ActiveTrait[] {
   for (const id of [...unit.passiveIds, ...unit.skills.map((s) => s.skillId)]) {
     out.push({ trait: skillDef(id), source: unit, stacks: 1 });
   }
+  for (const race of unit.races) {
+    const trait = raceDef(race)?.trait;
+    if (trait) out.push({ trait, source: unit, stacks: 1 });
+  }
   for (const combo of raceCombosOf(state, unit)) out.push({ trait: combo.trait, source: unit, stacks: 1 });
+  const tag = tileAt(state, unit.pos).fortress;
+  const fortress = tag?.owner === unit.owner ? fortressById(state, tag.id) : undefined;
+  if (fortress) out.push({ trait: fortress.allies, source: unitById(state, fortress.casterId), stacks: 1 });
   for (const leaderId of Object.values(state.leaders)) {
     const leader = unitById(state, leaderId);
     const effect = leader?.leaderEffect;

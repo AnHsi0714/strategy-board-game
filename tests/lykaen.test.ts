@@ -7,7 +7,6 @@ import type { GameState } from '../src/core/state';
 import { endUnitTurn, startNextRound } from '../src/core/turnOrder';
 import { createUnit, type PlayerId, type Unit } from '../src/core/unit';
 import { createSkillInstance, type LeaderEffectDef } from '../src/core/skills/defs';
-import { applyEffect } from '../src/core/skills/effects';
 import { registerPassives } from '../src/core/skills/passives';
 import { BASE_STATS, makeState, makeUnit } from './helpers';
 
@@ -96,7 +95,7 @@ describe('萊卡恩：烈魂殘影', () => {
 });
 
 describe('萊卡恩：幽魂斬', () => {
-  it('直線 2 格內的敵人受 300 物傷，之後全部護盾歸零（含特殊護盾）；不傷友軍', () => {
+  it('直線 2 格內的敵人受 300 物傷，之後回合護盾歸零；不傷友軍', () => {
     const hero = lykaen('A', { x: 0, y: 0 });
     const ally = makeUnit('A', { x: 1, y: 0 }, { speed: 10 });
     const foe = foeAt({ x: 2, y: 0 });
@@ -104,12 +103,10 @@ describe('萊卡恩：幽魂斬', () => {
     const state = start([hero, ally, foe, out]);
     foe.pShield = 50;
     foe.mShield = 20;
-    applyEffect(state, { type: 'status', statusId: 'overloadShield', duration: -1 }, { unit: foe });
     const allyHp = ally.hp;
     expect(cast(state, hero, 'phantomSlash', { x: 2, y: 0 }).ok).toBe(true);
-    expect(foe.hp).toBe(1000 - (300 - 3 - 50));
+    expect(foe.hp).toBe(1000 - (300 - 50));
     expect([foe.pShield, foe.mShield]).toEqual([0, 0]);
-    expect(has(foe, 'overloadShield')).toBe(false);
     expect(out.hp).toBe(1000);
     expect(ally.hp).toBe(allyHp);
   });

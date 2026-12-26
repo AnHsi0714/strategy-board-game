@@ -2,8 +2,9 @@
 // 核心流程不寫死任何特例。beforeDamage 等事件的 payload 可被監聽者就地修改（攔截）。
 
 import type { GameState } from './state';
-import type { StatusInstance, Unit } from './unit';
+import type { Unit } from './unit';
 import type { Pos } from './grid';
+import type { Fortress } from './fortress';
 
 export type DamageKind = 'physical' | 'magic' | 'true';
 export type GoldSource = 'kill' | 'creep' | 'skill' | 'other';
@@ -18,8 +19,6 @@ export interface EventPayloads {
   /** indirect＝由被動或狀態觸發（如灼燒），非直接攻擊。監聽者可修改 amount 或設 cancelled=true 攔截傷害 */
   beforeDamage: { source?: Unit; target: Unit; kind: DamageKind; amount: number; cancelled: boolean; indirect?: boolean };
   afterDamage: { source?: Unit; target: Unit; kind: DamageKind; hpDamage: number; shieldAbsorbed: number; indirect?: boolean };
-  /** 傷害即將致死；監聽者設 prevented=true 可抵免整次傷害 */
-  lethalDamage: { source?: Unit; target: Unit; prevented: boolean };
   /** 普攻結算前；監聽者設 cancelled=true 使整次普攻落空 */
   beforeBasicAttack: { attacker: Unit; target: Unit; cancelled: boolean };
   /** 普攻落空（被殘影等吸收） */
@@ -28,9 +27,15 @@ export interface EventPayloads {
   basicAttacked: { attacker: Unit; target: Unit; damage: number };
   /** 主動技的效果全部執行完後，對每個受影響且存活的敵人各發一次 */
   skillHit: { caster: Unit; target: Unit; skillId: string };
-  /** 復活完畢 */
+  /** 堡壘受到一段傷害；blocked＝無敵中，傷害無效 */
+  fortressDamaged: { fortress: Fortress; source?: Unit; pos: Pos; hpDamage: number; shieldAbsorbed: number; blocked: boolean };
+  /** 堡壘生命歸零倒塌（地形已還原） */
+  fortressDestroyed: { fortress: Fortress };
+  /** 陣亡後復活回到場上（見 PassiveSkillDef.reviveOnDeath） */
   unitRevived: { unit: Unit };
   unitKilled: { unit: Unit; killer?: Unit };
+  /** 被處決（緊接著發 unitKilled） */
+  unitExecuted: { unit: Unit; killer?: Unit };
   unitMoved: { unit: Unit; from: Pos; to: Pos; path: Pos[] };
   tileEntered: { unit: Unit; pos: Pos };
   /** tiles＝實際影響的格子；在所有效果執行完後發出 */
@@ -46,8 +51,6 @@ export interface EventPayloads {
   unitHealed: { unit: Unit; amount: number };
   shieldGained: { unit: Unit; which: 'p' | 'm'; amount: number };
   statusApplied: { unit: Unit; statusId: string };
-  /** 特殊護盾被打光（狀態已移除），在該次傷害結算完後發出 */
-  barrierBroken: { unit: Unit; status: StatusInstance };
   /** 強制位移：輪末被強風或水流推動一格，或被技能推拉（可能多格） */
   unitPushed: { unit: Unit; from: Pos; to: Pos; cause: 'wind' | 'flow' | 'skill' };
   /** 非適水性單位輪末落水（count = 累計次數；fatal = 達上限直接陣亡） */

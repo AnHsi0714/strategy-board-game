@@ -11,6 +11,7 @@ import { TurnQueue } from './turnOrder';
 import { Scheduler } from './scheduler';
 import { config, type GameConfig } from '../data/config';
 import type { Zone } from './skills/zones';
+import type { Fortress } from './fortress';
 
 // ── 地圖 ──────────────────────────────────────────
 
@@ -23,6 +24,10 @@ export interface TileState {
   snowPasses?: number;
   obstacleHp?: number; // 障礙物剩餘生命
   stationCooldown?: number; // 能量站冷卻輪數
+  /** 地形高度 0–2；省略＝0（見 terrain.ts 的高度規則） */
+  height?: 0 | 1 | 2;
+  /** 屬於某座堡壘（見 fortress.ts）；wall＝外圈城牆 */
+  fortress?: { id: string; owner: PlayerId; wall: boolean };
 }
 
 export interface MapData {
@@ -50,6 +55,8 @@ export interface RawMapJson {
   flows?: (Rect & { dir: Dir })[];
   /** 雪級覆寫（矩形）；未覆寫的雪地預設 1 級 */
   snowLevels?: (Rect & { level: 0 | 1 | 2 | 3 })[];
+  /** 高地（矩形）；未覆寫＝高度 0 */
+  heights?: (Rect & { level: 1 | 2 })[];
 }
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -76,6 +83,7 @@ export function loadMap(raw: RawMapJson): MapData {
   for (const w of raw.winds ?? []) eachInRect(w, (x, y) => { const t = at(x, y); if (t) t.wind = { dir: w.dir, level: w.level }; });
   for (const f of raw.flows ?? []) eachInRect(f, (x, y) => { const t = at(x, y); if (t) t.flow = { dir: f.dir }; });
   for (const s of raw.snowLevels ?? []) eachInRect(s, (x, y) => { const t = at(x, y); if (t?.terrainId === 'snow') t.snowLevel = s.level; });
+  for (const h of raw.heights ?? []) eachInRect(h, (x, y) => { const t = at(x, y); if (t) t.height = h.level; });
   const expandZone = (z: { x: number; y: number; w: number; h: number }): Pos[] => {
     const out: Pos[] = [];
     for (let y = z.y; y < z.y + z.h; y++)
@@ -115,6 +123,8 @@ export interface GameState {
   leaders: Partial<Record<PlayerId, string>>;
   /** 地圖上的持續區域（見 skills/zones.ts） */
   zones: Zone[];
+  /** 地圖上的堡壘（見 fortress.ts） */
+  fortresses: Fortress[];
 }
 
 export function createGameState(
@@ -137,6 +147,7 @@ export function createGameState(
     raceCounts: { A: {}, B: {} },
     leaders: { ...opts.leaders },
     zones: [],
+    fortresses: [],
   };
 }
 

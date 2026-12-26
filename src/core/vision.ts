@@ -8,9 +8,10 @@ import type { GameState } from './state';
 import { aliveUnits, tileAt } from './state';
 import type { PlayerId, Unit } from './unit';
 import { effectiveStats } from './unit';
-import { blocksVision } from './terrain/terrain';
+import { blocksVision, tileHeight } from './terrain/terrain';
 import type { Perspective } from './knowledge';
 import { seesUnit } from './knowledge';
+import { traitsOf } from './skills/traits';
 
 const PLAYERS: PlayerId[] = ['A', 'B'];
 
@@ -30,6 +31,10 @@ interface CastContext {
   state: GameState;
   origin: Pos;
   radius: number;
+  /** 觀看者所站格的高度：高出 2 層以上的格子會擋住後方 */
+  viewerHeight: number;
+  /** 觀看者無視地形遮蔽（見 TraitDef.seesThroughTerrain） */
+  piercing: boolean;
   out: Set<string>;
 }
 
@@ -55,7 +60,7 @@ function castLight(c: CastContext, row: number, start: number, end: number, oct:
       const inside = inBounds(p, width, height);
       // 不透明格本身看得到（看得到牆／霧），只是擋住後方
       if (inside && distance(c.origin, p, c.state.config.rangeMetric) <= c.radius) c.out.add(posKey(p));
-      const opaque = !inside || blocksVision(c.state, p);
+      const opaque = !inside || blocksVision(c.state, p, c.viewerHeight, c.piercing);
 
       if (blocked) {
         if (opaque) {
@@ -79,7 +84,8 @@ export function visibleTiles(state: GameState, unit: Unit): Set<string> {
   const out = new Set<string>([posKey(unit.pos)]);
   const radius = effectiveStats(unit, state, { forVision: true }).vision;
   if (radius <= 0) return out;
-  const ctx: CastContext = { state, origin: unit.pos, radius, out };
+  const piercing = traitsOf(state, unit).some(({ trait }) => trait.seesThroughTerrain);
+  const ctx: CastContext = { state, origin: unit.pos, radius, viewerHeight: tileHeight(tileAt(state, unit.pos)), piercing, out };
   for (const oct of OCTANTS) castLight(ctx, 1, 1.0, 0.0, oct);
   return out;
 }

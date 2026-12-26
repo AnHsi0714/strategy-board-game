@@ -44,6 +44,52 @@ export const TERRAIN_BASE_COLORS: Record<string, string> = {
 
 type NeighborFn = (dx: number, dy: number) => TileState | undefined;
 
+/** 城牆石色依堡壘陣營微調（不引用 unitArt，避免地形層依賴棋子層） */
+const WALL_TINT: Record<string, string> = { A: 'rgba(110,170,255,0.22)', B: 'rgba(255,120,100,0.22)' };
+
+/** 高度：城牆畫成石磚；其餘高地提亮，朝較低鄰格的邊畫出崖壁陰影 */
+function elevation(ctx: CanvasRenderingContext2D, tile: TileState, ts: number, px: number, py: number, nb: NeighborFn): void {
+  const h = tile.height ?? 0;
+  if (h === 0) return;
+  if (tile.fortress?.wall) {
+    ctx.fillStyle = '#d8d0b8';
+    ctx.fillRect(px, py, ts, ts);
+    ctx.fillStyle = WALL_TINT[tile.fortress.owner] ?? 'transparent';
+    ctx.fillRect(px, py, ts, ts);
+    ctx.strokeStyle = 'rgba(80,70,50,0.5)';
+    ctx.lineWidth = 1;
+    const rows = 3;
+    for (let r = 0; r < rows; r++) {
+      const y0 = py + (r * ts) / rows;
+      ctx.beginPath();
+      ctx.moveTo(px, y0);
+      ctx.lineTo(px + ts, y0);
+      // 磚縫左右錯開
+      const off = r % 2 === 0 ? ts / 4 : (ts * 3) / 4;
+      ctx.moveTo(px + off, y0);
+      ctx.lineTo(px + off, y0 + ts / rows);
+      ctx.stroke();
+    }
+  } else {
+    ctx.fillStyle = `rgba(255,244,210,${0.1 * h})`;
+    ctx.fillRect(px, py, ts, ts);
+  }
+  // 崖壁：鄰格較低的那一側加深色邊，越高越厚
+  const edge = Math.max(2, ts * 0.06) * h;
+  ctx.fillStyle = 'rgba(40,30,10,0.35)';
+  const lower = (dx: number, dy: number) => {
+    const n = nb(dx, dy);
+    return !!n && (n.height ?? 0) < h;
+  };
+  if (lower(0, 1)) ctx.fillRect(px, py + ts - edge, ts, edge);
+  if (lower(1, 0)) ctx.fillRect(px + ts - edge / 2, py, edge / 2, ts);
+  if (lower(-1, 0)) ctx.fillRect(px, py, edge / 2, ts);
+  if (lower(0, -1)) {
+    ctx.fillStyle = 'rgba(255,255,255,0.25)';
+    ctx.fillRect(px, py, ts, 2);
+  }
+}
+
 // ── 各地形底圖 ────────────────────────────────────
 
 function grass(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number) {
@@ -361,6 +407,7 @@ export function drawTerrainBase(
     default:
       grass(ctx, x, y, ts, px, py);
   }
+  elevation(ctx, tile, ts, px, py, nb);
   // 棋盤格的淡淡斜角，讓每格像一塊地磚
   ctx.fillStyle = 'rgba(255,255,255,0.06)';
   ctx.fillRect(px, py, ts, 1);
