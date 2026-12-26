@@ -84,11 +84,29 @@ describe('M5 水與落水', () => {
     expect(flowStepModifier('S', { dir: 'S' })).toBe(-0.5);
     expect(flowStepModifier('N', { dir: 'S' })).toBe(1);
     expect(flowStepModifier('E', { dir: 'S' })).toBe(0);
-    const u = makeUnit('A', { x: 0, y: 0 });
+    // 非適水性走不進水，流向成本只對適水性有意義
+    const u = createUnit({ owner: 'A', name: '泳', races: ['human'], base: BASE_STATS, pos: { x: 0, y: 0 }, passiveIds: ['aquatic'] });
     const state = makeState(['~', '~', '*'], [u]);
     for (let y = 0; y < 3; y++) state.map.tiles[y][0].flow = { dir: 'S' };
     expect(stepCost(state, { x: 0, y: 0 }, { x: 0, y: 1 }, u)).toBe(0.5);
     expect(stepCost(state, { x: 0, y: 1 }, { x: 0, y: 2 }, u)).toBe(1); // 冰上流向不作用
+  });
+
+  it('非適水性不能走進水裡，但身在水中時可以走上岸；適水性可以下水', () => {
+    const walker = makeUnit('A', { x: 0, y: 0 });
+    const state = makeState(['.~~.'], [walker]);
+    expect(stepCost(state, { x: 0, y: 0 }, { x: 1, y: 0 }, walker)).toBe(Infinity);
+    expect(computeReachable(state, walker, 5).has('3,0')).toBe(false);
+    expect(executeCommand(state, { kind: 'move', unitId: walker.id, path: [{ x: 0, y: 0 }, { x: 1, y: 0 }] }, { movePointsLeft: 5, hasActed: false }).ok).toBe(false);
+    expect(walker.pos).toEqual({ x: 0, y: 0 });
+
+    walker.pos = { x: 1, y: 0 }; // 例如被推下水
+    expect(stepCost(state, { x: 1, y: 0 }, { x: 0, y: 0 }, walker)).toBe(1);
+    expect(stepCost(state, { x: 1, y: 0 }, { x: 2, y: 0 }, walker)).toBe(Infinity);
+
+    const swimmer = createUnit({ owner: 'B', name: '泳', races: ['human'], base: BASE_STATS, pos: { x: 3, y: 0 }, passiveIds: ['aquatic'] });
+    const pool = makeState(['.~~.'], [swimmer]);
+    expect(computeReachable(pool, swimmer, 5).has('0,0')).toBe(true);
   });
 
   it('非適水性回合結束在水中扣血並累計，達上限直接陣亡', () => {

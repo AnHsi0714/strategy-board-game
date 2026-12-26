@@ -42,7 +42,7 @@ export function allTerrains(): TerrainDef[] {
 /**
  * 單位進入某格的基礎成本；Infinity = 不可通行。
  * 障礙物被打爆後已轉為碎石（combat.attackObstacle），此處不需另判 hp。
- * 水格人人可進入（計畫書第 5 節），非適水性的懲罰在整輪結束時結算（water.settleDrowning）。
+ * 非適水性不能自行走進水格，那條規則在 movement.stepCost（看的是移動者，不是地形本身）。
  */
 /** 水域（水、汙水）：落水、水流、適水性規則都看這個，不看地形 id */
 export function isWater(tile: TileState): boolean {

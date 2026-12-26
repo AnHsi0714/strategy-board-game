@@ -19,7 +19,6 @@ import type { Camera } from './camera';
 import type { FxLayer } from './animations';
 import { drawTerrainAnim, drawTerrainBase, hash2 } from './terrainArt';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
-import { isAquatic } from '../core/terrain/water';
 import { isWater } from '../core/terrain/terrain';
 import type { Victory } from '../core/modes/mode';
 import { inSafeZone, nextShrinkRound, safeZone } from '../core/modes/annihilation';
@@ -288,10 +287,9 @@ export class CanvasRenderer {
     if (reachable && view.hover && current) {
       const path = tracePath(reachable, view.hover);
       if (path && path.length > 1) {
-        // 終點地形警示：非適水性停在水中會落水；強風格輪末會被吹走
+        // 終點地形警示：輪末會被水流或強風推動（非適水性根本走不進水，不需落水警示）
         const end = knownTile(state, view.hover, perspective);
         const warns: string[] = [];
-        if (isWater(end) && !isAquatic(current)) warns.push('落水');
         if (isWater(end) && end.flow) warns.push('沖走');
         else if ((effectiveWindAt(state, view.hover, { ignoreUnitId: current.id, perspective })?.level ?? 0) >= STRONG_WIND) warns.push('吹動');
         this.drawPath(path);

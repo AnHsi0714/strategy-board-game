@@ -13,7 +13,7 @@ import type { Unit } from './unit';
 import { movePoints, playerOwner } from './unit';
 import { climbCost, heightPassable, isWater, terrainEntryCost } from './terrain/terrain';
 import { effectiveWindAt, windStepModifier } from './terrain/wind';
-import { flowStepModifier } from './terrain/water';
+import { flowStepModifier, isAquatic } from './terrain/water';
 import type { Perspective } from './knowledge';
 import { knownTile, seesUnit } from './knowledge';
 import { perspectiveOf } from './vision';
@@ -33,6 +33,8 @@ export function stepCost(
   const fromTile = knownTile(state, from, perspective);
   const base = terrainEntryCost(toTile);
   if (!isFinite(base) || !heightPassable(fromTile, toTile, unit)) return Infinity;
+  // 非適水性只能靠橋或瞬移類技能越過水域；被推進水裡或冰融化時仍可能身在水中，那時可以往岸上走
+  if (isWater(toTile) && !isAquatic(unit)) return Infinity;
   // 佔位規則：有存活單位的格不可進入（看不見的敵人除外）。TODO: 友軍是否可穿越（開放問題）
   const occupant = unitAt(state, to);
   if (occupant && seesUnit(perspective, occupant)) return Infinity;

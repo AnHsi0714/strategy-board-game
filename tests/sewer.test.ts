@@ -34,6 +34,14 @@ describe('下水道地形', () => {
     expect([u.drownCount, u.hp]).toEqual([0, 100]);
   });
 
+  it('非適水性走不進汙水，要過渠只能走獨木橋', () => {
+    const u = makeUnit('A', { x: 0, y: 0 });
+    const state = makeState(['.w.', '.=.'], [u]);
+    const reach = computeReachable(state, u, 4);
+    expect(reach.has(posKey({ x: 1, y: 0 }))).toBe(false);
+    expect(reach.get(posKey({ x: 2, y: 0 }))?.prevKey).toBe(posKey({ x: 2, y: 1 })); // 繞橋過去
+  });
+
   it('磚牆擋路、擋視線，而且打不壞', () => {
     const u = makeUnit('A', { x: 0, y: 0 });
     const state = makeState(['.%..'], [u]);

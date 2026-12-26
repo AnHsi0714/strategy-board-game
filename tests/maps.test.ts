@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { autoDeployPositions, mapUnavailableReason } from '../src/core/draft';
 import { eq } from '../src/core/grid';
-import { loadMap } from '../src/core/state';
+import { computeReachable } from '../src/core/movement';
+import { createGameState, loadMap } from '../src/core/state';
+import { isWater, terrainEntryCost } from '../src/core/terrain/terrain';
 import { MAPS } from '../src/data/maps/index';
-import { makeMap } from './helpers';
+import { makeMap, makeUnit } from './helpers';
 
 describe('地圖選擇', () => {
   it('搶奪攻防戰只能選有目標點的地圖', () => {
@@ -39,8 +41,17 @@ describe.each(MAPS.map((raw) => [raw.name, raw] as const))('地圖資料：%s', 
       expect(inZone(p)).toBe(false);
     }
     for (const p of map.objectiveSpawns ?? []) {
-      expect(['obstacle', 'water']).not.toContain(map.tiles[p.y][p.x].terrainId);
+      const tile = map.tiles[p.y][p.x];
+      expect(isWater(tile) || !isFinite(terrainEntryCost(tile))).toBe(false);
     }
   });
 
+  it('非適水性角色不必下水、不必打破障礙也走得到對方部署區', () => {
+    const [start] = autoDeployPositions(map, 'A', 1);
+    const walker = makeUnit('A', start);
+    const state = createGameState(map, [walker], { seed: 1 });
+    state.config.debugFullVision = true; // 迷霧中沒探索過的格子會當成平地，必須用真實地形尋路
+    const reach = computeReachable(state, walker, map.width * map.height * 3);
+    expect(map.deployZones.B.some((p) => reach.has(`${p.x},${p.y}`))).toBe(true);
+  });
 });
