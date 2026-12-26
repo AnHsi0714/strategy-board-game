@@ -1,10 +1,10 @@
 [
-  { "id": "sword", "name": "鐵劍", "cost": 150, "modifiers": { "pAtk": 10 } },
-  { "id": "staff", "name": "符文法杖", "cost": 150, "modifiers": { "mAtk": 10 } },
-  { "id": "mail", "name": "鎖子甲", "cost": 120, "modifiers": { "pDef": 8 } },
-  { "id": "cloak", "name": "法抗斗篷", "cost": 120, "modifiers": { "mDef": 8 } },
+  { "id": "sword", "name": "鐵劍", "cost": 150, "modifiers": { "pAtk": 100 } },
+  { "id": "staff", "name": "符文法杖", "cost": 150, "modifiers": { "mAtk": 100 } },
+  { "id": "mail", "name": "鎖子甲", "cost": 120, "modifiers": { "pDef": 80 } },
+  { "id": "cloak", "name": "法抗斗篷", "cost": 120, "modifiers": { "mDef": 80 } },
   { "id": "boots", "name": "疾行靴", "cost": 120, "modifiers": { "speed": 10 } },
-  { "id": "heartstone", "name": "生命寶石", "cost": 130, "modifiers": { "maxHp": 30 } },
+  { "id": "heartstone", "name": "生命寶石", "cost": 130, "modifiers": { "maxHp": 300 } },
   { "id": "eagleCharm", "name": "鷹眼護符", "cost": 100, "passiveId": "eagleEye" },
-  { "id": "ironWillBadge", "name": "堅毅徽章", "cost": 180, "modifiers": { "maxHp": 10 }, "passiveId": "ironWill" }
+  { "id": "ironWillBadge", "name": "堅毅徽章", "cost": 180, "modifiers": { "maxHp": 100 }, "passiveId": "ironWill" }
 ]

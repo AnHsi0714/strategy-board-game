@@ -1,11 +1,11 @@
 [
-  {"id": "warrior", "name": "戰士", "races": ["human"], "stats": {"maxHp": 120, "pAtk": 25, "mAtk": 0, "pDef": 15, "mDef": 8, "speed": 31, "atkRange": 1, "vision": 4, "maxEnergy": 100}, "skillIds": ["shieldBash", "warCry", "judgement"], "passiveIds": ["ironWill"], "attackCost": 20, "energyRegen": 30},
-  {"id": "archer", "name": "弓手", "races": ["human"], "stats": {"maxHp": 85, "pAtk": 20, "mAtk": 0, "pDef": 8, "mDef": 8, "speed": 42, "atkRange": 4, "vision": 5, "maxEnergy": 100}, "skillIds": ["piercingArrow", "eagleEye", "arrowRain"], "passiveIds": ["longShot"], "attackCost": 20, "energyRegen": 30},
-  {"id": "mage", "name": "法師", "races": ["human"], "stats": {"maxHp": 75, "pAtk": 0, "mAtk": 28, "pDef": 5, "mDef": 14, "speed": 33, "atkRange": 3, "vision": 4, "maxEnergy": 120}, "skillIds": ["fireball", "frostNova", "meteor"], "passiveIds": ["soulSiphon"], "attackCost": 20, "energyRegen": 30},
-  {"id": "scout", "name": "斥候", "races": ["merfolk"], "stats": {"maxHp": 80, "pAtk": 18, "mAtk": 6, "pDef": 8, "mDef": 10, "speed": 45, "atkRange": 2, "vision": 5, "maxEnergy": 100}, "skillIds": ["frostTouch", "tideLeap", "whirlpool"], "passiveIds": ["tidewalker"], "attackCost": 20, "energyRegen": 30},
+  {"id": "warrior", "name": "戰士", "races": ["human"], "stats": {"maxHp": 1200, "pAtk": 250, "mAtk": 0, "pDef": 150, "mDef": 80, "speed": 31, "atkRange": 1, "vision": 4, "maxEnergy": 100}, "skillIds": ["shieldBash", "warCry", "judgement"], "passiveIds": ["ironWill"], "attackCost": 20, "energyRegen": 30},
+  {"id": "archer", "name": "弓手", "races": ["human"], "stats": {"maxHp": 850, "pAtk": 200, "mAtk": 0, "pDef": 80, "mDef": 80, "speed": 42, "atkRange": 4, "vision": 5, "maxEnergy": 100}, "skillIds": ["piercingArrow", "eagleEye", "arrowRain"], "passiveIds": ["longShot"], "attackCost": 20, "energyRegen": 30},
+  {"id": "mage", "name": "法師", "races": ["human"], "stats": {"maxHp": 750, "pAtk": 0, "mAtk": 280, "pDef": 50, "mDef": 140, "speed": 33, "atkRange": 3, "vision": 4, "maxEnergy": 120}, "skillIds": ["fireball", "frostNova", "meteor"], "passiveIds": ["soulSiphon"], "attackCost": 20, "energyRegen": 30},
+  {"id": "scout", "name": "斥候", "races": ["merfolk"], "stats": {"maxHp": 800, "pAtk": 180, "mAtk": 60, "pDef": 80, "mDef": 100, "speed": 45, "atkRange": 2, "vision": 5, "maxEnergy": 100}, "skillIds": ["frostTouch", "tideLeap", "whirlpool"], "passiveIds": ["tidewalker"], "attackCost": 20, "energyRegen": 30},
   {
     "id": "darkEmperor", "name": "凡黯", "races": ["dark"],
-    "stats": {"maxHp": 2400, "pAtk": 320, "mAtk": 0, "pDef": 120, "mDef": 200, "speed": 105, "atkRange": 1, "vision": 2, "maxEnergy": 100},
+    "stats": {"maxHp": 1200, "pAtk": 160, "mAtk": 0, "pDef": 60, "mDef": 100, "speed": 42, "atkRange": 1, "vision": 2, "maxEnergy": 100},
     "initialEnergy": 80, "attackCost": 20, "energyRegen": 40,
     "skillIds": ["shadowProwl", "silentReap", "flameReturn"], "passiveIds": ["silentHunter"],
     "leaderEffect": {
@@ -27,7 +27,7 @@
   },
   {
     "id": "lykaen", "name": "萊卡恩", "races": ["dark"],
-    "stats": {"maxHp": 2800, "pAtk": 360, "mAtk": 50, "pDef": 200, "mDef": 80, "speed": 90, "atkRange": 1, "vision": 2, "maxEnergy": 100},
+    "stats": {"maxHp": 1400, "pAtk": 180, "mAtk": 25, "pDef": 100, "mDef": 40, "speed": 36, "atkRange": 1, "vision": 2, "maxEnergy": 100},
     "initialEnergy": 60, "attackCost": 20, "energyRegen": 30,
     "skillIds": ["phantomSlash", "flameRaid", "soulseverArray"], "passiveIds": ["phantomAfterimage"],
     "leaderEffect": {
@@ -46,7 +46,7 @@
   },
   {
     "id": "mazoul", "name": "瑪咒", "races": ["dark"],
-    "stats": {"maxHp": 2200, "pAtk": 80, "mAtk": 300, "pDef": 60, "mDef": 200, "speed": 85, "atkRange": 2, "vision": 3, "maxEnergy": 100},
+    "stats": {"maxHp": 1100, "pAtk": 40, "mAtk": 150, "pDef": 30, "mDef": 100, "speed": 34, "atkRange": 2, "vision": 3, "maxEnergy": 100},
     "attackCost": 15, "energyRegen": 45,
     "skillIds": ["soulBind", "soulBurn", "berserkShift"], "passiveIds": ["soulImprint"],
     "leaderEffect": {
@@ -67,11 +67,11 @@
   },
   {
     "id": "rogan", "name": "羅剛", "races": ["human", "machine"],
-    "stats": {"maxHp": 165, "pAtk": 7, "mAtk": 1, "pDef": 10, "mDef": 3, "speed": 37, "atkRange": 3, "vision": 4, "maxEnergy": 100},
+    "stats": {"maxHp": 1650, "pAtk": 70, "mAtk": 10, "pDef": 100, "mDef": 30, "speed": 37, "atkRange": 3, "vision": 4, "maxEnergy": 100},
     "initialEnergy": 100, "attackCost": 20, "energyRegen": 10, "taunt": 7.5,
     "skillIds": ["frenzyGene", "burnSelf", "axeDrop"], "passiveIds": ["precisionAnalysis"],
     "leaderEffect": {
-      "description": "同種族友方（人類或機械族，含自身）施放主動技後，直到自己下一個回合結束，普攻額外造成 3 真實傷害",
+      "description": "同種族友方（人類或機械族，含自身）施放主動技後，直到自己下一個回合結束，普攻額外造成 30 真實傷害",
       "includeSelf": true,
       "allies": {"triggers": [{"when": "skillCast", "effects": [{"type": "status", "statusId": "axeFury", "duration": 2}]}]}
     },
@@ -81,12 +81,12 @@
   },
   {
     "id": "lightEmperor", "name": "光明帝皇", "races": ["light"],
-    "stats": {"maxHp": 270, "pAtk": 3, "mAtk": 2, "pDef": 8, "mDef": 7, "speed": 17, "atkRange": 4, "vision": 4, "maxEnergy": 150},
+    "stats": {"maxHp": 2700, "pAtk": 30, "mAtk": 20, "pDef": 80, "mDef": 70, "speed": 17, "atkRange": 4, "vision": 4, "maxEnergy": 150},
     "initialEnergy": 150, "attackCost": 20, "energyRegen": 10, "taunt": 2,
     "skillIds": ["lightBastion", "divineGaze", "ironclad"], "passiveIds": ["lightJudgement"],
     "leaderEffect": {
-      "description": "同種族（光之族）友軍物防與魔防 +8",
-      "allies": {"modifiers": {"pDef": 8, "mDef": 8}}
+      "description": "同種族（光之族）友軍物防與魔防 +80",
+      "allies": {"modifiers": {"pDef": 80, "mDef": 80}}
     },
     "lore": {
       "title": "光明帝皇"
@@ -94,7 +94,7 @@
   },
   {
     "id": "eres", "name": "艾雷斯", "races": ["dark"],
-    "stats": {"maxHp": 1800, "pAtk": 140, "mAtk": 260, "pDef": 60, "mDef": 160, "speed": 95, "atkRange": 3, "vision": 4, "maxEnergy": 100},
+    "stats": {"maxHp": 900, "pAtk": 70, "mAtk": 130, "pDef": 30, "mDef": 80, "speed": 38, "atkRange": 3, "vision": 4, "maxEnergy": 100},
     "initialEnergy": 90, "attackCost": 15, "energyRegen": 35,
     "skillIds": ["spiritMist", "illuminate", "visionBurst"], "passiveIds": ["darkSight"],
     "leaderEffect": {

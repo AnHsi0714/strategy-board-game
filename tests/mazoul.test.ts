@@ -91,13 +91,13 @@ describe('瑪咒：靈咒束縛', () => {
 });
 
 describe('瑪咒：魂灼', () => {
-  it('造成 層數 × 100 真傷（吃印記加成）並清除印記，之後被動再補上 1 層', () => {
+  it('造成 層數 × 50 真傷（吃印記加成）並清除印記，之後被動再補上 1 層', () => {
     const hero = mazoul('A', { x: 0, y: 0 });
     const foe = foeAt({ x: 2, y: 0 });
     const state = start([hero, foe]);
     mark(state, foe, 3);
     expect(cast(state, hero, 'soulBurn', foe.id).ok).toBe(true);
-    expect(foe.hp).toBe(1000 - 345);
+    expect(foe.hp).toBe(1000 - 173); // 150 × 1.15，四捨五入
     expect(marks(foe)).toBe(1);
   });
 
@@ -111,7 +111,7 @@ describe('瑪咒：魂灼', () => {
 });
 
 describe('瑪咒：狂化變形', () => {
-  it('化為靈獸 3 回合：近戰、生命 +500、速度 +15、換技能、停用印記；到期換回，祭司技能照常冷卻', () => {
+  it('化為靈獸 3 回合：近戰、生命 +250、速度 +6、換技能、停用印記；到期換回，祭司技能照常冷卻', () => {
     const hero = mazoul('A', { x: 0, y: 0 });
     const foe = foeAt({ x: 1, y: 0 });
     const state = start([hero, foe]);
@@ -121,7 +121,7 @@ describe('瑪咒：狂化變形', () => {
     expect(cast(state, hero, 'berserkShift', hero.pos).ok).toBe(true);
     expect(skillIds(hero)).toEqual(['beastBite', 'stampede', 'berserkShift']);
     const stats = effectiveStats(hero, state);
-    expect([stats.atkRange, stats.maxHp, stats.speed, hero.hp]).toEqual([1, 2700, 100, 2700]);
+    expect([stats.atkRange, stats.maxHp, stats.speed, hero.hp]).toEqual([1, 1350, 40, 1350]);
     expect(cast(state, hero, 'soulBind', foe.id).error).toBe('單位未持有此技能');
 
     nextTurnOf(state, hero);
@@ -135,8 +135,8 @@ describe('瑪咒：狂化變形', () => {
     expect(has(hero, 'beastForm')).toBe(false);
     expect(skillIds(hero)).toEqual(['soulBind', 'soulBurn', 'berserkShift']);
     expect(hero.skills[0].cd).toBe(0);
-    expect(effectiveStats(hero, state).maxHp).toBe(2200);
-    expect(hero.hp).toBe(2200);
+    expect(effectiveStats(hero, state).maxHp).toBe(1100);
+    expect(hero.hp).toBe(1100);
   });
 
   it('靈獸撕咬與普攻都回復造成傷害的 30%', () => {
@@ -147,14 +147,14 @@ describe('瑪咒：狂化變形', () => {
     nextTurnOf(state, hero);
     hero.hp = 1000;
     cast(state, hero, 'beastBite', foe.id);
-    expect(hero.hp).toBe(1000 + 75);
+    expect(hero.hp).toBe(1000 + 38);
     nextTurnOf(state, hero);
     hero.hp = 1000;
     run(state, { kind: 'attack', unitId: hero.id, targetId: foe.id });
-    expect(hero.hp).toBe(1000 + Math.round((80 + 300) * 0.3));
+    expect(hero.hp).toBe(1000 + Math.round((40 + 150) * 0.3));
   });
 
-  it('踐踏狂襲：突進到目標旁，200 物傷＋100 魔傷，緩速到對方下一個回合結束', () => {
+  it('踐踏狂襲：突進到目標旁，100 物傷＋50 魔傷，緩速到對方下一個回合結束', () => {
     const hero = mazoul('A', { x: 0, y: 0 });
     const foe = foeAt({ x: 2, y: 0 });
     const state = start([hero, foe]);
@@ -163,7 +163,7 @@ describe('瑪咒：狂化變形', () => {
     hero.energy = 100;
     expect(cast(state, hero, 'stampede', foe.id).ok).toBe(true);
     expect(hero.pos).toEqual({ x: 1, y: 0 });
-    expect(foe.hp).toBe(1000 - 300);
+    expect(foe.hp).toBe(1000 - 150);
     expect(effectiveStats(foe, state).speed).toBe(10);
     nextTurnOf(state, hero);
     expect(effectiveStats(foe, state).speed).toBe(20);

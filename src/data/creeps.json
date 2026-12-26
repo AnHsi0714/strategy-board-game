@@ -2,21 +2,21 @@
   {
     "id": "boar",
     "name": "野豬",
-    "maxHp": 80,
-    "pAtk": 15,
+    "maxHp": 800,
+    "pAtk": 150,
     "mAtk": 0,
-    "pDef": 10,
-    "mDef": 5,
+    "pDef": 100,
+    "mDef": 50,
     "atkRange": 1
   },
   {
     "id": "sewerRat",
     "name": "溝鼠",
-    "maxHp": 60,
-    "pAtk": 12,
+    "maxHp": 600,
+    "pAtk": 120,
     "mAtk": 0,
-    "pDef": 6,
-    "mDef": 6,
+    "pDef": 60,
+    "mDef": 60,
     "atkRange": 1,
     "bounty": 40
   }

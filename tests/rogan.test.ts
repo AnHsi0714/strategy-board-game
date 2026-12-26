@@ -68,18 +68,18 @@ describe('羅剛：種族', () => {
 });
 
 describe('羅剛：狂熱基因', () => {
-  it('自身視野內每名看得見的敵人物攻 +2、魔攻 +1；視野外與隱身的不算', () => {
+  it('自身視野內每名看得見的敵人物攻 +20、魔攻 +10；視野外與隱身的不算', () => {
     const hero = rogan('A', { x: 0, y: 0 });
     const near = foeAt({ x: 2, y: 0 });
     const far = foeAt({ x: 8, y: 8 });
     const state = start([hero, near, far]);
-    expect(effectiveStats(hero, state)).toMatchObject({ pAtk: 9, mAtk: 2 });
+    expect(effectiveStats(hero, state)).toMatchObject({ pAtk: 90, mAtk: 20 });
 
     far.pos = { x: 0, y: 3 };
-    expect(effectiveStats(hero, state)).toMatchObject({ pAtk: 11, mAtk: 3 });
+    expect(effectiveStats(hero, state)).toMatchObject({ pAtk: 110, mAtk: 30 });
 
     applyEffect(state, { type: 'status', statusId: 'vanished', duration: 2 }, { unit: far });
-    expect(effectiveStats(hero, state)).toMatchObject({ pAtk: 9, mAtk: 2 });
+    expect(effectiveStats(hero, state)).toMatchObject({ pAtk: 90, mAtk: 20 });
   });
 });
 
@@ -100,7 +100,7 @@ describe('羅剛：精密分析', () => {
     expect(hero.weakPoints[near.id]).toEqual(dirs);
   });
 
-  it('站在弱點方位普攻額外造成 4 物理傷害，站在其他方位則沒有', () => {
+  it('站在弱點方位普攻額外造成 40 物理傷害，站在其他方位則沒有', () => {
     const foe = foeAt({ x: 4, y: 4 });
     const hit = (side: Dir) => {
       const hero = rogan('A', add(foe.pos, DIR_VECTORS[side]));
@@ -118,13 +118,13 @@ describe('羅剛：精密分析', () => {
     // 物攻 7＋2（視野內 1 名敵人），魔攻 1＋1
     probe.hero.pos = probe.from(weakSide);
     expect(attack(probe.state, probe.hero, probe.target).ok).toBe(true);
-    expect(probe.target.hp).toBe(1000 - 9 - 2 - 4);
+    expect(probe.target.hp).toBe(1000 - 90 - 20 - 40);
 
     const other = hit('N');
     other.hero.weakPoints[other.target.id] = probe.weak;
     other.hero.pos = other.from(plainSide);
     expect(attack(other.state, other.hero, other.target).ok).toBe(true);
-    expect(other.target.hp).toBe(1000 - 9 - 2);
+    expect(other.target.hp).toBe(1000 - 90 - 20);
   });
 });
 
@@ -137,18 +137,18 @@ describe('羅剛：燃燒自我', () => {
     expect(cast(state, hero, 'burnSelf', hero.pos, ctx).ok).toBe(true);
     expect(hero.energy).toBe(80);
     expect(has(hero, 'burnStage1')).toBe(true);
-    expect(effectiveStats(hero, state).pAtk).toBe(7 + 3);
+    expect(effectiveStats(hero, state).pAtk).toBe(70 + 30);
     expect(skillIds(hero)).toEqual(['frenzyGene', 'stokeEnergy', 'stokeHp', 'axeDrop']);
 
     // 施放算本回合第一次提升，接著提升要 ⚡2
     expect(cast(state, hero, 'stokeEnergy', hero.pos, ctx).ok).toBe(true);
     expect(hero.energy).toBe(78);
     expect(has(hero, 'burnStage1')).toBe(false);
-    expect(effectiveStats(hero, state).pAtk).toBe(7 + 5);
+    expect(effectiveStats(hero, state).pAtk).toBe(70 + 50);
 
     expect(cast(state, hero, 'stokeHp', hero.pos, ctx).ok).toBe(true);
-    expect(hero.hp).toBe(165 - 20);
-    expect(effectiveStats(hero, state).pAtk).toBe(7 + 7);
+    expect(hero.hp).toBe(1650 - 200);
+    expect(effectiveStats(hero, state).pAtk).toBe(70 + 70);
 
     const done = cast(state, hero, 'stokeEnergy', hero.pos, ctx);
     expect(done.ok).toBe(false);
@@ -165,7 +165,7 @@ describe('羅剛：燃燒自我', () => {
     expect(hero.energy).toBe(energy - 1);
     expect(has(hero, 'burnStage2')).toBe(true);
 
-    hero.hp = 20;
+    hero.hp = 200; // 同回合第二次提升要付 ♡200，付完會歸零
     const blocked = cast(state, hero, 'stokeHp', hero.pos);
     expect(blocked.ok).toBe(false);
     expect(blocked.error).toBe('生命不足');
@@ -194,7 +194,7 @@ describe('羅剛：燃燒自我', () => {
 });
 
 describe('羅剛：斧首墜地', () => {
-  it('跳到敵人格：該敵人受 8 物理＋4 真實、緩速 2 回合並被擊退；4 格內其他敵人受 4 真實', () => {
+  it('跳到敵人格：該敵人受 80 物理＋40 真實、緩速 2 回合並被擊退；4 格內其他敵人受 40 真實', () => {
     const hero = rogan('A', { x: 0, y: 4 });
     const landed = foeAt({ x: 4, y: 4 });
     const near = foeAt({ x: 4, y: 7 });
@@ -204,9 +204,9 @@ describe('羅剛：斧首墜地', () => {
     expect(cast(state, hero, 'axeDrop', landed.pos, ctx).ok).toBe(true);
     expect(hero.pos).toEqual({ x: 4, y: 4 });
     expect(landed.pos).toEqual({ x: 5, y: 4 });
-    expect(landed.hp).toBe(1000 - 8 - 4);
+    expect(landed.hp).toBe(1000 - 80 - 40);
     expect(landed.statuses.find((s) => s.id === 'sluggish')?.duration).toBe(2);
-    expect(near.hp).toBe(1000 - 4);
+    expect(near.hp).toBe(1000 - 40);
     expect(far.hp).toBe(1000);
   });
 
@@ -224,8 +224,8 @@ describe('羅剛：斧首墜地', () => {
     expect(cast(state, hero, 'axeDrop', foe.pos).ok).toBe(true);
     expect(foe.pos).toEqual({ x: 4, y: 5 });
     expect(hero.pos).toEqual({ x: 1, y: 5 });
-    expect(foe.hp).toBe(1000 - 8 - 4);
-    expect(blocker.hp).toBe(1000 - 4);
+    expect(foe.hp).toBe(1000 - 80 - 40);
+    expect(blocker.hp).toBe(1000 - 40);
   });
 
   it('跳到空格也會對 4 格內敵人造成真實傷害', () => {
@@ -234,12 +234,12 @@ describe('羅剛：斧首墜地', () => {
     const state = start([hero, foe]);
     expect(cast(state, hero, 'axeDrop', { x: 2, y: 2 }).ok).toBe(true);
     expect(hero.pos).toEqual({ x: 2, y: 2 });
-    expect(foe.hp).toBe(1000 - 4);
+    expect(foe.hp).toBe(1000 - 40);
   });
 });
 
 describe('羅剛：隊長效果', () => {
-  it('同種族友軍施放主動技後，到自己下一個回合結束前普攻額外造成 3 真實傷害；不同種族沒有', () => {
+  it('同種族友軍施放主動技後，到自己下一個回合結束前普攻額外造成 30 真實傷害；不同種族沒有', () => {
     const hero = rogan('A', { x: 0, y: 8 });
     const mage = makeUnit('A', { x: 0, y: 0 }, { speed: 50, atkRange: 4 });
     mage.skills.push(createSkillInstance('fireball'));
@@ -259,7 +259,7 @@ describe('羅剛：隊長效果', () => {
     nextTurnOf(state, mage);
     const hp = foe.hp;
     expect(attack(state, mage, foe).ok).toBe(true);
-    expect(hp - foe.hp).toBe(20 + 10 + 3);
+    expect(hp - foe.hp).toBe(20 + 10 + 30);
     endUnitTurn(state);
     expect(has(mage, 'axeFury')).toBe(false);
   });

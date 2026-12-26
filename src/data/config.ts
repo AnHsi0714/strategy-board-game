@@ -11,7 +11,7 @@ export const config = {
 
   // ── 水 ──
   /** 非適水性輪末在水中扣血 */
-  drownDamage: 20,
+  drownDamage: 200,
   /** 累計落水次數達此值陣亡 */
   drownDeathCount: 3,
 
@@ -29,7 +29,7 @@ export const config = {
   shrinkStartRound: 15,
   shrinkInterval: 3,
   /** 圈外每輪扣血 */
-  outsideZoneDamage: 30,
+  outsideZoneDamage: 300,
 
   // ── 搶奪攻防戰 ──
   respawnRounds: 3,
@@ -55,7 +55,7 @@ export const config = {
   /** 斬殺：生命門檻（%） */
   executeThresholdPct: 15,
   /** 斬殺成功後的攻擊加成 */
-  executeAtkBonus: { pAtk: 10, mAtk: 10 },
+  executeAtkBonus: { pAtk: 100, mAtk: 100 },
   /** 能量復甦：每回合額外回復 */
   energyRegenBuffAmount: 10,
   /** 能量復甦：持續回合 */
@@ -71,7 +71,7 @@ export const config = {
   /** 治療：施放者周圍多少格內的友軍（含自己） */
   healRadius: 2,
   /** 治療：每名友軍回復量 */
-  healAllAmount: 30,
+  healAllAmount: 300,
   /** 治療：N 回合內再用效果 −50% */
   healDiminishRounds: 3,
   /** 各戰場技能次數（依技能個別設定；我的回合、治癒 2 次，其餘 1 次） */

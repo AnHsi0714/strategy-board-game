@@ -28,20 +28,20 @@ const use = (state: GameState, caster: Unit, target: { targetId?: string; pos?: 
 
 describe('治癒', () => {
   it('配備者周圍 2 格內的友軍回復生命；3 輪內被治癒過的友軍（不論誰施放）減半', () => {
-    const a = makeUnit('A', { x: 0, y: 0 }, { speed: 40 });
-    const c = makeUnit('A', { x: 1, y: 2 }, { speed: 35 });
-    const ally = makeUnit('A', { x: 0, y: 2 }, { speed: 10 });
-    const foe = makeUnit('B', { x: 1, y: 0 }, { speed: 20 });
+    const a = makeUnit('A', { x: 0, y: 0 }, { speed: 40, maxHp: 1000 });
+    const c = makeUnit('A', { x: 1, y: 2 }, { speed: 35, maxHp: 1000 });
+    const ally = makeUnit('A', { x: 0, y: 2 }, { speed: 10, maxHp: 1000 });
+    const foe = makeUnit('B', { x: 1, y: 0 }, { speed: 20, maxHp: 1000 });
     const state = setup([a, c, ally, foe], [[a, 'heal'], [c, 'heal']]);
-    a.hp = c.hp = ally.hp = foe.hp = 50;
+    a.hp = c.hp = ally.hp = foe.hp = 500;
     const ctx = freshTurn();
     expect(use(state, a, {}, ctx)).toEqual({ ok: true });
-    expect([a.hp, ally.hp, c.hp, foe.hp]).toEqual([80, 80, 50, 50]);
+    expect([a.hp, ally.hp, c.hp, foe.hp]).toEqual([800, 800, 500, 500]);
     expect(a.fieldSkill?.charges).toBe(1);
 
     endUnitTurn(state); // 輪到 c
     expect(use(state, c).ok).toBe(true);
-    expect([ally.hp, c.hp, a.hp]).toEqual([95, 80, 80]);
+    expect([ally.hp, c.hp, a.hp]).toEqual([950, 800, 800]);
   });
 
   it('只能在配備者自己的回合發動；次數用完就不能再用', () => {
@@ -130,7 +130,7 @@ describe('瞬移', () => {
 });
 
 describe('斬殺', () => {
-  it('攻擊範圍內生命低於 15% 的敵方角色直接陣亡，發動角色整場物攻、魔攻 +10', () => {
+  it('攻擊範圍內生命低於 15% 的敵方角色直接陣亡，發動角色整場物攻、魔攻 +100', () => {
     const a = makeUnit('A', { x: 0, y: 0 }, { speed: 40 });
     const foe = makeUnit('B', { x: 1, y: 0 });
     const far = makeUnit('B', { x: 3, y: 0 });
@@ -142,8 +142,8 @@ describe('斬殺', () => {
     foe.hp = 14;
     expect(use(state, a, { targetId: foe.id }).ok).toBe(true);
     expect(isAlive(foe)).toBe(false);
-    expect(effectiveStats(a, state).pAtk).toBe(30);
-    expect(effectiveStats(a, state).mAtk).toBe(20);
+    expect(effectiveStats(a, state).pAtk).toBe(20 + 100);
+    expect(effectiveStats(a, state).mAtk).toBe(10 + 100);
     expect(a.gold).toBe(state.config.killBounty);
   });
 });

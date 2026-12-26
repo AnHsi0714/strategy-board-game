@@ -117,7 +117,7 @@ describe('凡黯：暗影潛行', () => {
     expect(isStealthed(hero)).toBe(false);
   });
 
-  it('隱身中普攻額外造成 200 真實傷害，並沉默目標到它下一個回合結束', () => {
+  it('隱身中普攻額外造成 100 真實傷害，並沉默目標到它下一個回合結束', () => {
     const hero = emperor('A', { x: 0, y: 0 });
     const foe = foeAt({ x: 1, y: 0 });
     foe.skills = [createSkillInstance('fireball')];
@@ -125,7 +125,7 @@ describe('凡黯：暗影潛行', () => {
     cast(state, hero, 'shadowProwl');
     nextTurnOf(state, hero);
     expect(attack(state, hero, foe).ok).toBe(true);
-    expect(foe.hp).toBe(1000 - 320 - 200);
+    expect(foe.hp).toBe(1000 - 160 - 100);
     expect(has(foe, 'silence')).toBe(true);
 
     endUnitTurn(state);
@@ -136,7 +136,7 @@ describe('凡黯：暗影潛行', () => {
 });
 
 describe('凡黯：靜噬回旋', () => {
-  it('周圍 1 格敵人受 150 物理＋100 魔法，剩餘護盾削減 20%，物防魔防 −20% 持續 2 回合', () => {
+  it('周圍 1 格敵人受 75 物理＋50 魔法，剩餘護盾削減 20%，物防魔防 −20% 持續 2 回合', () => {
     const hero = emperor('A', { x: 4, y: 4 });
     const near = foeAt({ x: 4, y: 5 }, { pDef: 50, mDef: 50 });
     const far = foeAt({ x: 4, y: 6 });
@@ -145,7 +145,7 @@ describe('凡黯：靜噬回旋', () => {
     near.mShield = 300;
     expect(cast(state, hero, 'silentReap').ok).toBe(true);
     expect(near.hp).toBe(1000);
-    expect([near.pShield, near.mShield]).toEqual([120, 160]);
+    expect([near.pShield, near.mShield]).toEqual([180, 200]);
     expect(effectiveStats(near, state)).toMatchObject({ pDef: 40, mDef: 40 });
     expect(far.hp).toBe(1000);
 
@@ -169,7 +169,7 @@ describe('凡黯：無聲獵者', () => {
     hero.hp = 1000;
     slay(state, ally, farFoe);
     expect(hero.energy).toBe(80);
-    expect(hero.hp).toBe(1240);
+    expect(hero.hp).toBe(1120);
 
     slay(state, ally, nearFoe);
     expect(hero.energy).toBe(80);
@@ -190,11 +190,11 @@ describe('凡黯：亡焰再臨', () => {
 
     expect(isAlive(hero)).toBe(true);
     expect(hero.pos).toEqual({ x: 0, y: 0 });
-    expect(hero.hp).toBe(1200);
+    expect(hero.hp).toBe(600);
     // 復活後馬上輪到它（速度最快）：50 能量＋回合回復 40
     expect(state.turnQueue.currentUnitId()).toBe(hero.id);
     expect(hero.energy).toBe(90);
-    expect(foe.hp).toBe(1000 - 250);
+    expect(foe.hp).toBe(1000 - 125);
     expect(hero.skills.find((s) => s.skillId === 'silentReap')?.cd).toBe(0);
 
     // 每場只有一次
@@ -237,7 +237,7 @@ describe('凡黯：隊長效果《沉默軍團》', () => {
     kin.energy = 50;
     human.energy = 50;
     const state = start([hero, kin, human, foeAt({ x: 8, y: 8 })], { A: hero.id });
-    expect(effectiveStats(hero, state).pAtk).toBe(352);
+    expect(effectiveStats(hero, state).pAtk).toBe(176);
     expect(effectiveStats(kin, state)).toMatchObject({ pAtk: 22, mAtk: 11 });
     expect(effectiveStats(human, state)).toMatchObject({ pAtk: 20, mAtk: 10 });
     expect(kin.energy).toBe(65);

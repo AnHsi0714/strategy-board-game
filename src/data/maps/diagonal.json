@@ -54,7 +54,7 @@
     { "x": 9, "y": 13, "creepId": "boar" },
     { "x": 6, "y": 2, "creepId": "boar" }
   ],
-  "obstacleHp": 50,
+  "obstacleHp": 500,
   "teamSize": 4,
   "bansPerSide": 1
 }

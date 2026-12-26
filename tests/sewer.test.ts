@@ -12,7 +12,7 @@ const ctx = (): TurnContext => ({ movePointsLeft: 3 });
 
 describe('下水道地形', () => {
   it('汙水比照水：非適水性角色整輪結束時待在汙水裡會落水扣血', () => {
-    const u = makeUnit('A', { x: 1, y: 0 });
+    const u = makeUnit('A', { x: 1, y: 0 }, { maxHp: 1000 });
     const foe = makeUnit('B', { x: 3, y: 0 });
     const state = makeState(['.w..'], [u, foe]);
     registerTerrainRules(state);
@@ -20,7 +20,7 @@ describe('下水道地形', () => {
     const round = state.round;
     while (state.round === round) endUnitTurn(state);
     expect(u.drownCount).toBe(1);
-    expect(u.hp).toBe(100 - state.config.drownDamage);
+    expect(u.hp).toBe(1000 - state.config.drownDamage);
   });
 
   it('獨木橋可以走、不會落水', () => {

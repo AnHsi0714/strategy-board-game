@@ -19,6 +19,8 @@ import { makeState, makeUnit } from './helpers';
 
 const OPEN = Array<string>(9).fill('.........');
 const NO_DEF = { pDef: 0, mDef: 0 };
+/** 遊戲數值尺度（生命約 1000）的目標，吃得下技能傷害 */
+const SOAK = { maxHp: 1000 };
 
 function setup(rows: string[], units: Unit[]): GameState {
   const state = makeState(rows, units);
@@ -100,24 +102,24 @@ describe('M7 施放條件', () => {
 
 describe('M7 範圍形狀', () => {
   it('菱形範圍打中範圍內所有敵人，不傷友軍', () => {
-    const archer = give(makeUnit('A', { x: 0, y: 4 }, { vision: 6 }), 'arrowRain');
+    const archer = give(makeUnit('A', { x: 0, y: 4 }, { vision: 6, pAtk: 200 }), 'arrowRain');
     const ally = makeUnit('A', { x: 4, y: 3 });
-    const edge = makeUnit('B', { x: 5, y: 5 }, NO_DEF);
-    const outside = makeUnit('B', { x: 6, y: 5 }, NO_DEF);
+    const edge = makeUnit('B', { x: 5, y: 5 }, { ...NO_DEF, ...SOAK });
+    const outside = makeUnit('B', { x: 6, y: 5 }, { ...NO_DEF, ...SOAK });
     const state = setup(OPEN, [archer, ally, edge, outside]);
     expect(cast(state, archer, 'arrowRain', { x: 4, y: 4 }).ok).toBe(true);
-    expect(edge.hp).toBe(70);
-    expect(outside.hp).toBe(100);
+    expect(edge.hp).toBe(1000 - (100 + 200));
+    expect(outside.hp).toBe(1000);
     expect(ally.hp).toBe(100);
   });
 
   it('直線貫穿所有敵人，被障礙物擋住；斜向不可施放', () => {
-    const archer = give(makeUnit('A', { x: 0, y: 0 }), 'piercingArrow');
-    const foes = [1, 2, 4].map((x) => makeUnit('B', { x, y: 0 }, NO_DEF));
+    const archer = give(makeUnit('A', { x: 0, y: 0 }, { pAtk: 200 }), 'piercingArrow');
+    const foes = [1, 2, 4].map((x) => makeUnit('B', { x, y: 0 }, { ...NO_DEF, ...SOAK }));
     const state = setup(['...#...', '.......'], [archer, ...foes]);
     expect(cast(state, archer, 'piercingArrow', { x: 1, y: 1 }).error).toBe('只能朝上下左右直線施放');
     expect(cast(state, archer, 'piercingArrow', { x: 1, y: 0 }).ok).toBe(true);
-    expect(foes.map((f) => f.hp)).toEqual([75, 75, 100]);
+    expect(foes.map((f) => f.hp)).toEqual([750, 750, 1000]);
   });
 
   it('十字範圍不含斜角', () => {
@@ -149,13 +151,13 @@ describe('M7 範圍形狀', () => {
 describe('M7 位移與斬殺', () => {
   it('盾擊沿直線擊退 2 格，被擋住就停下', () => {
     const warrior = give(makeUnit('A', { x: 0, y: 0 }), 'shieldBash');
-    const foe = makeUnit('B', { x: 1, y: 0 });
+    const foe = makeUnit('B', { x: 1, y: 0 }, SOAK);
     const state = setup(['......'], [warrior, foe]);
     cast(state, warrior, 'shieldBash', foe.id);
     expect(foe.pos).toEqual({ x: 3, y: 0 });
 
     const w2 = give(makeUnit('A', { x: 0, y: 0 }), 'shieldBash');
-    const f2 = makeUnit('B', { x: 1, y: 0 });
+    const f2 = makeUnit('B', { x: 1, y: 0 }, SOAK);
     const blocked = setup(['...#..'], [w2, f2]);
     cast(blocked, w2, 'shieldBash', f2.id);
     expect(f2.pos).toEqual({ x: 2, y: 0 });
@@ -163,8 +165,8 @@ describe('M7 位移與斬殺', () => {
 
   it('漩渦把同一直線上的敵人都拉向中心，不互相卡住，並使其沉默', () => {
     const scout = give(makeUnit('A', { x: 0, y: 0 }), 'whirlpool');
-    const far = give(makeUnit('B', { x: 5, y: 0 }), 'fireball');
-    const near = makeUnit('B', { x: 4, y: 0 });
+    const far = give(makeUnit('B', { x: 5, y: 0 }, SOAK), 'fireball');
+    const near = makeUnit('B', { x: 4, y: 0 }, SOAK);
     const state = setup(['.......'], [scout, far, near]);
     expect(cast(state, scout, 'whirlpool', { x: 3, y: 0 }).ok).toBe(true);
     expect(near.pos).toEqual({ x: 3, y: 0 });
@@ -177,41 +179,41 @@ describe('M7 位移與斬殺', () => {
     const state = setup(['.~~.'], [scout]);
     expect(cast(state, scout, 'tideLeap', { x: 3, y: 0 }).ok).toBe(true);
     expect(scout.pos).toEqual({ x: 3, y: 0 });
-    expect(scout.pShield).toBe(8);
+    expect(scout.pShield).toBe(80);
   });
 
   it('裁決：傷害後生命低於 20% 直接斬殺，否則存活', () => {
     const run = (hp: number) => {
-      const warrior = give(makeUnit('A', { x: 0, y: 0 }), 'judgement'); // 10 + 1.8 × 20 = 46
-      const foe = makeUnit('B', { x: 1, y: 0 }, NO_DEF);
+      const warrior = give(makeUnit('A', { x: 0, y: 0 }, { pAtk: 200 }), 'judgement'); // 100 + 1.8 × 200 = 460
+      const foe = makeUnit('B', { x: 1, y: 0 }, { ...NO_DEF, ...SOAK });
       foe.hp = hp;
       cast(setup(['..'], [warrior, foe]), warrior, 'judgement', foe.id);
       return foe.hp;
     };
-    expect(run(65)).toBe(0);
-    expect(run(66)).toBe(20);
+    expect(run(659)).toBe(0);
+    expect(run(660)).toBe(200);
   });
 });
 
 describe('M7 狀態', () => {
   it('灼燒每輪結束扣血、持續 2 輪，且擊殺歸屬施放者', () => {
-    const mage = give(makeUnit('A', { x: 0, y: 0 }), 'fireball');
-    const foe = makeUnit('B', { x: 3, y: 0 }, { ...NO_DEF, maxHp: 200 });
+    const mage = give(makeUnit('A', { x: 0, y: 0 }, { mAtk: 100 }), 'fireball');
+    const foe = makeUnit('B', { x: 3, y: 0 }, { ...NO_DEF, maxHp: 2000 });
     const state = setup(OPEN, [mage, foe]);
     startNextRound(state);
-    cast(state, mage, 'fireball', foe.id); // 15 + 10
+    cast(state, mage, 'fireball', foe.id); // 150 + 100
     const hps: number[] = [];
     for (let round = 0; round < 3; round++) {
       endUnitTurn(state);
       endUnitTurn(state);
       hps.push(foe.hp);
     }
-    expect(hps).toEqual([170, 165, 165]);
+    expect(hps).toEqual([1700, 1650, 1650]);
 
     const killers: (string | undefined)[] = [];
     state.events.on('unitKilled', ({ killer }) => killers.push(killer?.id));
     foe.statuses = [{ id: 'burn', duration: 1, sourceId: mage.id }];
-    foe.hp = 5;
+    foe.hp = 50;
     endUnitTurn(state);
     endUnitTurn(state);
     expect(killers).toEqual([mage.id]);
@@ -259,8 +261,8 @@ describe('M7 狀態', () => {
     const foe = makeUnit('B', { x: 1, y: 0 });
     const state = setup(['....'], [warrior, ally, foe]);
     cast(state, warrior, 'warCry', warrior.pos);
-    expect([warrior, ally, foe].map((u) => effectiveStats(u, state).pAtk)).toEqual([28, 28, 20]);
-    expect([warrior, ally, foe].map((u) => u.pShield)).toEqual([10, 10, 0]);
+    expect([warrior, ally, foe].map((u) => effectiveStats(u, state).pAtk)).toEqual([100, 100, 20]);
+    expect([warrior, ally, foe].map((u) => u.pShield)).toEqual([100, 100, 0]);
   });
 });
 
@@ -310,16 +312,16 @@ describe('M7 被動', () => {
   });
 
   it('潮行：回合開始站在水中才回血', () => {
-    const wet = makeUnit('A', { x: 0, y: 0 }, { speed: 40 });
-    const dry = makeUnit('A', { x: 1, y: 0 });
+    const wet = makeUnit('A', { x: 0, y: 0 }, { speed: 40, ...SOAK });
+    const dry = makeUnit('A', { x: 1, y: 0 }, SOAK);
     for (const u of [wet, dry]) {
       u.passiveIds = ['tidewalker'];
-      u.hp = 50;
+      u.hp = 500;
     }
     const state = setup(['~.'], [wet, dry]);
     startNextRound(state);
     endUnitTurn(state);
-    expect([wet.hp, dry.hp]).toEqual([60, 50]);
+    expect([wet.hp, dry.hp]).toEqual([600, 500]);
   });
 
   it('鷹眼提升視野，但不超過上限 6', () => {
@@ -337,13 +339,13 @@ describe('M7 種族陣容', () => {
     const foes = [4, 5].map((x) => makeUnit('B', { x, y: 0 }));
     const state = setup(['......'], [...humans, ...foes]);
     const pDef = (u: Unit) => effectiveStats(u, state).pDef;
-    expect(pDef(humans[0])).toBe(18);
+    expect(pDef(humans[0])).toBe(45);
     expect(pDef(foes[0])).toBe(15);
 
     startNextRound(state);
-    expect(humans[0].pShield).toBe(18); // 首輪護盾即計入
+    expect(humans[0].pShield).toBe(45); // 首輪護盾即計入
     resolveDamage(state, { source: foes[0], target: humans[2], kind: 'true', amount: 999 });
-    expect(pDef(humans[0])).toBe(18);
+    expect(pDef(humans[0])).toBe(45);
     while (state.round === 1) endUnitTurn(state);
     expect(pDef(humans[0])).toBe(15);
   });

@@ -110,13 +110,13 @@ describe('M5 水與落水', () => {
   });
 
   it('非適水性回合結束在水中扣血並累計，達上限直接陣亡', () => {
-    const u = makeUnit('A', { x: 0, y: 0 }, { maxHp: 200 });
+    const u = makeUnit('A', { x: 0, y: 0 }, { maxHp: 2000 });
     const state = makeState(['~.'], [u]);
     settleDrowning(state, u);
-    expect(u.hp).toBe(180);
+    expect(u.hp).toBe(1800);
     expect(u.drownCount).toBe(1);
     settleDrowning(state, u);
-    expect(u.hp).toBe(160);
+    expect(u.hp).toBe(1600);
     settleDrowning(state, u);
     expect(u.hp).toBe(0);
     expect(u.drownCount).toBe(3);
@@ -135,27 +135,27 @@ describe('M5 水與落水', () => {
   });
 
   it('回合結束：先落水，再被水流沖一格（水流優先於風）', () => {
-    const u = makeUnit('A', { x: 0, y: 0 });
+    const u = makeUnit('A', { x: 0, y: 0 }, { maxHp: 1000 });
     const state = makeState(['~', '~'], [u]);
     state.map.tiles[0][0].flow = { dir: 'S' };
     state.map.tiles[0][0].wind = { dir: 'E', level: 4 };
     settleRoundEndTerrain(state, [u.id]);
-    expect(u.hp).toBe(80);
+    expect(u.hp).toBe(800);
     expect(u.pos).toEqual({ x: 0, y: 1 });
   });
 
   it('地形在整輪結束才結算，不在個人回合結束時', () => {
-    const u = makeUnit('A', { x: 0, y: 0 }, { speed: 40 });
+    const u = makeUnit('A', { x: 0, y: 0 }, { speed: 40, maxHp: 1000 });
     const other = makeUnit('B', { x: 2, y: 0 }, { speed: 20 });
     const state = makeState(['~..'], [u, other]);
     startNextRound(state);
     expect(state.turnQueue.currentUnitId()).toBe(u.id);
     endUnitTurn(state);
     expect(u.drownCount).toBe(0);
-    expect(u.hp).toBe(100);
+    expect(u.hp).toBe(1000);
     endUnitTurn(state); // 最後一人結束 → 輪末結算
     expect(u.drownCount).toBe(1);
-    expect(u.hp).toBe(80);
+    expect(u.hp).toBe(800);
     expect(state.round).toBe(2);
   });
 

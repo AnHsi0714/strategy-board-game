@@ -11,16 +11,16 @@ const ctx = (): TurnContext => ({ movePointsLeft: 3 });
 
 describe('M4 障礙物破壞', () => {
   it('攻擊障礙物扣除物攻＋魔攻，未歸零前仍阻擋', () => {
-    const u = makeUnit('A', { x: 0, y: 0 }); // pAtk 20 + mAtk 10
+    const u = makeUnit('A', { x: 0, y: 0 }, { pAtk: 200, mAtk: 100 });
     const state = makeState(['.#.'], [u]);
     const r = executeCommand(state, { kind: 'attackTile', unitId: u.id, pos: { x: 1, y: 0 } }, ctx());
     expect(r.ok).toBe(true);
-    expect(tileAt(state, { x: 1, y: 0 }).obstacleHp).toBe(20); // 50 − 30
+    expect(tileAt(state, { x: 1, y: 0 }).obstacleHp).toBe(200); // 500 − 300
     expect(tileAt(state, { x: 1, y: 0 }).terrainId).toBe('obstacle');
   });
 
   it('生命歸零轉為碎石：可通行、不擋視線、發出 tileChanged', () => {
-    const u = makeUnit('A', { x: 0, y: 0 }, { pAtk: 40, mAtk: 20 });
+    const u = makeUnit('A', { x: 0, y: 0 }, { pAtk: 400, mAtk: 100 });
     const state = makeState(['.#.'], [u]);
     const changed: string[] = [];
     state.events.on('tileChanged', ({ pos }) => changed.push(posKey(pos)));

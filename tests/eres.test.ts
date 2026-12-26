@@ -90,7 +90,7 @@ describe('艾雷斯：黑視通明', () => {
 });
 
 describe('艾雷斯：靈霧延滯', () => {
-  it('3×3 靈霧：霧中敵人移動點數減半，移動後速度 −20 到它下一個回合結束', () => {
+  it('3×3 靈霧：霧中敵人移動點數減半，移動後速度 −8 到它下一個回合結束', () => {
     const eres = spawn('eres', 'A', { x: 2, y: 2 });
     const corner = foeAt({ x: 5, y: 3 });
     const outside = foeAt({ x: 6, y: 2 });
@@ -105,10 +105,10 @@ describe('艾雷斯：靈霧延滯', () => {
     const moved = run(state, { kind: 'move', unitId: corner.id, path: [{ x: 5, y: 3 }, { x: 5, y: 4 }] }, { movePointsLeft: 1.5 });
     expect(moved.ok).toBe(true);
     expect(hasStatus(corner, 'mistbound')).toBe(false);
-    expect(effectiveStats(corner, state).speed).toBe(10);
+    expect(effectiveStats(corner, state).speed).toBe(22);
 
     nextTurnOf(state, corner);
-    expect(effectiveStats(corner, state).speed).toBe(10);
+    expect(effectiveStats(corner, state).speed).toBe(22);
     endUnitTurn(state);
     expect(effectiveStats(corner, state).speed).toBe(30);
   });
@@ -127,7 +127,7 @@ describe('艾雷斯：靈霧延滯', () => {
 });
 
 describe('艾雷斯：靈光一閃', () => {
-  it('照亮周圍 3 格（含障礙後方與隱身單位），速度 +15 兩回合', () => {
+  it('照亮周圍 3 格（含障礙後方與隱身單位），速度 +6 兩回合', () => {
     const rows = [...BIG];
     rows[2] = '...#.........';
     const eres = spawn('eres', 'A', { x: 2, y: 2 });
@@ -138,17 +138,17 @@ describe('艾雷斯：靈光一閃', () => {
 
     expect(cast(state, eres, 'illuminate', eres.pos).ok).toBe(true);
     expect(canSeeUnit(state, 'A', hidden)).toBe(true);
-    expect(effectiveStats(eres, state).speed).toBe(110);
+    expect(effectiveStats(eres, state).speed).toBe(44);
     nextTurnOf(state, eres);
-    expect(effectiveStats(eres, state).speed).toBe(110);
+    expect(effectiveStats(eres, state).speed).toBe(44);
     nextTurnOf(state, eres);
-    expect(effectiveStats(eres, state).speed).toBe(95);
+    expect(effectiveStats(eres, state).speed).toBe(38);
     expect(state.zones).toHaveLength(0);
   });
 });
 
 describe('艾雷斯：幻視引爆', () => {
-  it('只對被標記的敵人造成 300 真實傷害，並全圖可見到回合結束', () => {
+  it('只對被標記的敵人造成 150 真實傷害，並全圖可見到回合結束', () => {
     const eres = spawn('eres', 'A', { x: 2, y: 2 });
     const marked = foeAt({ x: 4, y: 2 });
     const far = foeAt({ x: 12, y: 12 });
@@ -156,7 +156,7 @@ describe('艾雷斯：幻視引爆', () => {
     eres.energy = 100;
 
     expect(cast(state, eres, 'visionBurst', eres.pos).ok).toBe(true);
-    expect(marked.hp).toBe(700);
+    expect(marked.hp).toBe(850);
     expect(far.hp).toBe(1000);
     expect(canSeeUnit(state, 'A', far)).toBe(true);
     endUnitTurn(state);

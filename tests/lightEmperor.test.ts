@@ -79,8 +79,8 @@ describe('光明帝皇：光明堡壘', () => {
 
     const after = effectiveStats(ally, state);
     expect(after.atkRange - before.atkRange).toBe(1);
-    expect(after.pDef - before.pDef).toBe(3);
-    expect(after.mDef - before.mDef).toBe(5);
+    expect(after.pDef - before.pDef).toBe(30);
+    expect(after.mDef - before.mDef).toBe(50);
     expect(after.vision - before.vision).toBe(1);
   });
 
@@ -97,9 +97,9 @@ describe('光明帝皇：光明堡壘', () => {
     expect(computeReachable(state, ally, 5).has('10,6')).toBe(true);
   });
 
-  it('建造後 2 回合內無敵；之後普攻只扣被打的那格城牆，帝皇回合開始每格回 2', () => {
+  it('建造後 2 回合內無敵；之後普攻只扣被打的那格城牆，帝皇回合開始每格回 20', () => {
     const hero = spawn('lightEmperor', 'A', CENTER);
-    const foe = foeAt({ x: 12, y: 6 }, { pAtk: 10, mAtk: 5 });
+    const foe = foeAt({ x: 12, y: 6 }, { pAtk: 100, mAtk: 50 });
     const state = start([hero, foe]);
     cast(state, hero, 'lightBastion', hero.pos);
     const fortress = fortressOf(state, hero);
@@ -110,24 +110,24 @@ describe('光明帝皇：光明堡壘', () => {
 
     endUnitTurn(state);
     expect(hitWall(state, foe, wall).ok).toBe(true);
-    expect(wallHp(wall)).toBe(30);
+    expect(wallHp(wall)).toBe(300);
 
     nextTurnOf(state, foe);
     hitWall(state, foe, wall);
-    expect(wallHp(wall)).toBe(30);
+    expect(wallHp(wall)).toBe(300);
 
     nextTurnOf(state, foe);
     hitWall(state, foe, wall);
-    expect(wallHp(wall)).toBe(30 - 15);
-    expect(wallHp({ x: 10, y: 5 })).toBe(30);
+    expect(wallHp(wall)).toBe(300 - 150);
+    expect(wallHp({ x: 10, y: 5 })).toBe(300);
 
     nextTurnOf(state, hero);
-    expect(wallHp(wall)).toBe(17);
+    expect(wallHp(wall)).toBe(170);
   });
 
   it('範圍技蓋到的每一格敵方城牆各受一次傷害', () => {
     const hero = spawn('lightEmperor', 'A', CENTER);
-    const foe = foeAt({ x: 12, y: 6 }, { pAtk: 5 });
+    const foe = foeAt({ x: 12, y: 6 }, { pAtk: 50 });
     foe.skills.push(createSkillInstance('arrowRain'));
     const state = start([hero, foe]);
     cast(state, hero, 'lightBastion', hero.pos);
@@ -137,14 +137,14 @@ describe('光明帝皇：光明堡壘', () => {
 
     endUnitTurn(state);
     expect(cast(state, foe, 'arrowRain', { x: 11, y: 6 }).ok).toBe(true);
-    // 半徑 2 的菱形蓋到 3 格城牆，每格各受 10 + 物攻 5
-    for (const p of [{ x: 11, y: 6 }, { x: 10, y: 5 }, { x: 10, y: 7 }]) expect(wallAt(fortress, p)?.hp).toBe(15);
-    expect(wallAt(fortress, { x: 9, y: 4 })?.hp).toBe(30);
+    // 半徑 2 的菱形蓋到 3 格城牆，每格各受 100 + 物攻 50
+    for (const p of [{ x: 11, y: 6 }, { x: 10, y: 5 }, { x: 10, y: 7 }]) expect(wallAt(fortress, p)?.hp).toBe(150);
+    expect(wallAt(fortress, { x: 9, y: 4 })?.hp).toBe(300);
   });
 
   it('打破的城牆變成缺口，敵人能從缺口走進內部但站不上城牆；城牆全破才倒塌，可再建，共 2 次', () => {
     const hero = spawn('lightEmperor', 'A', CENTER);
-    const foe = foeAt({ x: 12, y: 6 });
+    const foe = foeAt({ x: 12, y: 6 }, { pAtk: 200, mAtk: 100 });
     const state = start([hero, foe]);
     cast(state, hero, 'lightBastion', hero.pos);
     const fortress = fortressOf(state, hero);
@@ -153,7 +153,7 @@ describe('光明帝皇：光明堡壘', () => {
     expect(cast(state, hero, 'lightBastion', hero.pos).error).toBe('目前不符合施放條件');
 
     endUnitTurn(state);
-    hitWall(state, foe, { x: 11, y: 6 }); // 物理 20 + 魔法 10 剛好打破
+    hitWall(state, foe, { x: 11, y: 6 }); // 物理 200 + 魔法 100 剛好打破
     expect(tileAt(state, { x: 11, y: 6 })).toEqual({ terrainId: 'rubble' });
     expect(fortressOf(state, hero)).toBe(fortress);
     expect(fortress.walls).toHaveLength(19);
@@ -162,9 +162,9 @@ describe('光明帝皇：光明堡壘', () => {
     expect(reach.has('9,6')).toBe(true);
     expect(reach.has('10,5')).toBe(false);
 
-    for (const w of fortress.walls.slice(1)) damageFortress(state, fortress, foe, 'true', 99, w.pos);
+    for (const w of fortress.walls.slice(1)) damageFortress(state, fortress, foe, 'true', 999, w.pos);
     expect(fortressOf(state, hero)).toBe(fortress);
-    damageFortress(state, fortress, foe, 'true', 99, fortress.walls[0].pos);
+    damageFortress(state, fortress, foe, 'true', 999, fortress.walls[0].pos);
     expect(fortressOf(state, hero)).toBeUndefined();
     expect(tileAt(state, { x: 7, y: 6 })).toEqual({ terrainId: 'plain' });
 
@@ -188,7 +188,7 @@ describe('光明帝皇：光明堡壘', () => {
     // 城牆擋住視線，看不到內部就不能瞬移進去
     expect(cast(state, scout, 'tideLeap', { x: 9, y: 6 }).error).toBe('看不見目標');
 
-    damageFortress(state, fortress, scout, 'true', 99, { x: 11, y: 6 }); // 打出缺口才看得到裡面
+    damageFortress(state, fortress, scout, 'true', 999, { x: 11, y: 6 }); // 打出缺口才看得到裡面
     expect(cast(state, scout, 'tideLeap', { x: 10, y: 5 }).error).toBe('目標格無法站立');
     expect(cast(state, scout, 'tideLeap', { x: 9, y: 6 }).ok).toBe(true);
     expect(scout.pos).toEqual({ x: 9, y: 6 });
@@ -199,7 +199,7 @@ describe('光明帝皇：光明堡壘', () => {
 });
 
 describe('光明帝皇：固若金湯', () => {
-  it('需要堡壘；同一回合第 n 次施放給 +10×n，各持續 3 回合', () => {
+  it('需要堡壘；同一回合第 n 次施放給 +100×n，各持續 3 回合', () => {
     const hero = spawn('lightEmperor', 'A', CENTER);
     const foe = foeAt({ x: 12, y: 6 });
     const state = start([hero, foe]);
@@ -216,26 +216,26 @@ describe('光明帝皇：固若金湯', () => {
       const w = wallAt(fortress, pos);
       return [w?.pShield, w?.mShield, w?.hp];
     };
-    expect(wallShields({ x: 11, y: 6 })).toEqual([30, 30, 30]);
+    expect(wallShields({ x: 11, y: 6 })).toEqual([300, 300, 300]);
 
     // 物理 20、魔法 10 全被該格城牆的護盾吸收，其他格的護盾不受影響
     fortress.invulnerableTurns = 0;
     endUnitTurn(state);
     hitWall(state, foe, { x: 11, y: 6 });
-    expect(wallShields({ x: 11, y: 6 })).toEqual([10, 20, 30]);
-    expect(wallShields({ x: 10, y: 5 })).toEqual([30, 30, 30]);
+    expect(wallShields({ x: 11, y: 6 })).toEqual([280, 290, 300]);
+    expect(wallShields({ x: 10, y: 5 })).toEqual([300, 300, 300]);
 
     // 下回合開始護盾重置回加固總量；第 3 次回合開始時兩份都到期
     nextTurnOf(state, hero);
-    expect(wallShields({ x: 11, y: 6 })).toEqual([30, 30, 30]);
+    expect(wallShields({ x: 11, y: 6 })).toEqual([300, 300, 300]);
     nextTurnOf(state, hero);
     nextTurnOf(state, hero);
-    expect(wallShields({ x: 11, y: 6 })).toEqual([0, 0, 30]);
+    expect(wallShields({ x: 11, y: 6 })).toEqual([0, 0, 300]);
   });
 });
 
 describe('光明帝皇：神光照耀', () => {
-  it('全圖可見（含隱身）直到此回合結束，所有敵人獲得光明標記；光之族普攻被標記者額外 3 魔傷', () => {
+  it('全圖可見（含隱身）直到此回合結束，所有敵人獲得光明標記；光之族普攻被標記者額外 30 魔傷', () => {
     const hero = spawn('lightEmperor', 'A', { x: 0, y: 0 });
     const lightAlly = makeUnit('A', { x: 11, y: 11 }, { speed: 15 });
     lightAlly.races = ['light'];
@@ -256,7 +256,7 @@ describe('光明帝皇：神光照耀', () => {
 
     const hp = other.hp;
     run(state, { kind: 'attack', unitId: lightAlly.id, targetId: other.id });
-    expect(hp - other.hp).toBe(20 + 10 + 3);
+    expect(hp - other.hp).toBe(20 + 10 + 30);
     endUnitTurn(state);
     const hp2 = other.hp;
     run(state, { kind: 'attack', unitId: human.id, targetId: other.id });
@@ -293,14 +293,14 @@ describe('光明帝皇：光之制裁', () => {
 });
 
 describe('光明帝皇：隊長效果', () => {
-  it('光之族友軍物防與魔防 +8，其他種族沒有', () => {
+  it('光之族友軍物防與魔防 +80，其他種族沒有', () => {
     const hero = spawn('lightEmperor', 'A', { x: 0, y: 0 });
     const lightAlly = makeUnit('A', { x: 0, y: 1 });
     lightAlly.races = ['light'];
     const human = makeUnit('A', { x: 0, y: 2 });
     const state = start([hero, lightAlly, human, foeAt({ x: 12, y: 12 })], BIG, { A: hero.id });
-    expect(effectiveStats(lightAlly, state)).toMatchObject({ pDef: 15 + 8, mDef: 8 + 8 });
+    expect(effectiveStats(lightAlly, state)).toMatchObject({ pDef: 15 + 80, mDef: 8 + 80 });
     expect(effectiveStats(human, state)).toMatchObject({ pDef: 15, mDef: 8 });
-    expect(effectiveStats(hero, state)).toMatchObject({ pDef: 8, mDef: 7 });
+    expect(effectiveStats(hero, state)).toMatchObject({ pDef: 80, mDef: 70 });
   });
 });

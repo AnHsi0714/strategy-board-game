@@ -49,18 +49,18 @@ describe('殲滅戰縮圈', () => {
   });
 
   it('新安全區先顯示一整輪：縮圈後的下一次輪末，圈外角色才扣真實傷害（無視護盾），圈內不受影響', () => {
-    const edge = makeUnit('A', { x: 0, y: 0 });
-    const inside = makeUnit('A', { x: 3, y: 2 });
-    const foe = makeUnit('B', { x: 6, y: 4 });
+    const edge = makeUnit('A', { x: 0, y: 0 }, { maxHp: 1000 });
+    const inside = makeUnit('A', { x: 3, y: 2 }, { maxHp: 1000 });
+    const foe = makeUnit('B', { x: 6, y: 4 }, { maxHp: 1000 });
     const state = setup('annihilation', [edge, inside, foe]);
     state.config.shrinkStartRound = 1;
     state.config.shrinkInterval = 5;
     finishRound(state); // 第 1 輪結束：縮第一圈，還不扣血
-    expect([edge.hp, foe.hp]).toEqual([100, 100]);
+    expect([edge.hp, foe.hp]).toEqual([1000, 1000]);
     finishRound(state); // 第 2 輪結束：圈外扣血
-    expect(edge.hp).toBe(100 - state.config.outsideZoneDamage);
-    expect(foe.hp).toBe(100 - state.config.outsideZoneDamage);
-    expect(inside.hp).toBe(100);
+    expect(edge.hp).toBe(1000 - state.config.outsideZoneDamage);
+    expect(foe.hp).toBe(1000 - state.config.outsideZoneDamage);
+    expect(inside.hp).toBe(1000);
   });
 
   it('對方全員陣亡獲勝；雙方同時全滅為平手', () => {

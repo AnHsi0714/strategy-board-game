@@ -79,7 +79,7 @@ describe('萊卡恩：烈魂殘影', () => {
     const hpBefore = hero.hp;
     expect(run(state, { kind: 'attack', unitId: foe.id, targetId: hero.id }).ok).toBe(true);
     expect(hero.hp).toBe(hpBefore);
-    expect(hero.pShield).toBe(200);
+    expect(hero.pShield).toBe(100);
     expect(has(hero, 'afterimage')).toBe(false);
 
     // 冷卻中移動不留殘影，普攻照常命中
@@ -95,7 +95,7 @@ describe('萊卡恩：烈魂殘影', () => {
 });
 
 describe('萊卡恩：幽魂斬', () => {
-  it('直線 2 格內的敵人受 300 物傷，之後回合護盾歸零；不傷友軍', () => {
+  it('直線 2 格內的敵人受 150 物傷，之後回合護盾歸零；不傷友軍', () => {
     const hero = lykaen('A', { x: 0, y: 0 });
     const ally = makeUnit('A', { x: 1, y: 0 }, { speed: 10 });
     const foe = foeAt({ x: 2, y: 0 });
@@ -105,7 +105,7 @@ describe('萊卡恩：幽魂斬', () => {
     foe.mShield = 20;
     const allyHp = ally.hp;
     expect(cast(state, hero, 'phantomSlash', { x: 2, y: 0 }).ok).toBe(true);
-    expect(foe.hp).toBe(1000 - (300 - 50));
+    expect(foe.hp).toBe(1000 - (150 - 50));
     expect([foe.pShield, foe.mShield]).toEqual([0, 0]);
     expect(out.hp).toBe(1000);
     expect(ally.hp).toBe(allyHp);
@@ -113,14 +113,14 @@ describe('萊卡恩：幽魂斬', () => {
 });
 
 describe('萊卡恩：靈焰破襲', () => {
-  it('突進到目標身旁，造成 250 物傷＋100 魔傷並暈眩對方 1 回合', () => {
+  it('突進到目標身旁，造成 125 物傷＋50 魔傷並暈眩對方 1 回合', () => {
     const hero = lykaen('A', { x: 0, y: 0 });
     const foe = foeAt({ x: 2, y: 0 }, { pDef: 0, mDef: 0 });
     const state = start([hero, foe]);
     hero.energy = 100;
     expect(cast(state, hero, 'flameRaid', foe.id).ok).toBe(true);
     expect(hero.pos).toEqual({ x: 1, y: 0 });
-    expect(foe.hp).toBe(1000 - 250 - 100);
+    expect(foe.hp).toBe(1000 - 125 - 50);
     expect(has(hero, 'afterimage')).toBe(true);
 
     endUnitTurn(state);
@@ -155,7 +155,7 @@ describe('萊卡恩：靈焰破襲', () => {
 });
 
 describe('萊卡恩：斷魂之陣', () => {
-  it('2 格內敵人流血，之後對方 2 次回合開始各受 120 真傷', () => {
+  it('2 格內敵人流血，之後對方 2 次回合開始各受 60 真傷', () => {
     const hero = lykaen('A', { x: 0, y: 0 });
     const near = foeAt({ x: 2, y: 0 });
     const far = foeAt({ x: 3, y: 0 });
@@ -164,11 +164,11 @@ describe('萊卡恩：斷魂之陣', () => {
     expect(cast(state, hero, 'soulseverArray', hero.pos).ok).toBe(true);
     expect([near.hp, far.hp]).toEqual([1000, 1000]);
     nextTurnOf(state, hero);
-    expect([near.hp, far.hp]).toEqual([880, 1000]);
+    expect([near.hp, far.hp]).toEqual([940, 1000]);
     nextTurnOf(state, hero);
-    expect(near.hp).toBe(760);
+    expect(near.hp).toBe(880);
     nextTurnOf(state, hero);
-    expect(near.hp).toBe(760);
+    expect(near.hp).toBe(880);
     expect(has(near, 'bleed')).toBe(false);
   });
 });

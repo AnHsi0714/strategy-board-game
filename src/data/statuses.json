@@ -2,10 +2,10 @@
   {
     "id": "burn",
     "name": "灼燒",
-    "description": "整輪結束時受到 5 點真實傷害",
+    "description": "整輪結束時受到 50 點真實傷害",
     "kind": "debuff",
     "triggers": [
-      { "when": "roundEnd", "effects": [{ "type": "damage", "dmg": "true", "amount": { "flat": 5 } }] }
+      { "when": "roundEnd", "effects": [{ "type": "damage", "dmg": "true", "amount": { "flat": 50 } }] }
     ]
   },
   {
@@ -34,14 +34,14 @@
   {
     "id": "inspired",
     "name": "激昂",
-    "description": "物理攻擊與魔法攻擊 +8",
+    "description": "物理攻擊與魔法攻擊 +80",
     "kind": "buff",
-    "modifiers": { "pAtk": 8, "mAtk": 8 }
+    "modifiers": { "pAtk": 80, "mAtk": 80 }
   },
   {
     "id": "vanished",
     "name": "暗影潛行",
-    "description": "敵方看不見也無法指定，但仍會被範圍技命中；隱身中普攻額外造成 200 真實傷害並使目標沉默",
+    "description": "敵方看不見也無法指定，但仍會被範圍技命中；隱身中普攻額外造成 100 真實傷害並使目標沉默",
     "kind": "buff",
     "tick": "turnStart",
     "stealth": true,
@@ -49,7 +49,7 @@
       {
         "when": "basicAttack",
         "effects": [
-          { "type": "damage", "dmg": "true", "amount": { "flat": 200 }, "on": "other" },
+          { "type": "damage", "dmg": "true", "amount": { "flat": 100 }, "on": "other" },
           { "type": "status", "statusId": "silence", "duration": 2, "on": "other" }
         ]
       }
@@ -80,10 +80,10 @@
   {
     "id": "bleed",
     "name": "流血",
-    "description": "每次回合開始受到 120 點真實傷害",
+    "description": "每次回合開始受到 60 點真實傷害",
     "kind": "debuff",
     "tick": "turnEnd",
-    "triggers": [{ "when": "turnStart", "effects": [{ "type": "damage", "dmg": "true", "amount": { "flat": 120 } }] }]
+    "triggers": [{ "when": "turnStart", "effects": [{ "type": "damage", "dmg": "true", "amount": { "flat": 60 } }] }]
   },
   {
     "id": "soulMark",
@@ -96,10 +96,10 @@
   {
     "id": "beastForm",
     "name": "靈獸型態",
-    "description": "攻擊距離 −1、普攻吸血 30%、技能換成靈獸撕咬與踐踏狂襲、生命 +500、速度 +15",
+    "description": "攻擊距離 −1、普攻吸血 30%、技能換成靈獸撕咬與踐踏狂襲、生命 +250、速度 +6",
     "kind": "buff",
     "tick": "turnStart",
-    "modifiers": { "atkRange": -1, "maxHp": 500, "speed": 15 },
+    "modifiers": { "atkRange": -1, "maxHp": 250, "speed": 6 },
     "basicAttackLifestealPct": 30,
     "replacesSkills": { "soulBind": "beastBite", "soulBurn": "stampede" }
   },
@@ -114,7 +114,7 @@
   {
     "id": "burning",
     "name": "燃燒自我",
-    "description": "可消耗能量或生命提升階段（攻擊 +3 → +5 → +7，各持續到下一回合結束）；三個階段提早走完則結束，燃燒自我冷卻 −2",
+    "description": "可消耗能量或生命提升階段（攻擊 +30 → +50 → +70，各持續到下一回合結束）；三個階段提早走完則結束，燃燒自我冷卻 −2",
     "kind": "buff",
     "tick": "turnStart",
     "replacesSkills": { "burnSelf": ["stokeEnergy", "stokeHp"] },
@@ -127,26 +127,26 @@
   {
     "id": "burnStage1",
     "name": "燃燒 I",
-    "description": "物理攻擊 +3",
+    "description": "物理攻擊 +30",
     "kind": "buff",
     "tick": "turnEnd",
-    "modifiers": { "pAtk": 3 }
+    "modifiers": { "pAtk": 30 }
   },
   {
     "id": "burnStage2",
     "name": "燃燒 II",
-    "description": "物理攻擊 +5",
+    "description": "物理攻擊 +50",
     "kind": "buff",
     "tick": "turnEnd",
-    "modifiers": { "pAtk": 5 }
+    "modifiers": { "pAtk": 50 }
   },
   {
     "id": "burnStage3",
     "name": "燃燒 III",
-    "description": "物理攻擊 +7",
+    "description": "物理攻擊 +70",
     "kind": "buff",
     "tick": "turnEnd",
-    "modifiers": { "pAtk": 7 }
+    "modifiers": { "pAtk": 70 }
   },
   {
     "id": "stokedThisTurn",
@@ -158,15 +158,15 @@
   {
     "id": "axeFury",
     "name": "斧幫戰意",
-    "description": "普攻額外造成 3 真實傷害",
+    "description": "普攻額外造成 30 真實傷害",
     "kind": "buff",
     "tick": "turnEnd",
-    "triggers": [{ "when": "basicAttack", "effects": [{ "type": "damage", "dmg": "true", "amount": { "flat": 3 }, "on": "other" }] }]
+    "triggers": [{ "when": "basicAttack", "effects": [{ "type": "damage", "dmg": "true", "amount": { "flat": 30 }, "on": "other" }] }]
   },
   {
     "id": "lightMark",
     "name": "光明標記",
-    "description": "光之族普攻此單位時額外造成 3 魔法傷害",
+    "description": "光之族普攻此單位時額外造成 30 魔法傷害",
     "kind": "debuff",
     "tick": "turnEnd"
   },
@@ -197,7 +197,7 @@
   {
     "id": "mistbound",
     "name": "靈霧",
-    "description": "身在靈霧中：回合開始時移動點數減半，移動後速度 −20 持續到下一個回合結束",
+    "description": "身在靈霧中：回合開始時移動點數減半，移動後速度 −8 持續到下一個回合結束",
     "kind": "debuff",
     "presence": true,
     "movePointsPct": -50,
@@ -206,18 +206,18 @@
   {
     "id": "mistDrag",
     "name": "靈霧延滯",
-    "description": "速度 −20，以自己的回合計時",
+    "description": "速度 −8，以自己的回合計時",
     "kind": "debuff",
     "tick": "turnEnd",
-    "modifiers": {"speed": -20}
+    "modifiers": {"speed": -8}
   },
   {
     "id": "eresHaste",
     "name": "靈光",
-    "description": "速度 +15",
+    "description": "速度 +6",
     "kind": "buff",
     "tick": "turnStart",
-    "modifiers": {"speed": 15}
+    "modifiers": {"speed": 6}
   },
   {
     "id": "energyRestore",

@@ -41,7 +41,7 @@ describe('裝備', () => {
     const state = setup([a]);
     a.items = ['sword', 'eagleCharm'];
     const stats = effectiveStats(a, state);
-    expect(stats.pAtk).toBe(30);
+    expect(stats.pAtk).toBe(20 + 100);
     expect(stats.vision).toBe(5);
   });
 
@@ -82,7 +82,7 @@ describe('裝備', () => {
     const state = setup([a]);
     a.gold = 130;
     executeCommand(state, { kind: 'buyItem', unitId: a.id, itemId: 'heartstone' }, freshTurn());
-    expect(a.hp).toBe(130);
+    expect(a.hp).toBe(100 + 300);
 
     expect(executeCommand(state, { kind: 'sellItem', unitId: a.id, slot: 0 }, freshTurn())).toEqual({ ok: true });
     expect(a.gold).toBe(65);
@@ -125,10 +125,10 @@ describe('中立野怪', () => {
   });
 
   it('被射程內的普攻打中會反擊，射程外的攻擊不會', () => {
-    const melee = makeUnit('A', { x: 1, y: 1 }, { pDef: 0, mDef: 0 });
+    const melee = makeUnit('A', { x: 1, y: 1 }, { pDef: 0, mDef: 0, maxHp: 1000 });
     const state = setup([melee], [{ pos: { x: 2, y: 1 }, creepId: 'boar' }]);
     executeCommand(state, { kind: 'attack', unitId: melee.id, targetId: creepOf(state).id }, freshTurn());
-    expect(melee.hp).toBe(85);
+    expect(melee.hp).toBe(1000 - 150);
 
     const archer = makeUnit('A', { x: 0, y: 1 }, { atkRange: 3 });
     const state2 = setup([archer], [{ pos: { x: 2, y: 1 }, creepId: 'boar' }]);
@@ -148,7 +148,7 @@ describe('中立野怪', () => {
   });
 
   it('擊殺野怪得野怪賞金，不觸發擊殺敵人類被動', () => {
-    const a = makeUnit('A', { x: 1, y: 1 }, { pAtk: 500 });
+    const a = makeUnit('A', { x: 1, y: 1 }, { pAtk: 5000 });
     a.passiveIds = ['soulSiphon'];
     const state = setup([a], [{ pos: { x: 2, y: 1 }, creepId: 'boar' }]);
     a.energy = 0;
@@ -160,7 +160,7 @@ describe('中立野怪', () => {
   });
 
   it('陣亡 N 輪後的整輪結束時在生成點全滿重生；生成點被佔據就延到下一輪', () => {
-    const a = makeUnit('A', { x: 1, y: 1 }, { pAtk: 500 });
+    const a = makeUnit('A', { x: 1, y: 1 }, { pAtk: 5000 });
     const state = setup([a], [{ pos: { x: 2, y: 1 }, creepId: 'boar' }]);
     state.config.creepRespawnRounds = 2;
     const creep = creepOf(state);
@@ -175,7 +175,7 @@ describe('中立野怪', () => {
     advanceToRound(state, 5);
     expect(isAlive(creep)).toBe(true);
     expect(creep.pos).toEqual({ x: 2, y: 1 });
-    expect(creep.hp).toBe(80);
+    expect(creep.hp).toBe(800);
   });
 
   it('站在強風格不會在輪末被吹走', () => {

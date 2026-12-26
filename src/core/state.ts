@@ -90,7 +90,7 @@ export function loadMap(raw: RawMapJson): MapData {
       const terrainId = raw.legend[ch];
       if (!terrainId) throw new Error(`地圖字元未定義於 legend：'${ch}'`);
       const tile: TileState = { terrainId };
-      if (terrainId === 'obstacle') tile.obstacleHp = raw.obstacleHp ?? 50;
+      if (terrainId === 'obstacle') tile.obstacleHp = raw.obstacleHp ?? 500;
       if (terrainId === 'snow') tile.snowLevel = 1;
       return tile;
     }),

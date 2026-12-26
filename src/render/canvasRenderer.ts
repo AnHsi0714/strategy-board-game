@@ -47,7 +47,7 @@ export class CanvasRenderer {
   private ctx: CanvasRenderingContext2D;
   private terrainCache: HTMLCanvasElement | null = null;
   private dpr = 1;
-  private maxObstacleHp = 50;
+  private maxObstacleHp = 500;
   /** 畫布（視口）大小，CSS 像素 */
   private width = 0;
   private height = 0;

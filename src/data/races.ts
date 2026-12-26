@@ -26,8 +26,8 @@ export const races: RaceDef[] = [
     id: 'human',
     name: '人類',
     comboTiers: [
-      { count: 3, name: '同袍 I', description: '物防與魔防 +3', trait: { modifiers: { pDef: 3, mDef: 3 } } },
-      { count: 5, name: '同袍 II', description: '物防與魔防 +6', trait: { modifiers: { pDef: 6, mDef: 6 } } },
+      { count: 3, name: '同袍 I', description: '物防與魔防 +30', trait: { modifiers: { pDef: 30, mDef: 30 } } },
+      { count: 5, name: '同袍 II', description: '物防與魔防 +60', trait: { modifiers: { pDef: 60, mDef: 60 } } },
     ],
   },
   {
@@ -43,7 +43,7 @@ export const races: RaceDef[] = [
         {
           when: 'basicAttack',
           condition: { otherHasStatus: 'lightMark' },
-          effects: [{ type: 'damage', dmg: 'magic', amount: { flat: 3 }, on: 'other' }],
+          effects: [{ type: 'damage', dmg: 'magic', amount: { flat: 30 }, on: 'other' }],
         },
       ],
     },
@@ -58,8 +58,8 @@ export const races: RaceDef[] = [
     id: 'beast',
     name: '獸族',
     comboTiers: [
-      { count: 2, name: '獵群 I', description: '物攻 +4', trait: { modifiers: { pAtk: 4 } } },
-      { count: 4, name: '獵群 II', description: '物攻 +8', trait: { modifiers: { pAtk: 8 } } },
+      { count: 2, name: '獵群 I', description: '物攻 +40', trait: { modifiers: { pAtk: 40 } } },
+      { count: 4, name: '獵群 II', description: '物攻 +80', trait: { modifiers: { pAtk: 80 } } },
     ],
   },
   {
