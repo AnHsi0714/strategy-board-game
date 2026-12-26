@@ -73,6 +73,12 @@ export const config = {
   /** 各戰場技能次數（依技能個別設定；時空干涉預設 2、其餘 1–2） */
   fieldSkillCharges: { default: 1, interrupt: 2 } as Record<string, number>,
 
+  // ── 選角（地圖未指定時） ──
+  /** 每方出戰人數 */
+  defaultTeamSize: 4,
+  /** 每方 ban 數 */
+  defaultBansPerSide: 1,
+
   // ── 幾何 ──
   /** 半徑判定：manhattan（菱形）/ chebyshev（方形） */
   rangeMetric: 'manhattan' as 'manhattan' | 'chebyshev',

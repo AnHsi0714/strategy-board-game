@@ -1,4 +1,184 @@
-// 主選單、模式/地圖/陣容選擇。
-// TODO(M11): 實作。目前 main.ts 直接以示範地圖與固定陣容開局。
+// 開戰前的選角畫面：ban pick（公開進行，雙方都看得到），選完後雙方輪流在換手遮蔽下秘密指定隊長。
+// 只負責介面；選角規則在 core/draft.ts。
+// TODO(M11): 主選單、模式與地圖選擇。
 
-export function initMenus(_container: HTMLElement): void {}
+import type { UnitStats, PlayerId } from '../core/unit';
+import { createDraft, currentStep, draftChoose, isTaken, type Draft } from '../core/draft';
+import { skillDef, type LeaderEffectDef } from '../core/skills/defs';
+import { raceDef } from '../data/races';
+import { TEAM_NAMES, unitPortrait } from '../render/unitArt';
+import type { Handoff } from './handoff';
+
+export interface DraftCharacter {
+  id: string;
+  name: string;
+  races: string[];
+  stats: UnitStats;
+  skillIds: string[];
+  passiveIds: string[];
+  leaderEffect?: LeaderEffectDef;
+}
+
+export interface DraftResult {
+  picks: Record<PlayerId, string[]>;
+  /** 各方隊長的角色模板 id（必為該方選到的角色） */
+  leaders: Record<PlayerId, string>;
+}
+
+export interface DraftOptions {
+  characters: DraftCharacter[];
+  teamSize: number;
+  bansPerSide: number;
+  handoff: Handoff;
+}
+
+const raceNames = (c: DraftCharacter) => c.races.map((r) => raceDef(r)?.name ?? r).join('・');
+
+function cardHtml(c: DraftCharacter, cls: string, owner: PlayerId | 'neutral'): string {
+  const s = c.stats;
+  return `
+    <button class="draft-card ${cls}" data-id="${c.id}">
+      <img src="${unitPortrait(owner, c.id, c.name.charAt(0), 56)}" alt="" />
+      <span class="draft-name">${c.name}</span>
+      <span class="draft-race">${raceNames(c)}</span>
+      <span class="draft-stats">生命 ${s.maxHp}・速度 ${s.speed}・射程 ${s.atkRange}</span>
+    </button>`;
+}
+
+function detailHtml(c: DraftCharacter): string {
+  const s = c.stats;
+  const skills = [...c.passiveIds, ...c.skillIds]
+    .map((id) => {
+      const def = skillDef(id);
+      const tag = def.kind === 'passive' ? '被動' : def.isUltimate ? '大招' : '主動';
+      return `<li><strong>${def.name}</strong><small>${tag}</small>${def.description}</li>`;
+    })
+    .join('');
+  const leader = c.leaderEffect ? `<p class="draft-leader">隊長效果：${c.leaderEffect.description}</p>` : '<p class="draft-leader none">無隊長效果</p>';
+  return `
+    <h3>${c.name}<small>${raceNames(c)}</small></h3>
+    <p class="draft-statline">生命 ${s.maxHp}　物攻 ${s.pAtk}　魔攻 ${s.mAtk}　物防 ${s.pDef}　魔防 ${s.mDef}　速度 ${s.speed}　射程 ${s.atkRange}　視野 ${s.vision}　能量 ${s.maxEnergy}</p>
+    ${leader}
+    <ul class="draft-skills">${skills}</ul>`;
+}
+
+export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<DraftResult> {
+  const byId = new Map(opts.characters.map((c) => [c.id, c]));
+  const charOf = (id: string): DraftCharacter => {
+    const c = byId.get(id);
+    if (!c) throw new Error(`未定義的角色：${id}`);
+    return c;
+  };
+  const draft: Draft = createDraft(opts.characters.map((c) => c.id), opts.teamSize, opts.bansPerSide);
+  const el = document.createElement('div');
+  el.id = 'draft';
+  root.appendChild(el);
+
+  let selected: string | null = null;
+  /** 正在秘密指定隊長的一方；null＝還在 ban pick */
+  let leaderSide: PlayerId | null = null;
+  let leaderA: string | null = null;
+
+  return new Promise((resolve) => {
+    const teamPanel = (side: PlayerId) => {
+      const bans = draft.bans[side].map((id) => `<span class="draft-ban">${charOf(id).name}</span>`).join('') || '<span class="draft-empty">—</span>';
+      const picks = Array.from({ length: opts.teamSize }, (_, i) => {
+        const id = draft.picks[side][i];
+        if (!id) return '<div class="draft-slot empty">待選</div>';
+        const c = charOf(id);
+        return `<div class="draft-slot"><img src="${unitPortrait(side, c.id, c.name.charAt(0), 32)}" alt="" />${c.name}</div>`;
+      }).join('');
+      return `
+        <aside class="draft-team team-${side}">
+          <h2>${TEAM_NAMES[side]}</h2>
+          <div class="draft-label">禁用</div><div class="draft-bans">${bans}</div>
+          <div class="draft-label">陣容</div><div class="draft-picks">${picks}</div>
+        </aside>`;
+    };
+
+    const render = () => {
+      const step = currentStep(draft);
+      let banner: string;
+      let cards: string;
+      let confirm = '';
+      if (leaderSide) {
+        const side = leaderSide;
+        banner = `<span class="team-${side}">${TEAM_NAMES[side]}</span>秘密指定隊長`;
+        cards = draft.picks[side].map((id) => cardHtml(charOf(id), id === selected ? 'selected' : '', side)).join('');
+        if (selected) confirm = `<button class="draft-confirm" data-confirm>指定${charOf(selected).name}為隊長</button>`;
+      } else if (step) {
+        const verb = step.action === 'ban' ? '禁用' : '選擇';
+        banner = `<span class="team-${step.side}">${TEAM_NAMES[step.side]}</span>${verb}角色<small>第 ${draft.index + 1} / ${draft.steps.length} 步</small>`;
+        cards = opts.characters
+          .map((c) => {
+            const taken = isTaken(draft, c.id);
+            const banned = draft.bans.A.includes(c.id) || draft.bans.B.includes(c.id);
+            const cls = [taken ? (banned ? 'banned' : 'taken') : '', c.id === selected ? 'selected' : ''].join(' ');
+            return cardHtml(c, cls, 'neutral');
+          })
+          .join('');
+        if (selected) confirm = `<button class="draft-confirm ${step.action}" data-confirm>${verb}${charOf(selected).name}</button>`;
+      } else {
+        return;
+      }
+      const order = draft.steps
+        .map((s, i) => `<span class="draft-step team-${s.side}${i === draft.index && !leaderSide ? ' now' : ''}${i < draft.index ? ' done' : ''}">${s.action === 'ban' ? '禁' : '選'}</span>`)
+        .join('');
+      el.innerHTML = `
+        <header class="draft-header">
+          <h1>${banner}</h1>
+          <div class="draft-order">${order}</div>
+        </header>
+        <div class="draft-body">
+          ${teamPanel('A')}
+          <main class="draft-main">
+            <div class="draft-grid">${cards}</div>
+            <section class="draft-detail">${selected ? detailHtml(charOf(selected)) : '<p class="draft-empty">點選角色查看詳情</p>'}${confirm}</section>
+          </main>
+          ${teamPanel('B')}
+        </div>`;
+    };
+
+    const askLeader = (side: PlayerId) => {
+      leaderSide = null;
+      selected = null;
+      el.innerHTML = '';
+      opts.handoff.show(side, '選角完成・秘密指定隊長', () => {
+        leaderSide = side;
+        render();
+      });
+    };
+
+    el.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement;
+      const card = target.closest<HTMLButtonElement>('.draft-card');
+      if (card && !card.classList.contains('taken') && !card.classList.contains('banned')) {
+        selected = card.dataset.id ?? null;
+        render();
+        return;
+      }
+      if (!target.closest('[data-confirm]') || !selected) return;
+      if (leaderSide === 'A') {
+        leaderA = selected;
+        askLeader('B');
+        return;
+      }
+      if (leaderSide === 'B') {
+        if (!leaderA) throw new Error('藍方尚未指定隊長');
+        el.remove();
+        resolve({ picks: draft.picks, leaders: { A: leaderA, B: selected } });
+        return;
+      }
+      const error = draftChoose(draft, selected);
+      if (error) {
+        console.warn(error);
+        return;
+      }
+      selected = null;
+      if (currentStep(draft)) render();
+      else askLeader('A');
+    });
+
+    render();
+  });
+}

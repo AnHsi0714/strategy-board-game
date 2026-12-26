@@ -37,6 +37,10 @@ export interface MapData {
   deployZones: { A: Pos[]; B: Pos[] };
   objectiveSpawns?: Pos[]; // 搶奪戰目標點
   creepSpawns?: { pos: Pos; creepId: string }[];
+  /** 每方出戰人數（選角時決定） */
+  teamSize: number;
+  /** 選角時每方可 ban 的角色數 */
+  bansPerSide: number;
 }
 
 /** 地圖 JSON 格式：以字元列＋圖例描述地形，部署區用矩形展開 */
@@ -46,6 +50,10 @@ export interface RawMapJson {
   legend: Record<string, string>; // 字元 → terrainId
   rows: string[];
   deployZones: Record<'A' | 'B', { x: number; y: number; w: number; h: number }>;
+  /** 每方出戰人數；省略＝config.defaultTeamSize */
+  teamSize?: number;
+  /** 每方 ban 數；省略＝config.defaultBansPerSide */
+  bansPerSide?: number;
   objectiveSpawns?: [number, number][];
   /** 野怪生成點（JSON 推不出 tuple 型別，座標用 x／y 欄位） */
   creepSpawns?: { x: number; y: number; creepId: string }[];
@@ -98,6 +106,8 @@ export function loadMap(raw: RawMapJson): MapData {
     deployZones: { A: expandZone(raw.deployZones.A), B: expandZone(raw.deployZones.B) },
     objectiveSpawns: raw.objectiveSpawns?.map(([x, y]) => ({ x, y })),
     creepSpawns: raw.creepSpawns?.map((c) => ({ pos: { x: c.x, y: c.y }, creepId: c.creepId })),
+    teamSize: raw.teamSize ?? config.defaultTeamSize,
+    bansPerSide: raw.bansPerSide ?? config.defaultBansPerSide,
   };
 }
 

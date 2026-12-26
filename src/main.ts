@@ -1,4 +1,4 @@
-// 組裝與遊戲主迴圈：載入示範地圖、擺上雙方單位、串接輸入→指令→核心→渲染。
+// 組裝與遊戲主迴圈：載入示範地圖、選角後擺上雙方單位、串接輸入→指令→核心→渲染。
 // 這裡的控制器只組裝 Command 丟給 core/commands，不直接改動核心狀態。
 
 import demoMapJson from './data/maps/demo.json';
@@ -24,6 +24,8 @@ import { CanvasRenderer, type ViewState } from './render/canvasRenderer';
 import { attachInput } from './input/input';
 import { initHud } from './ui/hud';
 import { createHandoff } from './ui/handoff';
+import { runDraftScreen } from './ui/menus';
+import { autoDeployPositions } from './core/draft';
 import { canSeeUnit, perspectiveOf, registerVisionMemory } from './core/vision';
 
 // ── 開局 ──────────────────────────────────────────
@@ -65,34 +67,27 @@ function spawn(templateId: string, owner: PlayerId, pos: Pos): Unit {
 }
 
 const map = loadMap(demoMapJson as RawMapJson);
-// TODO(M11): 部署階段 UI；目前直接在部署區內固定擺位
-const leaderA = spawn('darkEmperor', 'A', { x: 0, y: 9 });
-const leaderB = spawn('darkEmperor', 'B', { x: 11, y: 2 });
-const units: Unit[] = [
-  leaderA,
-  leaderB,
-  // 以棋盤中心 180° 旋轉對稱擺位：(x, y) ↔ (11 − x, 11 − y)
-  spawn('scout', 'A', { x: 0, y: 2 }),
-  spawn('warrior', 'A', { x: 1, y: 4 }),
-  spawn('archer', 'A', { x: 0, y: 6 }),
-  spawn('mage', 'A', { x: 1, y: 8 }),
-  spawn('eres', 'A', { x: 1, y: 0 }),
-  spawn('lykaen', 'A', { x: 1, y: 6 }),
-  spawn('mazoul', 'A', { x: 0, y: 4 }),
-  spawn('rogan', 'A', { x: 1, y: 2 }),
-  spawn('lightEmperor', 'A', { x: 0, y: 11 }),
-  spawn('scout', 'B', { x: 11, y: 9 }),
-  spawn('warrior', 'B', { x: 10, y: 7 }),
-  spawn('archer', 'B', { x: 11, y: 5 }),
-  spawn('mage', 'B', { x: 10, y: 3 }),
-  spawn('eres', 'B', { x: 10, y: 11 }),
-  spawn('lykaen', 'B', { x: 10, y: 5 }),
-  spawn('mazoul', 'B', { x: 11, y: 7 }),
-  spawn('rogan', 'B', { x: 10, y: 9 }),
-  spawn('lightEmperor', 'B', { x: 11, y: 0 }),
-];
+// 換手遮蔽在選角（秘密指定隊長）與對戰中共用
+const handoff = createHandoff(document.body);
+const roster = await runDraftScreen(document.body, {
+  characters: templates,
+  teamSize: map.teamSize,
+  bansPerSide: map.bansPerSide,
+  handoff,
+});
+// TODO(M11): 部署階段 UI；目前依選角順序自動擺進部署區
+const units: Unit[] = [];
+const leaders: GameState['leaders'] = {};
+for (const side of ['A', 'B'] satisfies PlayerId[]) {
+  const positions = autoDeployPositions(map, side, roster.picks[side].length);
+  roster.picks[side].forEach((id, i) => {
+    const unit = spawn(id, side, positions[i]);
+    units.push(unit);
+    if (id === roster.leaders[side]) leaders[side] = unit.id;
+  });
+}
 
-const state: GameState = createGameState(map, units, { seed: 42, leaders: { A: leaderA.id, B: leaderB.id } });
+const state: GameState = createGameState(map, units, { seed: 42, leaders });
 registerBountyListeners(state);
 registerTerrainRules(state);
 registerPassives(state);
@@ -183,7 +178,6 @@ function refreshReachable(): void {
 }
 
 // 熱座換手：迷霧開啟時，行動方換人就先遮住畫面，等新玩家確認
-const handoff = createHandoff(document.body);
 let lastViewer: PlayerId | null = null;
 
 function currentOwner(): PlayerId | null {

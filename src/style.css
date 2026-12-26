@@ -577,3 +577,124 @@ kbd {
 }
 .handoff-card button:hover { filter: brightness(1.15); }
 .handoff-note { margin-top: 14px; font-size: 12px; color: #6a7383; }
+
+/* ── 選角畫面 ─────────────────────────── */
+
+#draft {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow: auto;
+  padding: 20px 24px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(70, 90, 130, 0.3), transparent 60%),
+    var(--bg);
+}
+.draft-header { text-align: center; margin-bottom: 16px; }
+.draft-header h1 { font-size: 24px; font-weight: 800; letter-spacing: 1px; }
+.draft-header h1 small { margin-left: 10px; font-size: 13px; font-weight: 400; color: var(--muted); }
+.draft-header .team-A { color: var(--team-a); margin-right: 6px; }
+.draft-header .team-B { color: var(--team-b); margin-right: 6px; }
+.draft-order { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+.draft-step {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.draft-step.team-A { border-color: rgba(90, 169, 255, 0.5); }
+.draft-step.team-B { border-color: rgba(255, 106, 92, 0.5); }
+.draft-step.done { opacity: 0.4; }
+.draft-step.now { color: #fff; box-shadow: 0 0 8px var(--gold); border-color: var(--gold); }
+
+.draft-body { display: flex; gap: 16px; align-items: flex-start; justify-content: center; }
+.draft-team {
+  width: 180px;
+  flex: none;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.draft-team h2 { font-size: 16px; margin-bottom: 8px; }
+.draft-team.team-A h2 { color: var(--team-a); }
+.draft-team.team-B h2 { color: var(--team-b); }
+.draft-label { font-size: 11px; color: var(--muted); margin: 8px 0 4px; }
+.draft-bans { display: flex; flex-wrap: wrap; gap: 4px; }
+.draft-ban { font-size: 12px; color: #ff9a8a; text-decoration: line-through; }
+.draft-picks { display: flex; flex-direction: column; gap: 4px; }
+.draft-slot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  font-size: 13px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.draft-slot img { width: 26px; height: 26px; }
+.draft-slot.empty { color: var(--muted); border-style: dashed; height: 34px; }
+.draft-empty { color: var(--muted); font-size: 12px; }
+
+.draft-main { flex: 1; max-width: 760px; display: flex; flex-direction: column; gap: 12px; }
+.draft-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+.draft-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 6px;
+  color: var(--text);
+  background: linear-gradient(180deg, #2f3846, #262d38);
+  border: 1px solid #3c4554;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.draft-card:hover { border-color: #6a88b8; }
+.draft-card.selected { border-color: var(--gold); box-shadow: 0 0 10px rgba(255, 217, 102, 0.4); }
+.draft-card.taken, .draft-card.banned { opacity: 0.3; cursor: not-allowed; }
+.draft-card.banned::after {
+  content: '禁';
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  color: #ff6a5c;
+  font-weight: 800;
+}
+.draft-name { font-weight: 700; font-size: 14px; }
+.draft-race { font-size: 11px; color: #b79ae8; }
+.draft-stats { font-size: 10px; color: var(--muted); }
+
+.draft-detail {
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.draft-detail h3 { font-size: 16px; }
+.draft-detail h3 small { margin-left: 8px; font-size: 12px; font-weight: 400; color: #b79ae8; }
+.draft-statline { margin: 6px 0; font-size: 12px; color: var(--muted); }
+.draft-leader { font-size: 12px; color: var(--gold); margin-bottom: 6px; }
+.draft-leader.none { color: var(--muted); }
+.draft-skills { list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 1.45; }
+.draft-skills strong { margin-right: 4px; }
+.draft-skills small { margin-right: 6px; font-size: 10px; color: #b79ae8; }
+.draft-confirm {
+  margin-top: 10px;
+  width: 100%;
+  padding: 10px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(180deg, #4f7fc4, #2f5a98);
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.draft-confirm.ban { background: linear-gradient(180deg, #c4524f, #98302f); }

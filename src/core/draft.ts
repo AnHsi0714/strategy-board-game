@@ -1,0 +1,97 @@
+// 開戰前的 ban pick 選角（參考 MOBA 競技選角），角色全場唯一：被任一方 ban 或選走就不能再選。
+// 出戰人數與 ban 數由地圖決定。流程分兩段，人數與 ban 數各自對半拆（前段取較多的一半）：
+//   第一段 ban：A、B 交替（A 先）
+//   第一段選角：蛇形 A → B B → A A → … （A 先）
+//   第二段 ban：B、A 交替（B 先）
+//   第二段選角：蛇形 B → A A → B B → … （B 先）
+// 每方 5 人、5 ban 時與 MOBA 競技選角的順序完全相同。
+
+import type { Pos } from './grid';
+import type { MapData } from './state';
+import type { PlayerId } from './unit';
+import { terrainEntryCost } from './terrain/terrain';
+
+export interface DraftStep {
+  side: PlayerId;
+  action: 'ban' | 'pick';
+}
+
+export interface Draft {
+  /** 可選的角色模板 id */
+  pool: string[];
+  steps: DraftStep[];
+  /** 下一個要進行的步驟索引；等於 steps.length 時選角結束 */
+  index: number;
+  bans: Record<PlayerId, string[]>;
+  picks: Record<PlayerId, string[]>;
+}
+
+const other = (side: PlayerId): PlayerId => (side === 'A' ? 'B' : 'A');
+
+/** 雙方交替各 count 次 */
+function alternate(first: PlayerId, count: number, action: DraftStep['action']): DraftStep[] {
+  return Array.from({ length: count * 2 }, (_, i) => ({ side: i % 2 === 0 ? first : other(first), action }));
+}
+
+/** 蛇形各 count 次：先手一次，之後兩兩輪替，最後一次回到後手 */
+function snake(first: PlayerId, count: number): DraftStep[] {
+  return Array.from({ length: count * 2 }, (_, i) => ({
+    side: Math.floor((i + 1) / 2) % 2 === 0 ? first : other(first),
+    action: 'pick' as const,
+  }));
+}
+
+export function draftSequence(teamSize: number, bansPerSide: number): DraftStep[] {
+  const bans1 = Math.ceil(bansPerSide / 2);
+  const picks1 = Math.ceil(teamSize / 2);
+  return [
+    ...alternate('A', bans1, 'ban'),
+    ...snake('A', picks1),
+    ...alternate('B', bansPerSide - bans1, 'ban'),
+    ...snake('B', teamSize - picks1),
+  ];
+}
+
+export function createDraft(pool: string[], teamSize: number, bansPerSide: number): Draft {
+  if (teamSize < 1) throw new Error(`出戰人數至少 1 人：${teamSize}`);
+  const needed = (teamSize + bansPerSide) * 2;
+  if (pool.length < needed) {
+    throw new Error(`角色不足：每方 ${teamSize} 人、ban ${bansPerSide} 名需要 ${needed} 名角色，目前只有 ${pool.length} 名`);
+  }
+  return { pool: [...pool], steps: draftSequence(teamSize, bansPerSide), index: 0, bans: { A: [], B: [] }, picks: { A: [], B: [] } };
+}
+
+export function currentStep(draft: Draft): DraftStep | null {
+  return draft.steps[draft.index] ?? null;
+}
+
+/** 已被任一方 ban 掉或選走 */
+export function isTaken(draft: Draft, id: string): boolean {
+  return [...draft.bans.A, ...draft.bans.B, ...draft.picks.A, ...draft.picks.B].includes(id);
+}
+
+/** 以目前步驟 ban 或選擇角色；成功回傳 null，否則回傳原因 */
+export function draftChoose(draft: Draft, id: string): string | null {
+  const step = currentStep(draft);
+  if (!step) return '選角已結束';
+  if (!draft.pool.includes(id)) return '沒有這名角色';
+  if (isTaken(draft, id)) return '這名角色已被禁用或選走';
+  (step.action === 'ban' ? draft.bans : draft.picks)[step.side].push(id);
+  draft.index += 1;
+  return null;
+}
+
+/**
+ * 部署階段完成前的暫代擺位：在部署區內挑 count 個可站立（非水域、非障礙）的格子，盡量平均分散。
+ * A 由上而下、B 由下而上挑，讓中心對稱的地圖擺出對稱的陣形。
+ */
+export function autoDeployPositions(map: MapData, side: PlayerId, count: number): Pos[] {
+  const standable = map.deployZones[side].filter((p) => {
+    const tile = map.tiles[p.y][p.x];
+    return tile.terrainId !== 'water' && isFinite(terrainEntryCost(tile));
+  });
+  standable.sort((a, b) => a.y - b.y || a.x - b.x);
+  if (side === 'B') standable.reverse();
+  if (standable.length < count) throw new Error(`${side} 方部署區只有 ${standable.length} 格可站，不夠擺 ${count} 人`);
+  return Array.from({ length: count }, (_, i) => standable[Math.floor(((i + 0.5) * standable.length) / count)]);
+}
