@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import unitsJson from '../src/data/units.json';
 import { executeCommand, type Command, type TurnContext } from '../src/core/commands';
 import { resolveDamage } from '../src/core/combat';
-import { fortressOf } from '../src/core/fortress';
+import { damageFortress, fortressOf, wallAt } from '../src/core/fortress';
 import type { Pos } from '../src/core/grid';
 import { manhattan } from '../src/core/grid';
 import { computeReachable } from '../src/core/movement';
@@ -97,35 +97,54 @@ describe('光明帝皇：光明堡壘', () => {
     expect(computeReachable(state, ally, 5).has('10,6')).toBe(true);
   });
 
-  it('建造後 2 回合內無敵；之後普攻城牆會扣生命，帝皇回合開始回 3', () => {
+  it('建造後 2 回合內無敵；之後普攻只扣被打的那格城牆，帝皇回合開始每格回 2', () => {
     const hero = spawn('lightEmperor', 'A', CENTER);
-    const foe = foeAt({ x: 12, y: 6 });
+    const foe = foeAt({ x: 12, y: 6 }, { pAtk: 10, mAtk: 5 });
     const state = start([hero, foe]);
     cast(state, hero, 'lightBastion', hero.pos);
     const fortress = fortressOf(state, hero);
     if (!fortress) throw new Error('應建好堡壘');
+    const wallHp = (pos: Pos) => wallAt(fortress, pos)?.hp;
     const wall = { x: 11, y: 6 };
+    expect(fortress.wallCount).toBe(20);
 
     endUnitTurn(state);
     expect(hitWall(state, foe, wall).ok).toBe(true);
-    expect(fortress.hp).toBe(70);
+    expect(wallHp(wall)).toBe(30);
 
     nextTurnOf(state, foe);
     hitWall(state, foe, wall);
-    expect(fortress.hp).toBe(70);
+    expect(wallHp(wall)).toBe(30);
 
     nextTurnOf(state, foe);
     hitWall(state, foe, wall);
-    expect(fortress.hp).toBe(70 - 30);
+    expect(wallHp(wall)).toBe(30 - 15);
+    expect(wallHp({ x: 10, y: 5 })).toBe(30);
 
     nextTurnOf(state, hero);
-    expect(fortress.hp).toBe(43);
+    expect(wallHp(wall)).toBe(17);
   });
 
-  it('範圍技蓋到城牆時堡壘只受一次傷害；同時只能有一座，倒塌後地形還原、可再建，共 2 次', () => {
+  it('範圍技蓋到的每一格敵方城牆各受一次傷害', () => {
+    const hero = spawn('lightEmperor', 'A', CENTER);
+    const foe = foeAt({ x: 12, y: 6 }, { pAtk: 5 });
+    foe.skills.push(createSkillInstance('arrowRain'));
+    const state = start([hero, foe]);
+    cast(state, hero, 'lightBastion', hero.pos);
+    const fortress = fortressOf(state, hero);
+    if (!fortress) throw new Error('應建好堡壘');
+    fortress.invulnerableTurns = 0;
+
+    endUnitTurn(state);
+    expect(cast(state, foe, 'arrowRain', { x: 11, y: 6 }).ok).toBe(true);
+    // 半徑 2 的菱形蓋到 3 格城牆，每格各受 10 + 物攻 5
+    for (const p of [{ x: 11, y: 6 }, { x: 10, y: 5 }, { x: 10, y: 7 }]) expect(wallAt(fortress, p)?.hp).toBe(15);
+    expect(wallAt(fortress, { x: 9, y: 4 })?.hp).toBe(30);
+  });
+
+  it('打破的城牆變成缺口，敵人能從缺口走進內部但站不上城牆；城牆全破才倒塌，可再建，共 2 次', () => {
     const hero = spawn('lightEmperor', 'A', CENTER);
     const foe = foeAt({ x: 12, y: 6 });
-    foe.skills.push(createSkillInstance('arrowRain'));
     const state = start([hero, foe]);
     cast(state, hero, 'lightBastion', hero.pos);
     const fortress = fortressOf(state, hero);
@@ -134,21 +153,48 @@ describe('光明帝皇：光明堡壘', () => {
     expect(cast(state, hero, 'lightBastion', hero.pos).error).toBe('目前不符合施放條件');
 
     endUnitTurn(state);
-    expect(cast(state, foe, 'arrowRain', { x: 11, y: 6 }).ok).toBe(true);
-    expect(fortress.hp).toBe(70 - 30);
-
-    fortress.hp = 10;
-    hitWall(state, foe, { x: 11, y: 6 });
-    expect(fortressOf(state, hero)).toBeUndefined();
+    hitWall(state, foe, { x: 11, y: 6 }); // 物理 20 + 魔法 10 剛好打破
     expect(tileAt(state, { x: 11, y: 6 })).toEqual({ terrainId: 'rubble' });
+    expect(fortressOf(state, hero)).toBe(fortress);
+    expect(fortress.walls).toHaveLength(19);
+    const reach = computeReachable(state, foe, 5);
+    expect(reach.has('11,6')).toBe(true);
+    expect(reach.has('9,6')).toBe(true);
+    expect(reach.has('10,5')).toBe(false);
+
+    for (const w of fortress.walls.slice(1)) damageFortress(state, fortress, foe, 'true', 99, w.pos);
+    expect(fortressOf(state, hero)).toBe(fortress);
+    damageFortress(state, fortress, foe, 'true', 99, fortress.walls[0].pos);
+    expect(fortressOf(state, hero)).toBeUndefined();
     expect(tileAt(state, { x: 7, y: 6 })).toEqual({ terrainId: 'plain' });
 
     nextTurnOf(state, hero);
     hero.energy = 150;
     expect(cast(state, hero, 'lightBastion', hero.pos).ok).toBe(true);
-    fortressOf(state, hero)!.hp = 0;
     state.fortresses = [];
     expect(cast(state, hero, 'lightBastion', hero.pos).error).toBe('次數已用盡');
+  });
+
+  it('看得見內部時，瞬移可以落進敵方堡壘，但不能落在城牆上；進去後也走不上城牆', () => {
+    const hero = spawn('lightEmperor', 'A', CENTER);
+    const scout = spawn('scout', 'B', { x: 12, y: 6 });
+    scout.base.speed = 10;
+    const state = start([hero, scout]);
+    cast(state, hero, 'lightBastion', hero.pos);
+    const fortress = fortressOf(state, hero);
+    if (!fortress) throw new Error('應建好堡壘');
+    fortress.invulnerableTurns = 0;
+    endUnitTurn(state);
+    // 城牆擋住視線，看不到內部就不能瞬移進去
+    expect(cast(state, scout, 'tideLeap', { x: 9, y: 6 }).error).toBe('看不見目標');
+
+    damageFortress(state, fortress, scout, 'true', 99, { x: 11, y: 6 }); // 打出缺口才看得到裡面
+    expect(cast(state, scout, 'tideLeap', { x: 10, y: 5 }).error).toBe('目標格無法站立');
+    expect(cast(state, scout, 'tideLeap', { x: 9, y: 6 }).ok).toBe(true);
+    expect(scout.pos).toEqual({ x: 9, y: 6 });
+    const reach = computeReachable(state, scout, 5);
+    expect(reach.has('9,5')).toBe(true);
+    expect(reach.has('10,5')).toBe(false);
   });
 });
 
@@ -166,21 +212,25 @@ describe('光明帝皇：固若金湯', () => {
     expect(hero.energy).toBe(150 - 60 - 30 - 30);
     const fortress = fortressOf(state, hero);
     if (!fortress) throw new Error('應建好堡壘');
-    expect([fortress.pShield, fortress.mShield]).toEqual([30, 30]);
+    const wallShields = (pos: Pos) => {
+      const w = wallAt(fortress, pos);
+      return [w?.pShield, w?.mShield, w?.hp];
+    };
+    expect(wallShields({ x: 11, y: 6 })).toEqual([30, 30, 30]);
 
-    // 物理 20、魔法 10 全被護盾吸收
+    // 物理 20、魔法 10 全被該格城牆的護盾吸收，其他格的護盾不受影響
     fortress.invulnerableTurns = 0;
     endUnitTurn(state);
     hitWall(state, foe, { x: 11, y: 6 });
-    expect(fortress.hp).toBe(70);
-    expect([fortress.pShield, fortress.mShield]).toEqual([10, 20]);
+    expect(wallShields({ x: 11, y: 6 })).toEqual([10, 20, 30]);
+    expect(wallShields({ x: 10, y: 5 })).toEqual([30, 30, 30]);
 
     // 下回合開始護盾重置回加固總量；第 3 次回合開始時兩份都到期
     nextTurnOf(state, hero);
-    expect([fortress.pShield, fortress.mShield]).toEqual([30, 30]);
+    expect(wallShields({ x: 11, y: 6 })).toEqual([30, 30, 30]);
     nextTurnOf(state, hero);
     nextTurnOf(state, hero);
-    expect([fortress.pShield, fortress.mShield]).toEqual([0, 0]);
+    expect(wallShields({ x: 11, y: 6 })).toEqual([0, 0, 30]);
   });
 });
 

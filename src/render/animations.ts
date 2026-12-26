@@ -143,6 +143,13 @@ export class FxLayer {
       this.burst(pos, '#d8d0b8', 8, impact, 2.2, 6);
     });
 
+    ev.on('fortressBreached', ({ pos }) => {
+      const impact = this.pendingImpact();
+      this.addFloat(pos, '城牆破了！', '#ffd27a', 0.32, impact + 0.2);
+      this.burst(pos, '#a49e90', 22, impact, 4, 6);
+      this.shake = Math.max(this.shake, 0.35);
+    });
+
     ev.on('fortressDestroyed', ({ fortress }) => {
       this.addFloat(fortress.center, `${fortress.name}倒塌！`, '#ffd27a', 0.4, 0.1);
       this.shake = Math.max(this.shake, 0.5);

@@ -69,11 +69,12 @@ export function tileHeight(tile: TileState): number {
 }
 
 /**
- * 高度規則下能否從 from 走（或被推）進 to：敵方堡壘一律不能進入；
+ * 高度規則下能否從 from 走（或被推）進 to：敵方城牆一律不能進入；
  * 每步最多往上 1 層，但己方堡壘的格子有城門，不受高度限制
  */
 export function heightPassable(from: TileState, to: TileState, unit: Unit): boolean {
-  if (to.fortress) return to.fortress.owner === unit.owner;
+  if (to.fortress?.owner === unit.owner) return true;
+  if (to.fortress?.wall) return false;
   return tileHeight(to) - tileHeight(from) <= 1;
 }
 
@@ -127,28 +128,29 @@ export function registerTerrainRules(state: GameState): void {
 // ── 輪末地形結算與強制位移（M5） ──────────────────────
 
 /**
- * 該格能否被「推入」：在界內、可通行、不是敵方堡壘、沒有其他存活單位。
- * 給 from（推動、拉動的上一格）時另外檢查爬升限制；瞬移、跳躍不必
+ * 該格能否被「推入」：在界內、可通行、不是敵方城牆、沒有其他存活單位。
+ * 敵方堡壘內部可以站：瞬移、跳躍不檢查爬升，所以能直接落進去；
+ * 給 from（推動、拉動的上一格）時另外檢查爬升限制，走路或被推只能從缺口進入
  */
 export function canStandOn(state: GameState, pos: Pos, unit: Unit, from?: Pos): boolean {
   if (!inBounds(pos, state.map.width, state.map.height)) return false;
   const tile = tileAt(state, pos);
   if (!isFinite(terrainEntryCost(tile))) return false;
-  if (tile.fortress && tile.fortress.owner !== unit.owner) return false;
+  if (tile.fortress?.wall && tile.fortress.owner !== unit.owner) return false;
   if (from && !heightPassable(tileAt(state, from), tile, unit)) return false;
   const occupant = unitAt(state, pos);
   return !occupant || occupant.id === unit.id;
 }
 
-/** 離 from 最近、單位站得上去的格子（含 from 本身；敵方堡壘不算）；同距離依由上而下、由左而右 */
-export function nearestStandable(state: GameState, unit: Unit, from: Pos): Pos | null {
+/** 離 from 最近、單位站得上去（且符合 allow）的格子（含 from 本身）；同距離依由上而下、由左而右 */
+export function nearestStandable(state: GameState, unit: Unit, from: Pos, allow: (p: Pos) => boolean = () => true): Pos | null {
   let best: Pos | null = null;
   let bestD = Infinity;
   for (let y = 0; y < state.map.height; y++) {
     for (let x = 0; x < state.map.width; x++) {
       const p = { x, y };
       const d = manhattan(p, from);
-      if (d < bestD && canStandOn(state, p, unit)) {
+      if (d < bestD && canStandOn(state, p, unit) && allow(p)) {
         best = p;
         bestD = d;
       }

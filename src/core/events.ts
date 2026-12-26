@@ -29,7 +29,9 @@ export interface EventPayloads {
   skillHit: { caster: Unit; target: Unit; skillId: string };
   /** 堡壘受到一段傷害；blocked＝無敵中，傷害無效 */
   fortressDamaged: { fortress: Fortress; source?: Unit; pos: Pos; hpDamage: number; shieldAbsorbed: number; blocked: boolean };
-  /** 堡壘生命歸零倒塌（地形已還原） */
+  /** 一格城牆被打破成缺口（該格已轉為碎石） */
+  fortressBreached: { fortress: Fortress; pos: Pos };
+  /** 城牆全破，堡壘倒塌（地形已還原） */
   fortressDestroyed: { fortress: Fortress };
   /** 陣亡後復活回到場上（見 PassiveSkillDef.reviveOnDeath） */
   unitRevived: { unit: Unit };

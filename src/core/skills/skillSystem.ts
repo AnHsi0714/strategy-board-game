@@ -5,7 +5,7 @@ import type { Pos } from '../grid';
 import { manhattan } from '../grid';
 import type { GameState } from '../state';
 import { tileAt, unitAt, unitById } from '../state';
-import { damageFortress } from '../fortress';
+import { damageFortress, fortressAt } from '../fortress';
 import type { Unit } from '../unit';
 import { isAlive, playerOwner } from '../unit';
 import { canStandOn } from '../terrain/terrain';
@@ -134,14 +134,13 @@ function resolveSkill(state: GameState, caster: Unit, def: ActiveSkillDef, targe
       for (const unit of ordered) applyEffect(state, effect, { caster, unit, pos: unit.pos, origin });
     }
   }
-  // 範圍蓋到敵方城牆：每座堡壘只吃一次這個技能的傷害效果
-  for (const f of [...state.fortresses]) {
-    if (f.owner === caster.owner) continue;
-    const wall = tiles.find((p) => tileAt(state, p).fortress?.id === f.id && tileAt(state, p).fortress?.wall);
-    if (!wall) continue;
+  // 範圍蓋到的每一格敵方城牆各吃一次這個技能的傷害效果
+  for (const p of tiles) {
+    const f = fortressAt(state, p);
+    if (!f || f.owner === caster.owner || !tileAt(state, p).fortress?.wall) continue;
     for (const e of def.effects) {
       if (e.type !== 'damage' || e.on === 'self' || e.enemiesWithin !== undefined || e.allEnemies) continue;
-      damageFortress(state, f, caster, e.dmg, evalFormula(e.amount, caster, state), wall);
+      damageFortress(state, f, caster, e.dmg, evalFormula(e.amount, caster, state), p);
     }
   }
   for (const unit of units) {

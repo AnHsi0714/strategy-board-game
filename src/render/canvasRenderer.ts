@@ -11,7 +11,7 @@ import type { PlayerId, Unit } from '../core/unit';
 import { effectiveStats, playerOwner } from '../core/unit';
 import { perspectiveOf } from '../core/vision';
 import { basicAttackRange } from '../core/combat';
-import { fortificationTotal, type Fortress } from '../core/fortress';
+import { fortificationTotal, type Fortress, type FortressWall } from '../core/fortress';
 import { knownTile, seesUnit } from '../core/knowledge';
 import { statusDef } from '../core/skills/defs';
 import { isStealthed } from '../core/skills/traits';
@@ -306,7 +306,10 @@ export class CanvasRenderer {
     }
 
     if (pathLabel) this.drawPathLabel(pathLabel.pos, pathLabel.remaining, pathLabel.warns);
-    for (const f of state.fortresses) if (isVisible(f.center)) this.drawFortressLabel(f);
+    for (const f of state.fortresses) {
+      for (const w of f.walls) if (w.hp < f.wallHp && isVisible(w.pos)) this.drawWallHp(w, f.wallHp);
+      if (isVisible(f.center)) this.drawFortressLabel(f);
+    }
 
     // ── 陣亡殘影 ──
     for (const g of this.fx.ghosts) {
@@ -587,13 +590,28 @@ export class CanvasRenderer {
   }
 
   /** 路徑標籤畫在單位之上，避免被行動者頭頂箭頭蓋住 */
-  /** 堡壘狀態標籤（畫在中心格上方）：生命、護盾、無敵剩餘回合 */
+  /** 受損城牆的生命條（滿血的不畫，免得整圈城牆都是血條） */
+  private drawWallHp(w: FortressWall, max: number): void {
+    const { ctx } = this;
+    const ts = this.camera.tileSize;
+    const { x, y } = this.camera.tileToScreen(w.pos);
+    const bw = ts * 0.7;
+    const bx = x + (ts - bw) / 2;
+    const by = y + ts * 0.08;
+    ctx.fillStyle = 'rgba(10,12,16,0.8)';
+    ctx.fillRect(bx - 1, by - 1, bw + 2, ts * 0.08 + 2);
+    ctx.fillStyle = '#e8c070';
+    ctx.fillRect(bx, by, bw * (w.hp / max), ts * 0.08);
+  }
+
+  /** 堡壘狀態標籤（畫在中心格上方）：剩餘城牆、加固量、無敵剩餘回合 */
   private drawFortressLabel(f: Fortress): void {
     const { ctx } = this;
     const ts = this.camera.tileSize;
-    const shield = fortificationTotal(f) > 0 ? `　盾 ${f.pShield}/${f.mShield}` : '';
+    const total = fortificationTotal(f);
+    const shield = total > 0 ? `　加固 ${total}` : '';
     const invuln = f.invulnerableTurns > 0 ? `　無敵 ${f.invulnerableTurns}` : '';
-    const label = `${f.name} ♡${f.hp}/${f.maxHp}${shield}${invuln}`;
+    const label = `${f.name} 城牆 ${f.walls.length}/${f.wallCount}${shield}${invuln}`;
     ctx.font = `bold ${Math.round(ts * 0.2)}px 'Segoe UI', 'Microsoft JhengHei', sans-serif`;
     const w = ctx.measureText(label).width + 10;
     const cx = (f.center.x + 0.5) * ts;

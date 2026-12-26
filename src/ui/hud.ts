@@ -14,6 +14,7 @@ import { terrainDef, allTerrains } from '../core/terrain/terrain';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isAquatic } from '../core/terrain/water';
 import { perspectiveOf } from '../core/vision';
+import { fortressAt, wallAt } from '../core/fortress';
 import type { Perspective } from '../core/knowledge';
 import { raceDef } from '../data/races';
 import { terrainThumb } from '../render/terrainArt';
@@ -72,6 +73,9 @@ export function describeTile(state: GameState, pos: Pos, view: TileView = {}): s
     return parts.join('　');
   }
   if (tile.obstacleHp !== undefined) parts.push(`生命 ${tile.obstacleHp}`);
+  const fortress = tile.fortress?.wall ? fortressAt(state, pos) : undefined;
+  const wall = fortress ? wallAt(fortress, pos) : undefined;
+  if (fortress && wall) parts.push(`城牆生命 ${wall.hp}/${fortress.wallHp}${wall.pShield || wall.mShield ? `（盾 ${wall.pShield}/${wall.mShield}）` : ''}`);
   if (tile.terrainId === 'snow') {
     const lv = tile.snowLevel ?? 1;
     const penalty = state.config.snowSpeedPenalty[lv];
