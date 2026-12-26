@@ -25,20 +25,24 @@ function screen(root: HTMLElement, html: string): HTMLElement {
   return el;
 }
 
-export function runMainMenu(root: HTMLElement): Promise<void> {
+/** 'quick'＝快速測試：跳過選角與部署，用來檢查地圖 */
+export function runMainMenu(root: HTMLElement): Promise<'normal' | 'quick'> {
   const el = screen(
     root,
     `<div class="main-menu">
       <h1 class="main-title">戰棋遊戲</h1>
       <p class="main-sub">熱座對戰：兩位玩家輪流使用同一台電腦，換手時畫面會遮蔽</p>
-      <button class="main-start" data-start>開始對戰</button>
+      <button class="main-start" data-start="normal">開始對戰</button>
+      <button class="main-quick" data-start="quick">快速測試（跳過選角與部署）</button>
     </div>`,
   );
   return new Promise((resolve) => {
-    el.querySelector('[data-start]')!.addEventListener('click', () => {
-      el.remove();
-      resolve();
-    });
+    for (const btn of el.querySelectorAll<HTMLElement>('[data-start]')) {
+      btn.addEventListener('click', () => {
+        el.remove();
+        resolve(btn.dataset.start === 'quick' ? 'quick' : 'normal');
+      });
+    }
   });
 }
 

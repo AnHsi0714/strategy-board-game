@@ -33,7 +33,7 @@ import { allFieldSkills, createFieldSkillState, fieldSkillBlockReason, fieldSkil
 import { config } from './data/config';
 import { basicAttackRange } from './core/combat';
 import { runDraftScreen, runMainMenu, runMapSelectScreen, runModeSelectScreen } from './ui/menus';
-import { autoDeployPositions } from './core/draft';
+import { autoDeployPositions, quickRoster } from './core/draft';
 import { canSeeUnit, perspectiveOf, registerVisionMemory } from './core/vision';
 
 // ── 開局 ──────────────────────────────────────────
@@ -76,7 +76,7 @@ function spawn(templateId: string, owner: PlayerId, pos: Pos): Unit {
 
 // 地圖選單的縮圖要用到地形資料，先全部載入（格式錯誤會在這裡就丟出）
 const maps = MAPS.map(loadMap);
-await runMainMenu(document.body);
+const startKind = await runMainMenu(document.body);
 let modeId: GameState['modeId'];
 let map: MapData | null = null;
 do {
@@ -86,13 +86,20 @@ do {
 const mode = gameModeOf(modeId);
 // 換手遮蔽在選角（秘密指定隊長）與對戰中共用
 const handoff = createHandoff(document.body);
-const roster = await runDraftScreen(document.body, {
-  characters: templates,
-  fieldSkills: allFieldSkills().map((f) => ({ id: f.id, name: f.name, description: fieldSkillText(config, f.id) })),
-  teamSize: map.teamSize,
-  bansPerSide: map.bansPerSide,
-  handoff,
-});
+const roster =
+  startKind === 'quick'
+    ? quickRoster(
+        templates.map((t) => t.id),
+        allFieldSkills().map((f) => f.id),
+        map.teamSize,
+      )
+    : await runDraftScreen(document.body, {
+        characters: templates,
+        fieldSkills: allFieldSkills().map((f) => ({ id: f.id, name: f.name, description: fieldSkillText(config, f.id) })),
+        teamSize: map.teamSize,
+        bansPerSide: map.bansPerSide,
+        handoff,
+      });
 // 先依選角順序自動擺進部署區，部署階段再由雙方自由調整
 const units: Unit[] = [];
 const leaders: GameState['leaders'] = {};
@@ -116,7 +123,9 @@ renderer.attach(state);
 renderer.resizeToMap(state);
 
 // 規則要在部署完才掛上：開局觸發、地形記憶與野怪都以部署後的位置為準
-await runDeployPhase({ state, renderer, camera, canvas, handoff, panel: document.querySelector<HTMLElement>('#hud')! });
+if (startKind === 'normal') {
+  await runDeployPhase({ state, renderer, camera, canvas, handoff, panel: document.querySelector<HTMLElement>('#hud')! });
+}
 
 registerBountyListeners(state);
 registerTerrainRules(state);

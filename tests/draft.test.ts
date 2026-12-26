@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoDeployPositions, createDraft, currentStep, draftChoose, draftSequence, type DraftStep } from '../src/core/draft';
+import { autoDeployPositions, createDraft, quickRoster, currentStep, draftChoose, draftSequence, type DraftStep } from '../src/core/draft';
 import { executeCommand } from '../src/core/commands';
 import { startNextRound } from '../src/core/turnOrder';
 import { makeMap, makeState, makeUnit } from './helpers';
@@ -93,5 +93,18 @@ describe('部署階段', () => {
     expect(a.pos).toEqual({ x: 0, y: 0 });
     startNextRound(state);
     expect(deploy(state, b.id, { x: 4, y: 1 })).toEqual({ ok: false, error: '已經開戰，不能再部署' });
+  });
+});
+
+describe('快速測試陣容', () => {
+  it('雙方交替取角色不重複，隊長是各方第一名，戰場技能輪流配給', () => {
+    const roster = quickRoster(['c1', 'c2', 'c3', 'c4', 'c5'], ['heal', 'blink'], 2);
+    expect(roster.picks).toEqual({ A: ['c1', 'c3'], B: ['c2', 'c4'] });
+    expect(roster.leaders).toEqual({ A: 'c1', B: 'c2' });
+    expect(roster.fieldSkills).toEqual({ c1: 'heal', c2: 'blink', c3: 'heal', c4: 'blink' });
+  });
+
+  it('角色不夠雙方出戰人數時直接報錯', () => {
+    expect(() => quickRoster(['c1', 'c2', 'c3'], ['heal'], 2)).toThrow('角色不足');
   });
 });

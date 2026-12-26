@@ -130,3 +130,23 @@ export function mapUnavailableReason(map: MapData, modeId: GameState['modeId'], 
   if (characterCount < need) return `需要 ${need} 名角色，目前只有 ${characterCount} 名`;
   return null;
 }
+
+/**
+ * 快速測試用的陣容：依角色順序 A、B 交替各取 teamSize 名（角色仍全場唯一），
+ * 隊長為各方第一名，戰場技能依序輪流配給，讓每種都看得到
+ */
+export function quickRoster(
+  characterIds: string[],
+  fieldSkillIds: string[],
+  teamSize: number,
+): { picks: Record<PlayerId, string[]>; leaders: Record<PlayerId, string>; fieldSkills: Record<string, string> } {
+  if (characterIds.length < teamSize * 2) throw new Error(`角色不足：需要 ${teamSize * 2} 名，只有 ${characterIds.length} 名`);
+  if (fieldSkillIds.length === 0) throw new Error('沒有可配備的戰場技能');
+  const picks: Record<PlayerId, string[]> = { A: [], B: [] };
+  const fieldSkills: Record<string, string> = {};
+  characterIds.slice(0, teamSize * 2).forEach((id, i) => {
+    picks[i % 2 === 0 ? 'A' : 'B'].push(id);
+    fieldSkills[id] = fieldSkillIds[i % fieldSkillIds.length];
+  });
+  return { picks, leaders: { A: picks.A[0], B: picks.B[0] }, fieldSkills };
+}

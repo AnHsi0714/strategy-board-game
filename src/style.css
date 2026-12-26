@@ -848,6 +848,16 @@ kbd {
   cursor: pointer;
 }
 .main-start:hover { filter: brightness(1.1); }
+.main-quick {
+  padding: 8px 24px;
+  font-size: 13px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.main-quick:hover { color: #fff; border-color: rgba(255, 255, 255, 0.45); }
 .map-card img { display: block; width: 100%; image-rendering: pixelated; border-radius: 6px; margin-bottom: 10px; }
 .menu-back { text-align: center; margin-top: 20px; }
 .menu-back button {
