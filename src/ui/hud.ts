@@ -163,7 +163,6 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
     unit.leaderEffect && unit.owner !== 'neutral' && state.leaders[unit.owner] === unit.id
       ? `<span class="chip chip-buff" title="${unit.leaderEffect.description}">隊長</span>`
       : '';
-  const tauntChip = unit.taunt > 0 ? `<span class="chip" title="嘲諷值（規則未定，尚無作用）">嘲諷 ${unit.taunt}</span>` : '';
   const costText = unit.attackCost > 0 ? `（普攻 −${unit.attackCost}）` : '';
   const drown = unit.drownCount > 0 ? `<span class="chip chip-warn">落水 ${unit.drownCount}/${state.config.drownDeathCount}</span>` : '';
   const inWater =
@@ -176,7 +175,7 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
       <div class="unit-title">
         <strong>${unit.name}</strong>
         <span class="team-tag team-${unit.owner}">${TEAM_NAMES[unit.owner]}</span>
-        <div class="chips">${leaderChip}${raceChip}${comboChip}${tauntChip}${move}${statusChips}${drown}${inWater}</div>
+        <div class="chips">${leaderChip}${raceChip}${comboChip}${move}${statusChips}${drown}${inWater}</div>
       </div>
     </div>
     ${moveCalc}

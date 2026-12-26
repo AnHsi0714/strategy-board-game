@@ -24,7 +24,6 @@ export interface UnitTemplate {
   initialEnergy?: number;
   attackCost?: number;
   energyRegen?: number;
-  taunt?: number;
   leaderEffect?: LeaderEffectDef;
 }
 
@@ -46,7 +45,6 @@ export function spawnUnit(templateId: string, owner: PlayerId, pos: Pos): Unit {
     initialEnergy: tpl.initialEnergy,
     attackCost: tpl.attackCost,
     energyRegen: tpl.energyRegen,
-    taunt: tpl.taunt,
     leaderEffect: tpl.leaderEffect,
   });
 }

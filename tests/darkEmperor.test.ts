@@ -83,6 +83,20 @@ describe('凡黯：能量', () => {
 });
 
 describe('凡黯：暗影潛行', () => {
+  it('隱身中受到傷害（範圍技、持續傷害，連被護盾吸收也算）就現形；自己普攻不會現形', () => {
+    const hero = emperor('A', { x: 0, y: 0 });
+    const foe = foeAt({ x: 1, y: 0 });
+    const state = start([hero, foe]);
+    cast(state, hero, 'shadowProwl');
+    expect(attack(state, hero, foe).ok).toBe(true);
+    expect(isStealthed(hero)).toBe(true);
+
+    resolveDamage(state, { source: foe, target: hero, kind: 'physical', amount: 10 }); // 全被物盾吸收
+    expect(hero.hp).toBe(hero.base.maxHp);
+    expect(isStealthed(hero)).toBe(false);
+    expect(canSeeUnit(state, 'B', hero)).toBe(true);
+  });
+
   it('隱身時敵方看不見也不能指定，且移動範圍不會透露位置', () => {
     const hero = emperor('A', { x: 0, y: 0 });
     const foe = foeAt({ x: 1, y: 0 });

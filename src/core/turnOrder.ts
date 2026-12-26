@@ -28,10 +28,10 @@ export class TurnQueue {
   private acted: string[] = [];
   /** 目前行動者是接續被中斷的回合時，那份上下文 */
   private currentResume: TurnContext | null = null;
-  /** 本輪開始時的排序，同速時作為先後裁決依據（延續上一輪的裁決結果） */
+  /** 本輪開始時的排序，同一方的同速角色依此決定先後（延續上一輪的裁決結果） */
   private lastOrder: string[] = [];
 
-  /** 排序規則：速度高者先 → 同速依上一次排序 */
+  /** 排序規則：速度高者先 → 同速且分屬兩方時，單數輪藍方先、偶數輪紅方先 → 同一方同速依上一次排序 */
   private compare(state: GameState): (a: string, b: string) => number {
     const speed = (id: string) => {
       const u = unitById(state, id);
@@ -41,8 +41,10 @@ export class TurnQueue {
       const i = this.lastOrder.indexOf(id);
       return i === -1 ? Number.MAX_SAFE_INTEGER : i;
     };
-    return (a, b) => speed(b) - speed(a) || rank(a) - rank(b);
-    // TODO: 完全同速且無上輪紀錄時的裁決規則（計畫書 3.2）待確認
+    // 雙方輪流取得同速先手，第一輪的藍方優勢會在下一輪還給紅方
+    const first = state.round % 2 === 1 ? 'A' : 'B';
+    const side = (id: string) => (unitById(state, id)?.owner === first ? 0 : 1);
+    return (a, b) => speed(b) - speed(a) || side(a) - side(b) || rank(a) - rank(b);
   }
 
   /** 輪開始：依速度由高到低排序 */

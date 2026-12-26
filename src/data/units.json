@@ -68,7 +68,7 @@
   {
     "id": "rogan", "name": "羅剛", "races": ["human", "machine"],
     "stats": {"maxHp": 1650, "pAtk": 140, "mAtk": 10, "pDef": 100, "mDef": 30, "speed": 37, "atkRange": 3, "vision": 4, "maxEnergy": 100},
-    "initialEnergy": 100, "attackCost": 20, "energyRegen": 10, "taunt": 7.5,
+    "initialEnergy": 100, "attackCost": 20, "energyRegen": 10,
     "skillIds": ["frenzyGene", "burnSelf", "axeDrop"], "passiveIds": ["precisionAnalysis"],
     "leaderEffect": {
       "description": "同種族友方（人類或機械族，含自身）施放主動技後，直到自己下一個回合結束，普攻額外造成 30 真實傷害",
@@ -82,7 +82,7 @@
   {
     "id": "lightEmperor", "name": "光明帝皇", "races": ["light"],
     "stats": {"maxHp": 2700, "pAtk": 130, "mAtk": 60, "pDef": 80, "mDef": 70, "speed": 17, "atkRange": 4, "vision": 4, "maxEnergy": 150},
-    "initialEnergy": 150, "attackCost": 20, "energyRegen": 10, "taunt": 2,
+    "initialEnergy": 150, "attackCost": 20, "energyRegen": 10,
     "skillIds": ["lightBastion", "divineGaze", "ironclad"], "passiveIds": ["lightJudgement"],
     "leaderEffect": {
       "description": "同種族（光之族）友軍物防與魔防 +80",

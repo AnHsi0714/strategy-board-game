@@ -59,7 +59,8 @@ describe('M7 角色資料', () => {
 
 describe('M7 施放條件', () => {
   it('施放後扣能量並進入 CD，經過自己 CD 次回合開始才能再用', () => {
-    const mage = give(makeUnit('A', { x: 0, y: 0 }), 'fireball');
+    // 法師較快，每輪都先行動，CD 的計數才不受同速裁決影響
+    const mage = give(makeUnit('A', { x: 0, y: 0 }, { speed: 40 }), 'fireball');
     const foe = makeUnit('B', { x: 3, y: 0 }, { maxHp: 500 });
     const state = setup(OPEN, [mage, foe]);
     expect(cast(state, mage, 'fireball', foe.id).ok).toBe(true);

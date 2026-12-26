@@ -79,3 +79,20 @@ describe('turnOrder 速度序位', () => {
     expect(state.turnQueue.currentUnitId()).toBe(c.id);
   });
 });
+
+describe('同速裁決', () => {
+  it('兩方同速時單數輪藍方先、偶數輪紅方先；同一方的同速角色維持原本順序', () => {
+    const a1 = makeUnit('A', { x: 0, y: 0 }, { speed: 30 }, '藍一');
+    const a2 = makeUnit('A', { x: 0, y: 2 }, { speed: 30 }, '藍二');
+    const b1 = makeUnit('B', { x: 5, y: 0 }, { speed: 30 }, '紅一');
+    // 紅方的角色排在單位清單前面，也不影響單數輪藍方先
+    const state = makeState(ROWS, [b1, a1, a2]);
+
+    startNextRound(state);
+    expect(state.turnQueue.toArray(state)).toEqual([a1.id, a2.id, b1.id]);
+    while (state.round === 1) endUnitTurn(state);
+    expect(state.turnQueue.toArray(state)).toEqual([b1.id, a1.id, a2.id]);
+    while (state.round === 2) endUnitTurn(state);
+    expect(state.turnQueue.toArray(state)).toEqual([a1.id, a2.id, b1.id]);
+  });
+});

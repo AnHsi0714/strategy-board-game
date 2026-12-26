@@ -8,7 +8,7 @@ import type { DamageModDef, StatusDef, TriggerDef } from './defs';
 import { skillDef, statusDef } from './defs';
 import { conditionMet } from './conditions';
 import { applyEffect, endStatus, healUnit } from './effects';
-import { refreshRaceCounts, traitsOf } from './traits';
+import { isStealthed, refreshRaceCounts, traitsOf } from './traits';
 import { clearZonesOf, endTurnZones, tickZones } from './zones';
 import { executeUnit, resetTurnShields } from '../combat';
 import { nearestStandable } from '../terrain/terrain';
@@ -169,6 +169,12 @@ export function registerPassives(state: GameState): void {
   registerFortressRules(state);
   for (const u of aliveUnits(state)) syncMaxHp(state, u);
   for (const u of aliveUnits(state)) runTriggers(state, 'battleStart', u);
+
+  // 隱身者受到傷害（含被護盾吸收的部分）就現形；自己普攻、施放技能不會現形
+  state.events.on('afterDamage', ({ target, hpDamage, shieldAbsorbed }, s) => {
+    if (hpDamage + shieldAbsorbed <= 0 || !isStealthed(target)) return;
+    for (const st of target.statuses.filter((x) => statusDef(x.id).stealth)) endStatus(s, target, st);
+  });
 
   state.events.on('beforeDamage', (ev, s) => {
     let pct = damagePct(s, 'taken', ev.kind, ev.target, ev.source);

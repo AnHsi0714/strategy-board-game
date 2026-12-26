@@ -71,8 +71,6 @@ export interface Unit {
   attackCost: number;
   /** 每回合回復的能量；省略＝config.energyRegenPerTurn */
   energyRegen?: number;
-  /** 嘲諷值：規則未定，目前只供顯示 */
-  taunt: number;
   /** 擔任隊長時的光環（見 GameState.leaders） */
   leaderEffect?: LeaderEffectDef;
   /** 上次同步時的生命上限，用來算出上限的變化量（見 syncMaxHp） */
@@ -104,7 +102,7 @@ let unitSeq = 0;
 
 export function createUnit(
   params: Pick<Unit, 'owner' | 'name' | 'races' | 'base' | 'pos'> &
-    Partial<Pick<Unit, 'id' | 'skills' | 'passiveIds' | 'classId' | 'attackCost' | 'energyRegen' | 'taunt' | 'leaderEffect' | 'creep' | 'fieldSkill'>> & {
+    Partial<Pick<Unit, 'id' | 'skills' | 'passiveIds' | 'classId' | 'attackCost' | 'energyRegen' | 'leaderEffect' | 'creep' | 'fieldSkill'>> & {
       /** 開局能量；省略＝能量上限 */
       initialEnergy?: number;
     },
@@ -129,7 +127,6 @@ export function createUnit(
     weakPoints: {},
     attackCost: params.attackCost ?? 0,
     energyRegen: params.energyRegen,
-    taunt: params.taunt ?? 0,
     leaderEffect: params.leaderEffect,
     syncedMaxHp: params.base.maxHp,
     gold: 0,
