@@ -27,6 +27,7 @@ import { attachInput } from './input/input';
 import { initHud } from './ui/hud';
 import { createHandoff } from './ui/handoff';
 import { createUnitChooser } from './ui/unitChooser';
+import { runDeployPhase } from './ui/deployUI';
 import { fieldSkillText } from './ui/fieldSkillText';
 import { allFieldSkills, createFieldSkillState, fieldSkillBlockReason, fieldSkillDef, registerFieldSkills } from './core/fieldSkills';
 import { config } from './data/config';
@@ -85,7 +86,7 @@ const roster = await runDraftScreen(document.body, {
   bansPerSide: map.bansPerSide,
   handoff,
 });
-// TODO(M11): 部署階段 UI；目前依選角順序自動擺進部署區
+// 先依選角順序自動擺進部署區，部署階段再由雙方自由調整
 const units: Unit[] = [];
 const leaders: GameState['leaders'] = {};
 for (const side of ['A', 'B'] satisfies PlayerId[]) {
@@ -99,6 +100,17 @@ for (const side of ['A', 'B'] satisfies PlayerId[]) {
 }
 
 const state: GameState = createGameState(map, units, { seed: 42, leaders, modeId });
+
+const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
+const camera = new Camera();
+const fx = new FxLayer();
+const renderer = new CanvasRenderer(canvas, camera, fx);
+renderer.attach(state);
+renderer.resizeToMap(state);
+
+// 規則要在部署完才掛上：開局觸發、地形記憶與野怪都以部署後的位置為準
+await runDeployPhase({ state, renderer, camera, canvas, handoff, panel: document.querySelector<HTMLElement>('#hud')! });
+
 registerBountyListeners(state);
 registerTerrainRules(state);
 registerPassives(state);
@@ -108,17 +120,10 @@ registerVisionMemory(state);
 mode.register(state);
 
 // FX 層要在第一輪開始前掛上，才收得到「第 1 輪」橫幅
-const fx = new FxLayer();
 fx.attach(state);
 startNextRound(state);
 
 // ── 渲染與 UI ─────────────────────────────────────
-
-const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
-const camera = new Camera();
-const renderer = new CanvasRenderer(canvas, camera, fx);
-renderer.attach(state);
-renderer.resizeToMap(state);
 
 const view: ViewState = {
   hover: null,
@@ -127,7 +132,8 @@ const view: ViewState = {
   skillRange: null,
   skillArea: null,
   canAttack: false,
-  relocateTiles: null,
+  placeTiles: null,
+  deploySide: null,
   winner: null,
 };
 let winner: Victory | null = null;
@@ -187,7 +193,7 @@ syncTurnContext();
 
 function refreshReachable(): void {
   const currentId = state.turnQueue.currentUnitId();
-  view.relocateTiles = null;
+  view.placeTiles = null;
   if (view.selectedUnitId === currentId && currentId) {
     const unit = unitById(state, currentId)!;
     view.reachable = preventingStatus(unit, 'move') ? null : computeReachable(state, unit, ctx.movePointsLeft);
@@ -198,7 +204,7 @@ function refreshReachable(): void {
         const u = unitAt(state, p);
         return !!u && !canSeeUnit(state, owner, u);
       };
-      view.relocateTiles = new Set(
+      view.placeTiles = new Set(
         state.map.deployZones[owner].filter((p) => !relocateError(state, unit, p) || hiddenFoe(p)).map(posKey),
       );
     }
@@ -482,7 +488,7 @@ attachInput(canvas, camera, map, {
     }
 
     // 搶奪戰剛復活：點己方部署區的空格改選位置（不耗移動點）
-    if (view.relocateTiles?.has(posKey(pos))) {
+    if (view.placeTiles?.has(posKey(pos))) {
       const result = executeCommand(state, { kind: 'relocate', unitId: currentId, pos }, ctx);
       if (!result.ok) console.warn(result.error);
       afterCommand();

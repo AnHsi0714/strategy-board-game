@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { autoDeployPositions, createDraft, currentStep, draftChoose, draftSequence, type DraftStep } from '../src/core/draft';
-import { makeMap } from './helpers';
+import { executeCommand } from '../src/core/commands';
+import { startNextRound } from '../src/core/turnOrder';
+import { makeMap, makeState, makeUnit } from './helpers';
 
 const POOL = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9', 'c10'];
 
@@ -61,5 +63,35 @@ describe('暫代擺位', () => {
   it('可站的格子不夠時報錯', () => {
     const map = makeMap(['~..', '#..']);
     expect(() => autoDeployPositions(map, 'A', 1)).toThrow('部署區');
+  });
+});
+
+describe('部署階段', () => {
+  const ROWS = ['.....', '~....', '#....'];
+  const deploy = (state: ReturnType<typeof makeState>, unitId: string, pos: { x: number; y: number }) =>
+    executeCommand(state, { kind: 'deploy', unitId, pos }, { movePointsLeft: 0, hasActed: false });
+
+  it('在己方部署區內自由擺放，擺好的位置就是開局位置；點己方角色所在格則兩人互換', () => {
+    const a1 = makeUnit('A', { x: 0, y: 0 });
+    const a2 = makeUnit('A', { x: 0, y: 1 });
+    const state = makeState(['.....', '.....', '.....'], [a1, a2]);
+    expect(deploy(state, a1.id, { x: 0, y: 2 })).toEqual({ ok: true });
+    expect([a1.pos, a1.spawnPos]).toEqual([{ x: 0, y: 2 }, { x: 0, y: 2 }]);
+    expect(deploy(state, a1.id, { x: 0, y: 1 })).toEqual({ ok: true });
+    expect([a1.pos, a2.pos]).toEqual([{ x: 0, y: 1 }, { x: 0, y: 2 }]);
+    expect(a2.spawnPos).toEqual({ x: 0, y: 2 });
+  });
+
+  it('不能擺在部署區外、水中或障礙物上，開戰後也不能再部署', () => {
+    const a = makeUnit('A', { x: 0, y: 0 });
+    const b = makeUnit('B', { x: 4, y: 0 });
+    const state = makeState(ROWS, [a, b]);
+    expect(deploy(state, a.id, { x: 1, y: 0 }).ok).toBe(false);
+    expect(deploy(state, a.id, { x: 0, y: 1 }).ok).toBe(false);
+    expect(deploy(state, a.id, { x: 0, y: 2 }).ok).toBe(false);
+    expect(deploy(state, a.id, { x: 4, y: 1 }).ok).toBe(false);
+    expect(a.pos).toEqual({ x: 0, y: 0 });
+    startNextRound(state);
+    expect(deploy(state, b.id, { x: 4, y: 1 })).toEqual({ ok: false, error: '已經開戰，不能再部署' });
   });
 });

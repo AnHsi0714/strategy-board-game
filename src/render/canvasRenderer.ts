@@ -36,8 +36,10 @@ export interface ViewState {
   skillArea: { tiles: Set<string>; targets: Pos[] } | null;
   /** 目前行動者本回合還能普攻（顯示可攻擊目標準星） */
   canAttack: boolean;
-  /** 搶奪戰剛復活的角色可改選位置的部署區格子 */
-  relocateTiles: Set<string> | null;
+  /** 可擺放角色的格子（部署階段、搶奪戰復活後改選位置） */
+  placeTiles: Set<string> | null;
+  /** 部署階段正在擺放的一方：以該方視角繪製，只畫該方的角色；null＝對戰中 */
+  deploySide: PlayerId | null;
   winner: Victory | null;
 }
 
@@ -114,7 +116,7 @@ export class CanvasRenderer {
     // 除錯全視野或分出勝負時全圖可見
     const currentId = state.turnQueue.currentUnitId();
     const current = currentId ? unitById(state, currentId) : undefined;
-    const viewer = !state.config.debugFullVision && !view.winner && current ? playerOwner(current) : null;
+    const viewer = view.deploySide ?? (!state.config.debugFullVision && !view.winner && current ? playerOwner(current) : null);
     const perspective = viewer ? perspectiveOf(state, viewer) : null;
     const visible = perspective?.visible ?? null;
     const isVisible = (p: Pos) => !visible || visible.has(posKey(p));
@@ -179,14 +181,14 @@ export class CanvasRenderer {
       }
     }
 
-    // ── 搶奪戰：可改選的復活位置 ──
-    if (view.relocateTiles) {
+    // ── 可擺放的格子（部署、搶奪戰復活改選位置） ──
+    if (view.placeTiles) {
       ctx.fillStyle = `rgba(120,230,140,${0.18 + 0.06 * Math.sin(t * 3)})`;
-      for (const key of view.relocateTiles) {
+      for (const key of view.placeTiles) {
         const { x: sx, y: sy } = this.camera.tileToScreen(parseKey(key));
         ctx.fillRect(sx, sy, ts, ts);
       }
-      this.strokePerimeter(view.relocateTiles, 'rgba(160,255,170,0.9)', 2, 1.5);
+      this.strokePerimeter(view.placeTiles, 'rgba(160,255,170,0.9)', 2, 1.5);
     }
 
     // ── 搶奪戰：地上的目標物（看不見的格子依記憶顯示，被拿走也不會知道） ──
@@ -302,7 +304,8 @@ export class CanvasRenderer {
     // ── 單位（依顯示 y 排序，下方的蓋住上方的） ──
     const remaining = new Set(state.turnQueue.toArray(state));
     const drawList = aliveUnits(state)
-      .filter((u) => seesUnit(perspective, u))
+      // 部署時對方還在秘密擺放，就算在視野內也不畫
+      .filter((u) => (view.deploySide ? u.owner === view.deploySide : seesUnit(perspective, u)))
       .map((u) => ({ u, d: this.fx.displayPos(u) }))
       .sort((a, b) => a.d.y - b.d.y);
     for (const { u, d } of drawList) {
@@ -322,7 +325,7 @@ export class CanvasRenderer {
         fallbackChar: u.name.charAt(0),
         flash: this.fx.flashOf(u.id),
         alpha: isStealthed(u) ? 0.45 : 1,
-        dimmed: !remaining.has(u.id) && !view.winner,
+        dimmed: !remaining.has(u.id) && !view.winner && !view.deploySide,
       });
       drawStatusPips(ctx, cx, cy - r * 0.95, r, u.statuses.map((s) => statusDef(s.id).kind));
       const stats = effectiveStats(u, state);

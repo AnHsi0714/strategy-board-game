@@ -7,7 +7,9 @@
 // 每方 5 人、5 ban 時與 MOBA 競技選角的順序完全相同。
 
 import type { Pos } from './grid';
-import type { MapData } from './state';
+import { eq } from './grid';
+import type { GameState, MapData } from './state';
+import { unitAt, unitById } from './state';
 import type { PlayerId } from './unit';
 import { terrainEntryCost } from './terrain/terrain';
 
@@ -86,12 +88,36 @@ export function draftChoose(draft: Draft, id: string): string | null {
  * A 由上而下、B 由下而上挑，讓中心對稱的地圖擺出對稱的陣形。
  */
 export function autoDeployPositions(map: MapData, side: PlayerId, count: number): Pos[] {
-  const standable = map.deployZones[side].filter((p) => {
-    const tile = map.tiles[p.y][p.x];
-    return tile.terrainId !== 'water' && isFinite(terrainEntryCost(tile));
-  });
+  const standable = map.deployZones[side].filter((p) => canDeployOn(map, side, p));
   standable.sort((a, b) => a.y - b.y || a.x - b.x);
   if (side === 'B') standable.reverse();
   if (standable.length < count) throw new Error(`${side} 方部署區只有 ${standable.length} 格可站，不夠擺 ${count} 人`);
   return Array.from({ length: count }, (_, i) => standable[Math.floor(((i + 0.5) * standable.length) / count)]);
+}
+
+/** 部署區內可以擺角色的格子：非水域（開局就落水）、可通行 */
+export function canDeployOn(map: MapData, side: PlayerId, pos: Pos): boolean {
+  if (!map.deployZones[side].some((p) => eq(p, pos))) return false;
+  const tile = map.tiles[pos.y][pos.x];
+  return tile.terrainId !== 'water' && isFinite(terrainEntryCost(tile));
+}
+
+/**
+ * 部署階段擺放：只能在開戰前、己方部署區內；目標格有己方角色時兩人互換。
+ * 擺好的位置同時是開局位置（復活點）
+ */
+export function deployUnit(state: GameState, unitId: string, pos: Pos): string | null {
+  if (state.round !== 0) return '已經開戰，不能再部署';
+  const unit = unitById(state, unitId);
+  if (!unit || unit.owner === 'neutral') return '只能部署玩家角色';
+  if (!canDeployOn(state.map, unit.owner, pos)) return '只能擺在己方部署區可站立的格子';
+  const other = unitAt(state, pos);
+  if (other && other.owner !== unit.owner) return '該格已有其他單位';
+  if (other) {
+    other.pos = { ...unit.pos };
+    other.spawnPos = { ...unit.pos };
+  }
+  unit.pos = { ...pos };
+  unit.spawnPos = { ...pos };
+  return null;
 }

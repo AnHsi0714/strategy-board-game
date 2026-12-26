@@ -466,7 +466,7 @@ body {
 .item-desc { flex-basis: 100%; font-size: 11px; color: var(--muted); }
 .item-note { font-size: 11px; line-height: 1.5; color: var(--muted); }
 
-#hud-endturn {
+#hud-endturn, #deploy-done {
   padding: 10px;
   background: linear-gradient(180deg, #4f7fc4, #2f5a98);
   color: #fff;
@@ -479,7 +479,7 @@ body {
   box-shadow: 0 3px 0 #1d3a66, 0 6px 12px rgba(0, 0, 0, 0.35);
   transition: transform 0.06s, box-shadow 0.06s;
 }
-#hud-endturn:hover:not(:disabled) { filter: brightness(1.1); }
+#hud-endturn:hover:not(:disabled), #deploy-done:hover { filter: brightness(1.1); }
 #hud-endturn:active:not(:disabled) {
   transform: translateY(2px);
   box-shadow: 0 1px 0 #1d3a66, 0 3px 6px rgba(0, 0, 0, 0.35);
@@ -813,3 +813,21 @@ kbd {
   border-radius: 6px;
   cursor: pointer;
 }
+
+/* ── 部署階段 ─────────────────────────── */
+.deploy-list { display: flex; flex-direction: column; gap: 4px; }
+.deploy-unit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  color: var(--text);
+  background: #2a313c;
+  border: 1px solid #3c4554;
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: left;
+}
+.deploy-unit img { width: 26px; height: 26px; }
+.deploy-unit small { margin-left: auto; color: var(--muted); }
+.deploy-unit.selected { border-color: var(--gold); box-shadow: 0 0 8px rgba(255, 217, 102, 0.4); }

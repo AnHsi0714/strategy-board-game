@@ -16,23 +16,36 @@ export function attachInput(
   camera: Camera,
   mapSize: { width: number; height: number },
   handlers: InputHandlers,
-): void {
+): () => void {
   const toTile = (e: MouseEvent): Pos | null => {
     const rect = canvas.getBoundingClientRect();
     const pos = camera.screenToTile(e.clientX - rect.left, e.clientY - rect.top);
     return inBounds(pos, mapSize.width, mapSize.height) ? pos : null;
   };
 
-  canvas.addEventListener('mousemove', (e) => handlers.onHover(toTile(e)));
-  canvas.addEventListener('mouseleave', () => handlers.onHover(null));
-  canvas.addEventListener('click', (e) => {
+  const move = (e: MouseEvent) => handlers.onHover(toTile(e));
+  const leave = () => handlers.onHover(null);
+  const click = (e: MouseEvent) => {
     const pos = toTile(e);
     if (pos) handlers.onClick(pos);
-  });
-  canvas.addEventListener('contextmenu', (e) => {
+  };
+  const context = (e: MouseEvent) => {
     e.preventDefault();
     const pos = toTile(e);
     if (pos) handlers.onRightClick?.(pos);
-  });
-  window.addEventListener('keydown', (e) => handlers.onKey?.(e.key));
+  };
+  const key = (e: KeyboardEvent) => handlers.onKey?.(e.key);
+  canvas.addEventListener('mousemove', move);
+  canvas.addEventListener('mouseleave', leave);
+  canvas.addEventListener('click', click);
+  canvas.addEventListener('contextmenu', context);
+  window.addEventListener('keydown', key);
+  // 部署階段用完要拆掉，否則會和對戰的輸入同時觸發
+  return () => {
+    canvas.removeEventListener('mousemove', move);
+    canvas.removeEventListener('mouseleave', leave);
+    canvas.removeEventListener('click', click);
+    canvas.removeEventListener('contextmenu', context);
+    window.removeEventListener('keydown', key);
+  };
 }

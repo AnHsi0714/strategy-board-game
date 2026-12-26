@@ -20,6 +20,7 @@ import { skillDef, statusDef } from './skills/defs';
 import { isStealthed, preventingStatus } from './skills/traits';
 import { canSee, canSeeUnit } from './vision';
 import { relocateUnit } from './modes/ctf';
+import { deployUnit } from './draft';
 
 export type Command =
   | { kind: 'move'; unitId: string; path: Pos[] }
@@ -35,6 +36,8 @@ export type Command =
   | { kind: 'sellItem'; unitId: string; slot: number }
   /** 搶奪戰復活後、第一次移動或行動前，在己方部署區改選位置（不耗移動點） */
   | { kind: 'relocate'; unitId: string; pos: Pos }
+  /** 開戰前的部署階段：在己方部署區擺放角色（目標格有己方角色時互換） */
+  | { kind: 'deploy'; unitId: string; pos: Pos }
   | { kind: 'endTurn'; unitId: string };
 
 export interface CommandResult {
@@ -195,6 +198,12 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
       if (!unit) return { ok: false, error: '單位不存在或已陣亡' };
       if (!inBounds(cmd.pos, state.map.width, state.map.height)) return { ok: false, error: '座標出界' };
       const error = relocateUnit(state, unit, cmd.pos);
+      return error ? { ok: false, error } : { ok: true };
+    }
+
+    case 'deploy': {
+      if (!inBounds(cmd.pos, state.map.width, state.map.height)) return { ok: false, error: '座標出界' };
+      const error = deployUnit(state, cmd.unitId, cmd.pos);
       return error ? { ok: false, error } : { ok: true };
     }
 
