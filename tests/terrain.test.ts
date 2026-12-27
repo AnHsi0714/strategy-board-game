@@ -4,10 +4,33 @@ import { computeReachable } from '../src/core/movement';
 import { posKey } from '../src/core/grid';
 import { tileAt } from '../src/core/state';
 import { registerTerrainRules, tickStationCooldowns, tryStationCharge } from '../src/core/terrain/terrain';
-import { blocksVision } from '../src/core/terrain/terrain';
+import { blocksVision, sealsToCeiling } from '../src/core/terrain/terrain';
 import { makeState, makeUnit } from './helpers';
 
 const ctx = (): TurnContext => ({ movePointsLeft: 3 });
+
+describe('鐵柵欄', () => {
+  it('擋路但不擋視線；打掉後變成水泥走道', () => {
+    const u = makeUnit('A', { x: 0, y: 0 }, { pAtk: 100, mAtk: 50 });
+    const state = makeState(['.H.'], [u]);
+    expect(blocksVision(state, { x: 1, y: 0 })).toBe(false);
+    expect(computeReachable(state, u).has('2,0')).toBe(false);
+    expect(tileAt(state, { x: 1, y: 0 }).obstacleHp).toBe(300);
+
+    executeCommand(state, { kind: 'attackTile', unitId: u.id, pos: { x: 1, y: 0 } }, ctx());
+    expect(tileAt(state, { x: 1, y: 0 }).terrainId).toBe('fence');
+    executeCommand(state, { kind: 'attackTile', unitId: u.id, pos: { x: 1, y: 0 } }, ctx());
+    const tile = tileAt(state, { x: 1, y: 0 });
+    expect(tile.terrainId).toBe('concrete');
+    expect(tile.obstacleHp).toBeUndefined();
+    expect(computeReachable(state, u).has('2,0')).toBe(true);
+  });
+
+  it('不能用瞬移類落在柵欄上', () => {
+    const state = makeState(['.H.'], []);
+    expect(sealsToCeiling(state, tileAt(state, { x: 1, y: 0 }))).toBe(true);
+  });
+});
 
 describe('M4 障礙物破壞', () => {
   it('攻擊障礙物扣除物攻＋魔攻，未歸零前仍阻擋', () => {

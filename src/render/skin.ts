@@ -36,7 +36,7 @@ export interface SlotSpec {
   name: string;
 }
 
-/** 有地面貼圖格位的地形。管道、獨木橋的外觀依相鄰格決定方向，維持程式繪製 */
+/** 有地面貼圖格位的地形。獨木橋的外觀依相鄰格決定方向、管道依鏡頭角度畫成立體圓管，都維持程式繪製 */
 const GROUND_TERRAINS: Record<string, string> = {
   plain: '平地（草地）',
   water: '水',

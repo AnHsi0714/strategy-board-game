@@ -62,6 +62,11 @@ export class Camera {
     return LEVEL_H * this.heightScale;
   }
 
+  /** 一格邊長的東西直立起來時的 U 長度（與 project 同一個正投影，立體物件才能和格子對齊） */
+  get tileUp(): number {
+    return GRID_U * Math.cos(this.pitch);
+  }
+
   /** 目前俯角下地塊底座的 U 厚度 */
   get baseH(): number {
     return BASE_H * this.heightScale;
@@ -200,7 +205,7 @@ export class Camera {
 
   // ── 內部 ──
 
-  private inMap(x: number, y: number): boolean {
+  inMap(x: number, y: number): boolean {
     return x >= 0 && y >= 0 && x < this.mapW && y < this.mapH;
   }
 

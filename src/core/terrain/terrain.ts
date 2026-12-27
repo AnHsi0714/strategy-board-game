@@ -20,8 +20,10 @@ export interface TerrainDef {
   blocksMove: boolean;
   /** 視野遮蔽：障礙物與霧格為不透明體（計畫書 3.7） */
   blocksVision: boolean;
-  /** 障礙物可被攻擊破壞時的初始生命 */
+  /** 可被攻擊破壞的地形（岩石、鐵柵欄）的初始生命；地圖檔的 obstacleHp 可覆寫岩石的 */
   hp?: number;
+  /** 可被攻擊破壞的地形打破後變成的地形；沒設定＝打不壞 */
+  breaksTo?: string;
   /**
    * 不可通行地形本身的高度（層，岩石 1、磚牆 2）：可以用瞬移類落在頂上，站在上面算高這麼多層，
    * 站得和頂端一樣高也能越過它看到後方。地下地圖頂到天花板時封死（見 sealsToCeiling）；沒設定＝無限高。
@@ -38,6 +40,19 @@ export function terrainDef(id: string): TerrainDef {
   const def = registry.get(id);
   if (!def) throw new Error(`未定義的地形：${id}`);
   return def;
+}
+
+/** 可以被普攻打壞的地形（岩石、鐵柵欄） */
+export function isBreakable(tile: TileState): boolean {
+  return terrainDef(tile.terrainId).breaksTo !== undefined;
+}
+
+/** 可破壞地形被打壞：換成 breaksTo 的地形，清掉生命 */
+export function breakTerrain(tile: TileState): void {
+  const to = terrainDef(tile.terrainId).breaksTo;
+  if (to === undefined) throw new Error(`地形 ${tile.terrainId} 打不壞`);
+  tile.terrainId = to;
+  delete tile.obstacleHp;
 }
 
 export function allTerrains(): TerrainDef[] {
@@ -304,9 +319,8 @@ export function transformTerrain(state: GameState, pos: Pos, tag: 'heat' | 'free
       tile.terrainId = 'ice';
       changed = true;
     }
-  } else if (tile.terrainId === 'obstacle') {
-    tile.terrainId = 'rubble';
-    delete tile.obstacleHp;
+  } else if (isBreakable(tile)) {
+    breakTerrain(tile);
     changed = true;
   }
   if (changed) state.events.emit('tileChanged', { pos: { ...pos } }, state);

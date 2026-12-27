@@ -7,7 +7,7 @@
 // 前方較高的格子因此會擋住後方的地面與棋子；血條等資訊最後統一畫在最上層，不會被擋住。
 
 import type { Dir, Pos } from '../core/grid';
-import { DIR_VECTORS, distance, posKey } from '../core/grid';
+import { ALL_DIRS, DIR_VECTORS, distance, posKey } from '../core/grid';
 import type { GameState, TileState } from '../core/state';
 import { aliveUnits, tileAt, unitById } from '../core/state';
 import type { ReachNode } from '../core/movement';
@@ -23,13 +23,16 @@ import { type Camera, type Matrix, TS } from './camera';
 import type { FxLayer } from './animations';
 import { drawTerrainAnim, drawTerrainBase, hash2 } from './terrainArt';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
-import { isWater, terrainDef, tileHeight } from '../core/terrain/terrain';
+import { isBreakable, isPipe, isWater, pipeOpeningsAt, terrainDef, tileHeight } from '../core/terrain/terrain';
 import type { Victory } from '../core/modes/mode';
 import { inSafeZone, nextShrinkRound, safeZone } from '../core/modes/annihilation';
 import { objectiveCarrier, objectiveShownTo } from '../core/modes/ctf';
 import { STANDEE_H, TEAM_NAMES, TEAM_PALETTES, type TokenOptions, drawStandee, drawStatusPips, drawToken, drawTokenShadow, drawUnitBars, roundRect } from './unitArt';
 import { BLOCK_SPECS, PROP_SPECS, type PropSprite, type Skin, type SkinImage, imageSize } from './skin';
-import { drawBrickBlock } from './placeholderArt';
+import { drawBrickBlock, drawFence, drawPipe, type WallFace } from './sewerArt';
+
+/** 依鏡頭角度程式繪製的地下水道物件（管道、鐵柵欄）底下的地面 */
+const SEWER_UNDERLAY: Record<string, string> = { pipe: 'concrete', fence: 'concrete' };
 
 /** 純 UI 層的暫態（選取、hover、預覽），與核心狀態分離 */
 export interface ViewState {
@@ -98,7 +101,7 @@ export class CanvasRenderer {
   attach(state: GameState): void {
     state.events.on('tileChanged', () => this.invalidateTerrain());
     for (const row of state.map.tiles)
-      for (const t of row) if (t.obstacleHp !== undefined) this.maxObstacleHp = Math.max(this.maxObstacleHp, t.obstacleHp);
+      for (const t of row) if (t.terrainId === 'obstacle' && t.obstacleHp !== undefined) this.maxObstacleHp = Math.max(this.maxObstacleHp, t.obstacleHp);
   }
 
   invalidateTerrain(): void {
@@ -157,11 +160,28 @@ export class CanvasRenderer {
     const ts = TS;
     const underlay = tile.fortress
       ? undefined
-      : (BLOCK_SPECS[tile.terrainId] ?? (this.skin.prop(tile.terrainId) ? PROP_SPECS[tile.terrainId] : undefined))?.underlay;
+      : (this.pipeOverWater(tile, nb) ??
+        SEWER_UNDERLAY[tile.terrainId] ??
+        (BLOCK_SPECS[tile.terrainId] ?? (this.skin.prop(tile.terrainId) ? PROP_SPECS[tile.terrainId] : undefined))?.underlay);
     const groundTile = underlay ? { ...tile, terrainId: underlay } : tile;
     const img = tile.fortress ? null : this.skin.ground(groundTile.terrainId);
+    // 鄰格是橫越渠道的管子時當成水，護岸才不會畫在管子底下
+    const groundNb = (dx: number, dy: number) => {
+      const n = nb(dx, dy);
+      const water = n && this.pipeOverWater(n, (ex, ey) => nb(dx + ex, dy + ey));
+      return n && water ? { ...n, terrainId: water } : n;
+    };
     if (img) ctx.drawImage(img, sx, sy, ts, ts);
-    else drawTerrainBase(ctx, groundTile, x, y, ts, sx, sy, nb);
+    else drawTerrainBase(ctx, groundTile, x, y, ts, sx, sy, groundNb);
+  }
+
+  /** 橫越渠道的管子：兩側都是水時底下畫成那種水，渠道才不會被一條水泥切斷 */
+  private pipeOverWater(tile: TileState, nb: (dx: number, dy: number) => TileState | undefined): string | undefined {
+    if (!isPipe(tile)) return undefined;
+    for (const [a, b] of [[nb(0, -1), nb(0, 1)], [nb(-1, 0), nb(1, 0)]]) {
+      if (a && b && isWater(a) && isWater(b)) return a.terrainId;
+    }
+    return undefined;
   }
 
   // ── 座標模式 ──────────────────────────────────
@@ -374,7 +394,7 @@ export class CanvasRenderer {
         reticles.set(posKey(u.pos), { color: isHover ? '#ff4a3a' : 'rgba(255,90,70,0.85)', strong: isHover });
       }
       const hoverTile = view.hover ? tileAt(state, view.hover) : undefined;
-      const attackableTile = hoverTile?.terrainId === 'obstacle' || (hoverTile?.fortress?.wall && hoverTile.fortress.owner !== current.owner);
+      const attackableTile = (hoverTile !== undefined && isBreakable(hoverTile)) || (hoverTile?.fortress?.wall && hoverTile.fortress.owner !== current.owner);
       if (view.hover && inRange(view.hover) && isVisible(view.hover) && attackableTile) {
         hoverAttackable = true;
         reticles.set(posKey(view.hover), { color: '#ffb04a', strong: true });
@@ -488,13 +508,28 @@ export class CanvasRenderer {
       if (!shown.fortress && (!visible || !explored || visible.has(key) || explored.has(key))) {
         if (BLOCK_SPECS[shown.terrainId]) {
           const corners = [cam.project(p.x, p.y, h), cam.project(p.x + 1, p.y, h), cam.project(p.x + 1, p.y + 1, h), cam.project(p.x, p.y + 1, h)];
-          drawBrickBlock(ctx, corners, this.propTop(shown), !isVisible(p));
+          const faces = ALL_DIRS.map((d): WallFace => {
+            const nx = p.x + DIR_VECTORS[d].x;
+            const ny = p.y + DIR_VECTORS[d].y;
+            if (!cam.inMap(nx, ny)) return 'plain';
+            const n = shownTile(nx, ny);
+            const k = hash2(p.x * 4 + ALL_DIRS.indexOf(d), p.y, 77);
+            if (isWater(n)) return k < 0.45 ? 'outlet' : 'plain';
+            return !terrainDef(n.terrainId).blocksMove && !isPipe(n) && k < 0.08 ? 'ladder' : 'plain';
+          });
+          drawBrickBlock(ctx, corners, this.propTop(shown), !isVisible(p), { rand: (salt) => hash2(p.x, p.y, salt), faces, tileUp: cam.tileUp, t });
+        }
+        if (shown.terrainId === 'fence') {
+          const blocked = (dx: number, dy: number) => cam.inMap(p.x + dx, p.y + dy) && terrainDef(shownTile(p.x + dx, p.y + dy).terrainId).blocksMove;
+          const alongX = blocked(-1, 0) || blocked(1, 0) || !(blocked(0, -1) || blocked(0, 1));
+          const damage = this.obstacleDamage(state, p, isVisible(p));
+          drawFence(ctx, this.lift(h), p.x, p.y, alongX, !isVisible(p), damage);
+          if (damage > 0) damagedObstacles.push({ p, damage });
         }
         const prop = this.skin.prop(shown.terrainId);
         if (prop) {
           // 障礙物受損：看得見時才顯示（記憶中的狀態不更新）
-          const hp = isVisible(p) ? state.map.tiles[p.y][p.x].obstacleHp : undefined;
-          const damage = shown.terrainId === 'obstacle' && hp !== undefined ? Math.max(0, 1 - hp / this.maxObstacleHp) : 0;
+          const damage = this.obstacleDamage(state, p, isVisible(p));
           this.drawProp(prop, cam.tileCenter(p), !isVisible(p), damage, p);
           if (damage > 0) damagedObstacles.push({ p, damage });
         }
@@ -506,6 +541,18 @@ export class CanvasRenderer {
       for (const pu of units ?? []) {
         this.drawUnitBody(state, pu, remaining, view);
         drawn.push(pu);
+      }
+      // 管子畫在棋子之後：鑽在裡面的棋子（只有看得到的一方會畫）透過半透明的管壁看得到
+      if (isPipe(shown) && (!visible || !explored || visible.has(key) || explored.has(key))) {
+        this.upright();
+        const ends = pipeOpeningsAt(state, p).map((d) => {
+          const q = { x: p.x + DIR_VECTORS[d].x, y: p.y + DIR_VECTORS[d].y };
+          const inMap = q.x >= 0 && q.y >= 0 && q.x < state.map.width && q.y < state.map.height;
+          return { dx: DIR_VECTORS[d].x, dy: DIR_VECTORS[d].y, mouth: !inMap || !isPipe(tileAt(state, q)) };
+        });
+        if (units?.length) ctx.globalAlpha = 0.55;
+        drawPipe(ctx, this.lift(h), p.x, p.y, ends, !isVisible(p));
+        ctx.globalAlpha = 1;
       }
     }
 
@@ -672,6 +719,23 @@ export class CanvasRenderer {
       ctx.fill();
       ctx.stroke();
     }
+  }
+
+  /** 格座標＋離地高度 z（格邊長單位）→ U 座標，地面在高度 h 層 */
+  private lift(h: number): (x: number, y: number, z: number) => { x: number; y: number } {
+    const cam = this.camera;
+    return (x, y, z) => {
+      const q = cam.project(x, y, h);
+      return { x: q.x, y: q.y - z * cam.tileUp };
+    };
+  }
+
+  /** 可破壞地形的受損程度 0–1：看得見時才顯示（記憶中的狀態不更新） */
+  private obstacleDamage(state: GameState, p: Pos, visibleNow: boolean): number {
+    const tile = state.map.tiles[p.y][p.x];
+    if (!visibleNow || !isBreakable(tile) || tile.obstacleHp === undefined) return 0;
+    const max = tile.terrainId === 'obstacle' ? this.maxObstacleHp : (terrainDef(tile.terrainId).hp ?? tile.obstacleHp);
+    return Math.max(0, 1 - tile.obstacleHp / max);
   }
 
   /** 站得上去的道具（岩石）頂端離地多高（U 座標）；其他格子為 0 */

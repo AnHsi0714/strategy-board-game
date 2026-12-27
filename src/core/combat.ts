@@ -9,6 +9,7 @@ import type { GameState } from './state';
 import { tileAt } from './state';
 import type { Unit } from './unit';
 import { effectiveStats, isAlive } from './unit';
+import { breakTerrain, isBreakable } from './terrain/terrain';
 
 export interface DamageInput {
   source?: Unit;
@@ -126,20 +127,17 @@ export interface ObstacleHitResult {
 
 /**
  * 攻擊障礙物：障礙物沒有護盾，物攻＋魔攻全額扣除其生命。
- * 生命歸零 → 該格轉為碎石（可通行、不擋視線），發出 tileChanged。
+ * 生命歸零 → 該格轉為打破後的地形（岩石變碎石、鐵柵欄變水泥走道），發出 tileChanged。
  * 距離、能量等合法性由 commands 層檢查。
  */
 export function attackObstacle(state: GameState, attacker: Unit, pos: Pos): ObstacleHitResult | null {
   const tile = tileAt(state, pos);
-  if (tile.terrainId !== 'obstacle' || tile.obstacleHp === undefined) return null;
+  if (!isBreakable(tile) || tile.obstacleHp === undefined) return null;
   const stats = effectiveStats(attacker, state);
   const amount = Math.max(0, stats.pAtk) + Math.max(0, stats.mAtk);
   tile.obstacleHp = Math.max(0, tile.obstacleHp - amount);
   const destroyed = tile.obstacleHp <= 0;
-  if (destroyed) {
-    tile.terrainId = 'rubble';
-    delete tile.obstacleHp;
-  }
+  if (destroyed) breakTerrain(tile);
   state.events.emit(
     'obstacleDamaged',
     { source: attacker, pos: { ...pos }, amount, hpLeft: tile.obstacleHp ?? 0, destroyed },

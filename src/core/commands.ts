@@ -21,6 +21,7 @@ import { isStealthed, preventingStatus } from './skills/traits';
 import { canSee, canSeeUnit } from './vision';
 import { relocateUnit } from './modes/ctf';
 import { deployUnit } from './draft';
+import { isBreakable } from './terrain/terrain';
 
 export type Command =
   | { kind: 'move'; unitId: string; path: Pos[] }
@@ -142,7 +143,7 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
       const tile = tileAt(state, cmd.pos);
       const fortress = tile.fortress?.wall ? fortressAt(state, cmd.pos) : undefined;
       if (fortress?.owner === unit.owner) return { ok: false, error: '不能攻擊己方堡壘' };
-      if (tile.terrainId !== 'obstacle' && !fortress) return { ok: false, error: '該格不是障礙物或城牆' };
+      if (!isBreakable(tile) && !fortress) return { ok: false, error: '該格不是可破壞的障礙物或城牆' };
       if (effectiveStats(unit, state).atkRange <= 0) return { ok: false, error: '此單位無法攻擊' };
       if (distance(unit.pos, cmd.pos, state.config.rangeMetric) > basicAttackRange(state, unit)) {
         return { ok: false, error: '超出攻擊範圍' };

@@ -1,6 +1,5 @@
 // 暫代圖：外部圖片還沒到位的格位，由程式畫成同規格的離屏畫布，交給素材層當成圖片用。
 // 立繪是印在立牌上的人物（藍紅兩方共用，隊伍色由立牌卡框表現）；道具是立在格子上的岩石。
-// 磚牆是依鏡頭角度直接畫的立體方塊（drawBrickBlock），沒有圖片格位。
 
 import { drawBeast, drawFigure, findLook, hasBeast } from './looks';
 
@@ -80,61 +79,6 @@ function rock(): PlaceholderProp {
   ctx.ellipse(cx - 8, gy - tall * 0.82, 8, 3.5, -0.3, 0, Math.PI * 2);
   ctx.fill();
   return { img: c, width: W, anchorY: gy / H };
-}
-
-/** 磚牆：佔滿一格的等角方塊，側面有磚縫 */
-type Pt = { x: number; y: number };
-
-/**
- * 磚牆方塊：base 是格子頂面的四個角（U 座標，依格子邊的順序），往上立 height。
- * 看得到的是最下方那個角的兩個側面與頂面；remembered＝迷霧中的記憶，畫成灰暗。
- */
-export function drawBrickBlock(ctx: CanvasRenderingContext2D, base: Pt[], height: number, remembered: boolean): void {
-  const tone = (hex: string) => (remembered ? shade(hex, -70) : hex);
-  let bi = 0;
-  for (let i = 1; i < 4; i++) if (base[i].y > base[bi].y) bi = i;
-  const bottom = base[bi];
-  const up = (p: Pt): Pt => ({ x: p.x, y: p.y - height });
-  const poly = (pts: Pt[], fill: string) => {
-    ctx.fillStyle = fill;
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
-    for (const p of pts.slice(1)) ctx.lineTo(p.x, p.y);
-    ctx.closePath();
-    ctx.fill();
-  };
-  const rows = 5;
-  const face = (from: Pt, fill: string) => {
-    poly([from, bottom, up(bottom), up(from)], tone(fill));
-    // 磚縫：橫縫平行於底邊，直縫逐列交錯
-    ctx.strokeStyle = 'rgba(40,18,10,0.45)';
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    for (let i = 1; i < rows; i++) {
-      const dy = (height * i) / rows;
-      ctx.moveTo(from.x, from.y - dy);
-      ctx.lineTo(bottom.x, bottom.y - dy);
-    }
-    for (let i = 0; i < rows; i++) {
-      const y0 = (height * i) / rows;
-      const y1 = (height * (i + 1)) / rows;
-      for (let j = 1; j < 4; j++) {
-        const t = (j + (i % 2 ? 0.5 : 0)) / 4;
-        if (t >= 1) continue;
-        const x = from.x + (bottom.x - from.x) * t;
-        const y = from.y + (bottom.y - from.y) * t;
-        ctx.moveTo(x, y - y0);
-        ctx.lineTo(x, y - y1);
-      }
-    }
-    ctx.stroke();
-  };
-  const a = base[(bi + 1) % 4];
-  const b = base[(bi + 3) % 4];
-  const [left, right] = a.x < b.x ? [a, b] : [b, a];
-  face(left, '#a5553a');
-  face(right, '#7d3c27');
-  poly(base.map(up), tone('#c2795c'));
 }
 
 /** 圖示的種類：決定暫代圖的底色（外部圖片不受影響） */

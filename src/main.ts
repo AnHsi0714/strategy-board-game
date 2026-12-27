@@ -31,6 +31,7 @@ import { config } from './data/config';
 import { basicAttackRange } from './core/combat';
 import { runDraftScreen, runMainMenu, runMapSelectScreen, runModeSelectScreen } from './ui/menus';
 import { autoDeployPositions, quickRoster } from './core/draft';
+import { isBreakable } from './core/terrain/terrain';
 import { canSeeUnit, perspectiveOf } from './core/vision';
 
 // ── 開局 ──────────────────────────────────────────
@@ -510,8 +511,8 @@ attachInput(canvas, camera, {
       const result = executeCommand(state, { kind: 'attack', unitId: currentId, targetId: target.id }, ctx);
       if (!result.ok) console.warn(result.error);
       afterCommand();
-    } else if (!target && (tileAt(state, pos).terrainId === 'obstacle' || tileAt(state, pos).fortress?.wall)) {
-      // 攻擊障礙物（打爆後變碎石，可通行）或敵方堡壘的城牆
+    } else if (!target && (isBreakable(tileAt(state, pos)) || tileAt(state, pos).fortress?.wall)) {
+      // 攻擊可破壞的障礙物（岩石、鐵柵欄，打爆後可通行）或敵方堡壘的城牆
       const result = executeCommand(state, { kind: 'attackTile', unitId: currentId, pos }, ctx);
       if (!result.ok) console.warn(result.error);
       afterCommand();

@@ -12,6 +12,7 @@ import { Scheduler } from './scheduler';
 import { config, type GameConfig } from '../data/config';
 import type { Zone } from './skills/zones';
 import type { Fortress } from './fortress';
+import { terrainDef } from './terrain/terrain';
 
 // ── 地圖 ──────────────────────────────────────────
 
@@ -94,7 +95,8 @@ export function loadMap(raw: RawMapJson): MapData {
       const terrainId = raw.legend[ch];
       if (!terrainId) throw new Error(`地圖字元未定義於 legend：'${ch}'`);
       const tile: TileState = { terrainId };
-      if (terrainId === 'obstacle') tile.obstacleHp = raw.obstacleHp ?? 500;
+      const def = terrainDef(terrainId);
+      if (def.breaksTo !== undefined) tile.obstacleHp = (terrainId === 'obstacle' ? raw.obstacleHp : undefined) ?? def.hp;
       if (terrainId === 'snow') tile.snowLevel = 1;
       return tile;
     }),
