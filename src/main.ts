@@ -269,7 +269,7 @@ function startFieldSkill(): void {
     case 'enemy': {
       const keys = aliveUnits(state)
         .filter((u) => isPlayerUnit(u) && u.owner !== owner && canSeeUnit(state, owner, u))
-        .filter((u) => distance(current.pos, u.pos, state.config.rangeMetric) <= basicAttackRange(state, current, u.pos))
+        .filter((u) => distance(current.pos, u.pos, state.config.rangeMetric) <= basicAttackRange(state, current))
         .map((u) => posKey(u.pos));
       pendingField = { kind: 'enemy' };
       view.skillRange = new Set(keys);

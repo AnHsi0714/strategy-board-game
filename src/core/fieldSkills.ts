@@ -196,7 +196,7 @@ export function castFieldSkill(state: GameState, caster: Unit, target: FieldSkil
       const foe = target.targetId ? unitById(state, target.targetId) : undefined;
       if (!foe || !isAlive(foe) || !isPlayerUnit(foe) || foe.owner === player) return '請指定一名敵方角色';
       if (!canSeeUnit(state, player, foe)) return '看不見目標';
-      if (distance(caster.pos, foe.pos, config.rangeMetric) > basicAttackRange(state, caster, foe.pos)) return '超出攻擊範圍';
+      if (distance(caster.pos, foe.pos, config.rangeMetric) > basicAttackRange(state, caster)) return '超出攻擊範圍';
       if ((foe.hp / effectiveStats(foe, state).maxHp) * 100 >= config.executeThresholdPct) {
         return `目標生命須低於 ${config.executeThresholdPct}%`;
       }

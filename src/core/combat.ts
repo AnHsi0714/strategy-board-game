@@ -9,7 +9,6 @@ import type { GameState } from './state';
 import { tileAt } from './state';
 import type { Unit } from './unit';
 import { effectiveStats, isAlive } from './unit';
-import { tileHeight } from './terrain/terrain';
 
 export interface DamageInput {
   source?: Unit;
@@ -93,12 +92,9 @@ export function executeUnit(state: GameState, target: Unit, killer?: Unit): void
   state.events.emit('unitKilled', { unit: target, killer }, state);
 }
 
-/** 普攻射程：站得比目標格高時 +1（仍受上限 6 限制）；無法攻擊的單位維持 0 */
-export function basicAttackRange(state: GameState, attacker: Unit, target: Pos): number {
-  const range = effectiveStats(attacker, state).atkRange;
-  if (range <= 0) return 0;
-  const higher = tileHeight(tileAt(state, attacker.pos)) > tileHeight(tileAt(state, target));
-  return Math.min(6, range + (higher ? 1 : 0));
+/** 普攻射程：不受高度影響；無法攻擊的單位維持 0 */
+export function basicAttackRange(state: GameState, attacker: Unit): number {
+  return effectiveStats(attacker, state).atkRange;
 }
 
 /** 普攻：同時造成物理與魔法兩段傷害，各等於對應攻擊值 */

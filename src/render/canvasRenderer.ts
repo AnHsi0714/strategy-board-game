@@ -276,7 +276,7 @@ export class CanvasRenderer {
     // ── 可攻擊目標準星 ──
     let hoverAttackable = false;
     if (current && view.canAttack && view.selectedUnitId === current.id && !view.skillRange) {
-      const inRange = (p: Pos) => distance(current.pos, p, state.config.rangeMetric) <= basicAttackRange(state, current, p);
+      const inRange = (p: Pos) => distance(current.pos, p, state.config.rangeMetric) <= basicAttackRange(state, current);
       for (const u of aliveUnits(state)) {
         if (u.owner === current.owner || !inRange(u.pos) || !seesUnit(perspective, u)) continue;
         const isHover = !!view.hover && view.hover.x === u.pos.x && view.hover.y === u.pos.y;

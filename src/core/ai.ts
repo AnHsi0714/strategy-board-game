@@ -94,7 +94,7 @@ function tryBestSkill(state: GameState, unit: Unit, ctx: TurnContext, tried: Set
 function tryAttack(state: GameState, unit: Unit, ctx: TurnContext): boolean {
   if (attackBlockReason(unit)) return false;
   const targets = enemiesOf(state, unit)
-    .filter((e) => dist(state, unit.pos, e.pos) <= basicAttackRange(state, unit, e.pos))
+    .filter((e) => dist(state, unit.pos, e.pos) <= basicAttackRange(state, unit))
     .sort((a, b) => a.hp - b.hp);
   for (const t of targets) {
     if (executeCommand(state, { kind: 'attack', unitId: unit.id, targetId: t.id }, ctx).ok) return true;

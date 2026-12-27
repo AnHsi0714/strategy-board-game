@@ -122,7 +122,7 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
       const blocked = attackBlockReason(unit);
       if (blocked) return { ok: false, error: blocked };
       if (effectiveStats(unit, state).atkRange <= 0) return { ok: false, error: '此單位無法攻擊' };
-      if (distance(unit.pos, target.pos, state.config.rangeMetric) > basicAttackRange(state, unit, target.pos)) {
+      if (distance(unit.pos, target.pos, state.config.rangeMetric) > basicAttackRange(state, unit)) {
         return { ok: false, error: '超出攻擊範圍' };
       }
       if (!canSeeUnit(state, unit.owner, target)) return { ok: false, error: '看不見目標' };
@@ -144,7 +144,7 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
       if (fortress?.owner === unit.owner) return { ok: false, error: '不能攻擊己方堡壘' };
       if (tile.terrainId !== 'obstacle' && !fortress) return { ok: false, error: '該格不是障礙物或城牆' };
       if (effectiveStats(unit, state).atkRange <= 0) return { ok: false, error: '此單位無法攻擊' };
-      if (distance(unit.pos, cmd.pos, state.config.rangeMetric) > basicAttackRange(state, unit, cmd.pos)) {
+      if (distance(unit.pos, cmd.pos, state.config.rangeMetric) > basicAttackRange(state, unit)) {
         return { ok: false, error: '超出攻擊範圍' };
       }
       if (!canSee(state, unit.owner, cmd.pos)) return { ok: false, error: '看不見目標' };

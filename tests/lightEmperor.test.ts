@@ -81,7 +81,8 @@ describe('光明帝皇：光明堡壘', () => {
     expect(after.atkRange - before.atkRange).toBe(1);
     expect(after.pDef - before.pDef).toBe(30);
     expect(after.mDef - before.mDef).toBe(50);
-    expect(after.vision - before.vision).toBe(1);
+    // 堡壘特性 +1，加上站在內部（高度 1）的高處視野 +1
+    expect(after.vision - before.vision).toBe(2);
   });
 
   it('敵人走不進堡壘，友軍可以從外面經過城牆進出', () => {

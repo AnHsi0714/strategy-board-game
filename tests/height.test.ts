@@ -55,13 +55,40 @@ describe('高度：視線與射程', () => {
     expect(seen.has('4,2')).toBe(true);
   });
 
-  it('站得比目標高時普攻射程 +1，反過來不行', () => {
+  it('高度不影響普攻射程', () => {
     const high = makeUnit('A', { x: 0, y: 0 });
     const low = makeUnit('B', { x: 2, y: 0 });
     const state = makeState(OPEN, [high, low]);
     setHeight(state, 0, 0, 1);
     const ctx = () => ({ movePointsLeft: 0 });
-    expect(executeCommand(state, { kind: 'attack', unitId: low.id, targetId: high.id }, ctx()).error).toBe('超出攻擊範圍');
-    expect(executeCommand(state, { kind: 'attack', unitId: high.id, targetId: low.id }, ctx()).ok).toBe(true);
+    expect(executeCommand(state, { kind: 'attack', unitId: high.id, targetId: low.id }, ctx()).error).toBe('超出攻擊範圍');
+  });
+
+  it('站在高處每高 1 層視野 +1', () => {
+    const viewer = makeUnit('A', { x: 0, y: 2 }, { vision: 3 });
+    const state = makeState(OPEN, [viewer]);
+    expect(visibleTiles(state, viewer).has('4,2')).toBe(false);
+    setHeight(state, 0, 2, 1);
+    expect(visibleTiles(state, viewer).has('4,2')).toBe(true);
+    expect(visibleTiles(state, viewer).has('5,2')).toBe(false);
+    setHeight(state, 0, 2, 2);
+    expect(visibleTiles(state, viewer).has('5,2')).toBe(true);
+  });
+
+  it('站得比障礙物、磚牆所在格高就能看到後方；霧照樣擋', () => {
+    const viewer = makeUnit('A', { x: 0, y: 2 }, { vision: 5 });
+    const state = makeState(['.....', '.....', '.#.%f', '.....', '.....'].map((r) => r + '..'), [viewer]);
+    let seen = visibleTiles(state, viewer);
+    expect(seen.has('2,2')).toBe(false);
+
+    setHeight(state, 0, 2, 1);
+    seen = visibleTiles(state, viewer);
+    expect(seen.has('2,2')).toBe(true);
+    expect(seen.has('4,2')).toBe(true); // 霧格本身看得到
+    expect(seen.has('5,2')).toBe(false); // 霧後方仍被擋
+
+    // 障礙物也在高 1 的格子上時，站高 1 一樣看不過去
+    setHeight(state, 1, 2, 1);
+    expect(visibleTiles(state, viewer).has('2,2')).toBe(false);
   });
 });

@@ -69,7 +69,7 @@ export function registerCreeps(state: GameState): void {
   // 被普攻（未落空）且攻擊者在射程內時反擊一次；技能傷害不觸發
   state.events.on('basicAttacked', ({ attacker, target }, s) => {
     if (!target.creep || !isAlive(target) || !isAlive(attacker) || !isPlayerUnit(attacker)) return;
-    if (distance(target.pos, attacker.pos, s.config.rangeMetric) > basicAttackRange(s, target, attacker.pos)) return;
+    if (distance(target.pos, attacker.pos, s.config.rangeMetric) > basicAttackRange(s, target)) return;
     basicAttack(s, target, attacker);
   });
 

@@ -79,12 +79,14 @@ export function terrainEntryCost(tile: TileState): number {
 
 /**
  * 該格是否遮蔽視線（障礙物與霧共用同一套演算法，計畫書 3.7）；比觀看者高 2 層以上的格子也會。
+ * 障礙物、磚牆（wall 標籤）算高 1 層：觀看者站得比它所在的格子高就看得過去；霧、管道不論高度都擋。
  * piercing：觀看者無視地形遮蔽，只剩牆壁類（wall 標籤的地形、堡壘城牆）擋得住
  */
 export function blocksVision(state: GameState, pos: Pos, viewerHeight = 0, piercing = false): boolean {
   const tile = tileAt(state, pos);
   const def = terrainDef(tile.terrainId);
-  const blocks = def.blocksVision || tileHeight(tile) >= viewerHeight + 2;
+  const seenOver = def.tags?.includes('wall') === true && viewerHeight > tileHeight(tile);
+  const blocks = (def.blocksVision && !seenOver) || tileHeight(tile) >= viewerHeight + 2;
   if (!piercing) return blocks;
   return blocks && (def.tags?.includes('wall') === true || tile.fortress?.wall === true);
 }

@@ -220,6 +220,9 @@ export function effectiveStats(
     factors?.push({ label: '搬運目標物', amount: signed(state.config.carrierSpeedPenalty) });
   }
 
+  // 站在高處看得更遠；視野 0（看不見）的單位不因高度恢復視野
+  if (s.vision > 0) s.vision += tileAt(state, u.pos).height ?? 0;
+
   s.maxHp = Math.max(1, s.maxHp);
   s.pAtk = Math.max(0, s.pAtk);
   s.mAtk = Math.max(0, s.mAtk);
