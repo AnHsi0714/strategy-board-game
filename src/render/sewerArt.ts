@@ -1,6 +1,8 @@
-// 地下水道的立體物件：磚牆方塊、管道、鐵柵欄。
+// 地下水道的立體物件：磚牆方塊、管道、鐵柵欄、木橋的橋邊與橋柱。
 // 這些東西方正或有方向，圖片轉不了角度，所以依鏡頭角度直接用程式畫（兩種美術風格共用），沒有圖片格位。
 // 造型是老舊的城市下水道：發黑的舊磚、青苔與水漬、牆上的排水口往渠道流水、生鏽的鐵梯。
+
+import type { BridgeDeck } from './terrainArt';
 
 type Pt = { x: number; y: number };
 
@@ -302,6 +304,49 @@ export function drawFence(
   const m0 = at(0.44, FENCE_H * 0.48);
   const m1 = at(0.56, FENCE_H * 0.48);
   line(m0, m1, tone('#2a2210'), 1.6);
+}
+
+/** 木橋橋面厚度與橋柱露出水面的長度（格邊長單位） */
+const DECK_T = 0.1;
+const POST_L = 0.24;
+
+/**
+ * 木橋的橋邊與橋柱：橋面本身畫在地面貼圖上（實際高度 0，範圍與移動標示照常疊在上面），
+ * 這裡往下補出橋面的厚度與插進水裡的木柱，看起來像架在水面上。只畫朝向鏡頭、沒接上別座橋的那一側。
+ */
+export function drawBridgeSides(ctx: CanvasRenderingContext2D, proj: (x: number, y: number, z: number) => Pt, x: number, y: number, deck: BridgeDeck, remembered: boolean): void {
+  const tone = (hex: string) => (remembered ? shade(hex, -60) : hex);
+  const edges: { a: [number, number]; b: [number, number]; out: [number, number] }[] = [];
+  if (deck.alongX) {
+    if (deck.y0 > 0) edges.push({ a: [x, y + deck.y0], b: [x + 1, y + deck.y0], out: [0, -1] });
+    if (deck.y1 < 1) edges.push({ a: [x, y + deck.y1], b: [x + 1, y + deck.y1], out: [0, 1] });
+  } else {
+    if (deck.x0 > 0) edges.push({ a: [x + deck.x0, y], b: [x + deck.x0, y + 1], out: [-1, 0] });
+    if (deck.x1 < 1) edges.push({ a: [x + deck.x1, y], b: [x + deck.x1, y + 1], out: [1, 0] });
+  }
+  const line = (p: Pt, q: Pt, color: string, width: number) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(q.x, q.y);
+    ctx.stroke();
+  };
+  for (const e of edges) {
+    const mx = (e.a[0] + e.b[0]) / 2;
+    const my = (e.a[1] + e.b[1]) / 2;
+    if (proj(mx + e.out[0] * 0.1, my + e.out[1] * 0.1, 0).y <= proj(mx, my, 0).y) continue;
+    const at = (u: number, z: number) => proj(e.a[0] + (e.b[0] - e.a[0]) * u, e.a[1] + (e.b[1] - e.a[1]) * u, z);
+    // 水面上的影子（往外偏一點，看起來橋面離水有段距離），再畫橋柱，橋面的邊壓在最上面
+    const off = (u: number, k: number) => proj(e.a[0] + (e.b[0] - e.a[0]) * u + e.out[0] * k, e.a[1] + (e.b[1] - e.a[1]) * u + e.out[1] * k, 0);
+    fillPoly(ctx, [off(0, 0), off(1, 0), off(1, 0.14), off(0, 0.14)], 'rgba(0,0,0,0.28)');
+    for (const u of [0.18, 0.82]) {
+      line(at(u, 0), at(u, -POST_L), tone('#2e1e10'), 5);
+      line(at(u, 0), at(u, -POST_L), tone('#6b4a28'), 1.4);
+    }
+    fillPoly(ctx, [at(0, 0), at(1, 0), at(1, -DECK_T), at(0, -DECK_T)], tone('#4a3018'));
+    line(at(0, 0), at(1, 0), tone('#a07a4c'), 1);
+  }
 }
 
 /** 管子半徑與中心軸離地高度（格邊長單位）：管子平躺在地上，粗到看得出人能鑽進去 */

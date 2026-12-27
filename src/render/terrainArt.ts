@@ -602,38 +602,83 @@ function sewage(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number,
   }
 }
 
-/** 獨木橋：水面上搭一根木板，順著兩端可走的方向擺放；底下畫成周圍的水（下水道是汙水，野外是清水） */
-function bridge(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number, nb: NeighborFn) {
-  const around = [nb(-1, 0), nb(1, 0), nb(0, -1), nb(0, 1)];
-  if (around.some((n) => n?.terrainId === 'water')) water(ctx, x, y, ts, px, py, () => ({ terrainId: 'water' }));
-  else sewage(ctx, x, y, ts, px, py, () => ({ terrainId: 'sewage' }));
+/** 木橋橋面在格子裡的範圍（格邊長比例）：alongX＝沿東西向；並排的木橋會把兩側接成一座寬橋 */
+export interface BridgeDeck {
+  alongX: boolean;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+const BRIDGE_HALF = 0.3;
+
+function bridgeAlongX(nb: NeighborFn): boolean {
   const walkable = (dx: number, dy: number) => {
     const n = nb(dx, dy);
     return !!n && !isWater(n) && n.terrainId !== 'brickWall';
   };
-  const alongX = walkable(-1, 0) || walkable(1, 0) || !(walkable(0, -1) || walkable(0, 1));
-  const w = ts * 0.34;
+  return walkable(-1, 0) || walkable(1, 0) || !(walkable(0, -1) || walkable(0, 1));
+}
+
+/** 橋面範圍：順著走向伸到格邊；側邊緊鄰同方向的木橋就伸到格邊和它接起來 */
+export function bridgeDeck(nb: NeighborFn): BridgeDeck {
+  const alongX = bridgeAlongX(nb);
+  const merged = (dx: number, dy: number) => {
+    const n = nb(dx, dy);
+    return n?.terrainId === 'bridge' && bridgeAlongX((ex, ey) => nb(dx + ex, dy + ey)) === alongX;
+  };
+  const lo = 0.5 - BRIDGE_HALF;
+  const hi = 0.5 + BRIDGE_HALF;
+  return alongX
+    ? { alongX, x0: 0, x1: 1, y0: merged(0, -1) ? 0 : lo, y1: merged(0, 1) ? 1 : hi }
+    : { alongX, x0: merged(-1, 0) ? 0 : lo, x1: merged(1, 0) ? 1 : hi, y0: 0, y1: 1 };
+}
+
+/** 木橋：水面上的木板橋面（橫向木板加兩側縱樑）；底下畫成周圍的水（下水道是汙水，野外是清水）。立體的橋邊與橋柱另外依鏡頭角度畫 */
+function bridge(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number, nb: NeighborFn) {
+  const around = [nb(-1, 0), nb(1, 0), nb(0, -1), nb(0, 1)];
+  if (around.some((n) => n?.terrainId === 'water')) water(ctx, x, y, ts, px, py, () => ({ terrainId: 'water' }));
+  else sewage(ctx, x, y, ts, px, py, () => ({ terrainId: 'sewage' }));
+  const d = bridgeDeck(nb);
   const r = rng(x, y + 707);
-  ctx.save();
-  ctx.translate(px + ts / 2, py + ts / 2);
-  if (!alongX) ctx.rotate(Math.PI / 2);
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.fillRect(-ts / 2, -w / 2 + 3, ts, w);
-  const g = ctx.createLinearGradient(0, -w / 2, 0, w / 2);
-  g.addColorStop(0, '#a07a4c');
-  g.addColorStop(1, '#6b4a28');
-  ctx.fillStyle = g;
-  ctx.fillRect(-ts / 2, -w / 2, ts, w);
-  ctx.strokeStyle = 'rgba(50,30,10,0.55)';
-  ctx.lineWidth = 1;
-  for (let i = 0; i < 3; i++) {
-    const yy = -w / 2 + w * (0.25 + i * 0.25) + (r() - 0.5) * 2;
-    ctx.beginPath();
-    ctx.moveTo(-ts / 2, yy);
-    ctx.lineTo(ts / 2, yy);
-    ctx.stroke();
+  const X0 = px + d.x0 * ts;
+  const Y0 = py + d.y0 * ts;
+  const W = (d.x1 - d.x0) * ts;
+  const H = (d.y1 - d.y0) * ts;
+  // 橋面底下水上的影子
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.fillRect(X0 - 2, Y0 - 2, W + 4, H + 4);
+  // 一片片橫向木板（垂直於走向），深淺不一，板縫是深色
+  ctx.fillStyle = '#3e2a16';
+  ctx.fillRect(X0, Y0, W, H);
+  const boards = 5;
+  const len = d.alongX ? W : H;
+  const step = len / boards;
+  for (let i = 0; i < boards; i++) {
+    ctx.fillStyle = shade('#8a6338', (r() - 0.5) * 30);
+    if (d.alongX) ctx.fillRect(X0 + i * step + 0.8, Y0, step - 1.6, H);
+    else ctx.fillRect(X0, Y0 + i * step + 0.8, W, step - 1.6);
+    ctx.fillStyle = 'rgba(255,230,190,0.12)';
+    if (d.alongX) ctx.fillRect(X0 + i * step + 0.8, Y0, 1.2, H);
+    else ctx.fillRect(X0, Y0 + i * step + 0.8, W, 1.2);
+    // 釘子
+    ctx.fillStyle = 'rgba(30,24,18,0.7)';
+    for (const f of [0.18, 0.82]) {
+      if (d.alongX) ctx.fillRect(X0 + (i + 0.5) * step - 0.8, Y0 + H * f - 0.8, 1.6, 1.6);
+      else ctx.fillRect(X0 + W * f - 0.8, Y0 + (i + 0.5) * step - 0.8, 1.6, 1.6);
+    }
   }
-  ctx.restore();
+  // 沒接上別座橋的兩側壓一根縱樑
+  const beam = Math.max(2.5, ts * 0.06);
+  ctx.fillStyle = '#5a3c1e';
+  if (d.alongX) {
+    if (d.y0 > 0) ctx.fillRect(X0, Y0, W, beam);
+    if (d.y1 < 1) ctx.fillRect(X0, Y0 + H - beam, W, beam);
+  } else {
+    if (d.x0 > 0) ctx.fillRect(X0, Y0, beam, H);
+    if (d.x1 < 1) ctx.fillRect(X0 + W - beam, Y0, beam, H);
+  }
 }
 
 // ── 動態疊加層 ────────────────────────────────────
