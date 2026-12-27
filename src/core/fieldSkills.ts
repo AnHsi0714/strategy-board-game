@@ -32,10 +32,12 @@ export interface FieldSkillDef {
   target: FieldSkillTargetKind;
 }
 
-/** 角色配備的戰場技能與剩餘次數 */
+/** 角色配備的戰場技能：次數制的記剩餘次數，CD 制的記剩餘冷卻（自己的回合數） */
 export interface FieldSkillState {
   id: FieldSkillId;
-  charges: number;
+  /** 次數制才有；CD 制為 undefined */
+  charges?: number;
+  cd: number;
 }
 
 export interface FieldSkillTarget {
@@ -74,7 +76,15 @@ export function allFieldSkills(): FieldSkillDef[] {
 
 export function createFieldSkillState(config: GameConfig, id: string): FieldSkillState {
   const def = fieldSkillDef(id);
-  return { id: def.id, charges: config.fieldSkillCharges[def.id] ?? config.fieldSkillCharges.default };
+  if (fieldSkillCooldown(config, def.id) !== undefined) return { id: def.id, cd: 0 };
+  const charges = config.fieldSkillCharges[def.id];
+  if (charges === undefined) throw new Error(`戰場技能 ${def.id} 沒有設定 CD 或次數`);
+  return { id: def.id, charges, cd: 0 };
+}
+
+/** CD 制的冷卻回合數；次數制回傳 undefined */
+export function fieldSkillCooldown(config: GameConfig, id: FieldSkillId): number | undefined {
+  return config.fieldSkillCooldowns[id];
 }
 
 /** 此角色目前不能發動戰場技能的原因；可以則為 null */
@@ -82,7 +92,8 @@ export function fieldSkillBlockReason(state: GameState, caster: Unit): string | 
   const fs = caster.fieldSkill;
   if (!fs) return '沒有配備戰場技能';
   if (!isAlive(caster)) return '已陣亡';
-  if (fs.charges <= 0) return '次數已用盡';
+  if (fs.charges !== undefined && fs.charges <= 0) return '次數已用盡';
+  if (fs.cd > 0) return `冷卻中（還要 ${fs.cd} 回合）`;
   if (fs.id === 'interrupt') {
     return state.turnQueue.isWaiting(caster.id) ? null : '只能在本輪還沒行動時發動';
   }
@@ -223,7 +234,8 @@ export function castFieldSkill(state: GameState, caster: Unit, target: FieldSkil
       break;
     }
   }
-  fs.charges -= 1;
+  if (fs.charges !== undefined) fs.charges -= 1;
+  else fs.cd = fieldSkillCooldown(state.config, fs.id) ?? 0;
   apply();
   state.events.emit('fieldSkillCast', { player, skillId: fs.id, caster }, state);
   return null;

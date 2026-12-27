@@ -15,7 +15,7 @@ import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isAquatic } from '../core/terrain/water';
 import { perspectiveOf } from '../core/vision';
 import { fortressAt, wallAt } from '../core/fortress';
-import { fieldSkillBlockReason, fieldSkillDef } from '../core/fieldSkills';
+import { type FieldSkillState, fieldSkillBlockReason, fieldSkillCooldown, fieldSkillDef } from '../core/fieldSkills';
 import { fieldSkillText } from './fieldSkillText';
 import type { Perspective } from '../core/knowledge';
 import { raceDef } from '../data/races';
@@ -205,10 +205,16 @@ function fieldPanelHtml(state: GameState, current: Unit, pending: boolean): stri
   const blocked = fieldSkillBlockReason(state, current);
   return `
     <button class="skill-btn${pending ? ' pending' : ''}" data-field ${blocked ? 'disabled' : ''} title="${blocked ?? ''}">
-      <span class="skill-name">${def.name}<small>剩 ${fs.charges} 次</small></span>
+      <span class="skill-name">${def.name}<small>${fieldSkillLimitText(state, fs)}</small></span>
       <span class="skill-desc">${fieldSkillText(state.config, fs.id)}</span>
     </button>
     ${interrupt}`;
+}
+
+/** 次數制顯示剩餘次數；CD 制顯示冷卻中的剩餘回合或 CD 值 */
+function fieldSkillLimitText(state: GameState, fs: FieldSkillState): string {
+  if (fs.charges !== undefined) return `剩 ${fs.charges} 次`;
+  return fs.cd > 0 ? `冷卻 ${fs.cd}` : `CD ${fieldSkillCooldown(state.config, fs.id) ?? 0}`;
 }
 
 function skillListHtml(state: GameState, unit: Unit, frame: HudFrame): string {

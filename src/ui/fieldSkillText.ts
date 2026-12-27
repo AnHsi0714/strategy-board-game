@@ -1,7 +1,7 @@
 // 戰場技能的說明文字：資料檔的說明加上目前 config 的數值與次數，選角畫面與 HUD 共用。
 
 import type { GameConfig } from '../data/config';
-import { createFieldSkillState, fieldSkillDef, type FieldSkillId } from '../core/fieldSkills';
+import { createFieldSkillState, fieldSkillCooldown, fieldSkillDef, type FieldSkillId } from '../core/fieldSkills';
 
 function numbers(c: GameConfig, id: FieldSkillId): string {
   switch (id) {
@@ -24,5 +24,7 @@ function numbers(c: GameConfig, id: FieldSkillId): string {
 
 export function fieldSkillText(c: GameConfig, id: string): string {
   const def = fieldSkillDef(id);
-  return `${def.description}（${numbers(c, def.id)}；共 ${createFieldSkillState(c, def.id).charges} 次）`;
+  const cd = fieldSkillCooldown(c, def.id);
+  const limit = cd !== undefined ? `CD ${cd}` : `共 ${createFieldSkillState(c, def.id).charges} 次`;
+  return `${def.description}（${numbers(c, def.id)}；${limit}）`;
 }

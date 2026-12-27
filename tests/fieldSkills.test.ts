@@ -37,21 +37,26 @@ describe('治癒', () => {
     const ctx = freshTurn();
     expect(use(state, a, {}, ctx)).toEqual({ ok: true });
     expect([a.hp, ally.hp, c.hp, foe.hp]).toEqual([800, 800, 500, 500]);
-    expect(a.fieldSkill?.charges).toBe(1);
+    expect(a.fieldSkill?.cd).toBe(4);
 
     endUnitTurn(state); // 輪到 c
     expect(use(state, c).ok).toBe(true);
     expect([ally.hp, c.hp, a.hp]).toEqual([950, 800, 800]);
   });
 
-  it('只能在配備者自己的回合發動；次數用完就不能再用', () => {
+  it('只能在配備者自己的回合發動；用過後要經過 CD（自己的回合數）才能再用', () => {
     const a = makeUnit('A', { x: 0, y: 0 }, { speed: 40 });
     const b = makeUnit('A', { x: 0, y: 2 }, { speed: 20 });
     const state = setup([a, b], [[a, 'heal'], [b, 'heal']]);
     expect(use(state, b).error).toBe('只能在自己的回合發動');
-    use(state, a);
-    use(state, a);
-    expect(use(state, a).error).toBe('次數已用盡');
+    expect(use(state, a).ok).toBe(true);
+    expect(use(state, a).error).toBe('冷卻中（還要 4 回合）');
+    for (let turn = 1; turn <= 4; turn++) {
+      endUnitTurn(state); // 輪到 b
+      endUnitTurn(state); // 下一輪，輪到 a，CD −1
+      if (turn < 4) expect(use(state, a).error).toBe(`冷卻中（還要 ${4 - turn} 回合）`);
+    }
+    expect(use(state, a).ok).toBe(true);
   });
 });
 

@@ -135,12 +135,13 @@ export function startNextRound(state: GameState): void {
   if (first) beginUnitTurn(state, unitById(state, first)!);
 }
 
-/** 單人回合開始：技能 CD−1、護盾重置、能量自動回復 */
+/** 單人回合開始：技能與戰場技能 CD−1、護盾重置、能量自動回復 */
 export function beginUnitTurn(state: GameState, unit: Unit): void {
   state.events.emit('beforeTurnStart', { unit }, state);
   for (const s of [...unit.skills, ...unit.stashedSkills]) {
     if (s.cd > 0) s.cd -= 1;
   }
+  if (unit.fieldSkill && unit.fieldSkill.cd > 0) unit.fieldSkill.cd -= 1;
   resetTurnShields(state, unit);
   const stats = effectiveStats(unit, state);
   unit.energy = Math.min(stats.maxEnergy, unit.energy + (unit.energyRegen ?? state.config.energyRegenPerTurn));

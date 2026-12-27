@@ -74,8 +74,13 @@ export const config = {
   healAllAmount: 300,
   /** 治療：N 回合內再用效果 −50% */
   healDiminishRounds: 3,
-  /** 各戰場技能次數（依技能個別設定；我的回合、治癒 2 次，其餘 1 次） */
-  fieldSkillCharges: { default: 1, interrupt: 2, heal: 2 } as Record<string, number>,
+  /**
+   * 戰場技能 CD：以配備者自己的回合計，用過後要經過這麼多個自己的回合才能再用（開局可直接用）。
+   * 我的回合不在此列，改用次數（fieldSkillCharges）
+   */
+  fieldSkillCooldowns: { heal: 4, energyRestore: 4, teleport: 5, blink: 3, execute: 6, rich: 6 } as Record<string, number>,
+  /** 次數制的戰場技能：整場可用的次數 */
+  fieldSkillCharges: { interrupt: 2 } as Record<string, number>,
 
   // ── 選角（地圖未指定時） ──
   /** 每方出戰人數 */
