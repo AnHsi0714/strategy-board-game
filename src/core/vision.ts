@@ -2,13 +2,13 @@
 // 障礙物與霧格為不透明體（霧後方自然形成扇形盲區）。
 // 玩家總視野 = 其所有存活單位視野的聯集；看見的格子把當下狀態記入 explored（戰爭迷霧記憶）。（計畫書 3.7、5）
 
-import type { Pos } from './grid';
-import { distance, inBounds, parseKey, posKey } from './grid';
+import type { Dir, Pos } from './grid';
+import { DIR_VECTORS, add, distance, eq, inBounds, oppositeDir, parseKey, posKey } from './grid';
 import type { GameState } from './state';
 import { aliveUnits, tileAt } from './state';
 import type { PlayerId, Unit } from './unit';
 import { effectiveStats, isPlayerUnit } from './unit';
-import { blocksVision, standHeight } from './terrain/terrain';
+import { blocksVision, isPipe, pipeOpeningsAt, standHeight } from './terrain/terrain';
 import type { Perspective } from './knowledge';
 import { seesUnit } from './knowledge';
 import { traitsOf } from './skills/traits';
@@ -85,9 +85,65 @@ export function visibleTiles(state: GameState, unit: Unit): Set<string> {
   const radius = effectiveStats(unit, state, { forVision: true }).vision;
   if (radius <= 0) return out;
   const piercing = traitsOf(state, unit).some(({ trait }) => trait.seesThroughTerrain);
-  const ctx: CastContext = { state, origin: unit.pos, radius, viewerHeight: standHeight(tileAt(state, unit.pos)), piercing, out };
+  const viewerHeight = standHeight(tileAt(state, unit.pos));
+  if (!piercing && isPipe(tileAt(state, unit.pos))) {
+    pipeView(state, unit.pos, radius, viewerHeight, out);
+    return out;
+  }
+  const ctx: CastContext = { state, origin: unit.pos, radius, viewerHeight, piercing, out };
   for (const oct of OCTANTS) castLight(ctx, 1, 1.0, 0.0, oct);
   return out;
+}
+
+/** 卦限掃描的正前方（dy = −j 那一軸） */
+const octantForward = (oct: [number, number, number, number]): Pos => ({ x: -oct[1], y: -oct[3] });
+
+/**
+ * 站在管道裡：左右被管壁擋住，只看得到管子走向的前後。沿著每個開口一路看下去，遇到彎管或管尾就停
+ * （那一格看得到）；看出管口後，從管口朝外看一個 ±45° 的扇形，距離是剩下的視野。
+ */
+function pipeView(state: GameState, from: Pos, radius: number, viewerHeight: number, out: Set<string>): void {
+  const { width, height } = state.map;
+  for (const d of pipeOpeningsAt(state, from)) {
+    const step = DIR_VECTORS[d];
+    let p = from;
+    for (let dist = 1; dist <= radius; dist++) {
+      const next = add(p, step);
+      if (!inBounds(next, width, height)) break;
+      out.add(posKey(next));
+      if (!isPipe(tileAt(state, next))) {
+        const ctx: CastContext = { state, origin: p, radius: radius - (dist - 1), viewerHeight, piercing: false, out };
+        for (const oct of OCTANTS) if (eq(octantForward(oct), step)) castLight(ctx, 1, 1.0, 0.0, oct);
+        break;
+      }
+      if (!pipeOpeningsAt(state, next).includes(d)) break;
+      p = next;
+    }
+  }
+}
+
+const DIRS: Dir[] = ['N', 'E', 'S', 'W'];
+
+/**
+ * 管道裡的敵人只有兩種人看得見：同樣在管子裡、視野看得到那格的人，以及站在管口正外面那一格的人。
+ * 回傳這一方看不見裡面的管道格。
+ */
+function concealedOf(state: GameState, owner: PlayerId): Set<string> {
+  const pipes = new Set<string>();
+  for (let y = 0; y < state.map.height; y++)
+    for (let x = 0; x < state.map.width; x++) if (isPipe(state.map.tiles[y][x])) pipes.add(posKey({ x, y }));
+  if (pipes.size === 0) return pipes;
+  for (const u of aliveUnits(state, owner)) {
+    if (isPipe(tileAt(state, u.pos))) {
+      for (const key of visibleTiles(state, u)) pipes.delete(key);
+      continue;
+    }
+    for (const d of DIRS) {
+      const n = add(u.pos, DIR_VECTORS[d]);
+      if (pipes.has(posKey(n)) && pipeOpeningsAt(state, n).includes(oppositeDir(d))) pipes.delete(posKey(n));
+    }
+  }
+  return pipes;
 }
 
 /** 單位自己的視野內看得見的存活敵方角色（隱身者須在己方偵查區域內才算；野怪不算敵人角色） */
@@ -98,6 +154,7 @@ export function visibleEnemies(state: GameState, unit: Unit): Unit[] {
     owner,
     visible: visibleTiles(state, unit),
     trueSight: trueSightOf(state, owner),
+    concealed: concealedOf(state, owner),
     memory: state.explored[owner],
   };
   return aliveUnits(state).filter((u) => isPlayerUnit(u) && u.owner !== owner && seesUnit(perspective, u));
@@ -137,7 +194,7 @@ export function teamVision(state: GameState, owner: PlayerId): Set<string> {
 /** 該玩家的視角（看得見的格子＋地形記憶）；除錯全視野時回傳 null（全知） */
 export function perspectiveOf(state: GameState, owner: PlayerId): Perspective | null {
   if (state.config.debugFullVision) return null;
-  return { owner, visible: teamVision(state, owner), trueSight: trueSightOf(state, owner), memory: state.explored[owner] };
+  return { owner, visible: teamVision(state, owner), trueSight: trueSightOf(state, owner), concealed: concealedOf(state, owner), memory: state.explored[owner] };
 }
 
 /** 該玩家目前是否看得見此格 */

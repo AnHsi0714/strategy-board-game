@@ -5,7 +5,7 @@ import { computeReachable, stepCost } from '../src/core/movement';
 import { tileAt } from '../src/core/state';
 import { registerTerrainRules } from '../src/core/terrain/terrain';
 import { endUnitTurn, startNextRound } from '../src/core/turnOrder';
-import { visibleTiles } from '../src/core/vision';
+import { canSeeUnit, visibleTiles } from '../src/core/vision';
 import { makeState, makeUnit } from './helpers';
 
 const ctx = (): TurnContext => ({ movePointsLeft: 3 });
@@ -80,5 +80,30 @@ describe('下水道地形', () => {
     expect(reach.get(posKey({ x: 2, y: 3 }))?.prevKey).toBe(posKey({ x: 2, y: 2 })); // 穿過整根管子出南口
     expect(stepCost(state, { x: 3, y: 0 }, { x: 2, y: 0 }, u)).toBe(Infinity); // 彎頭東側沒有開口
     expect(stepCost(state, { x: 2, y: 1 }, { x: 3, y: 1 }, u)).toBe(Infinity);
+  });
+
+  it('站在管道裡左右被管壁擋住：只看得到管子前後，看出管口後是朝外的扇形', () => {
+    const rows = ['.......', '.......', '.PPP...', '.......', '.......'];
+    const viewer = makeUnit('A', { x: 2, y: 2 }, { vision: 4 });
+    const seen = visibleTiles(makeState(rows, [viewer]), viewer);
+    for (const p of ['1,2', '3,2', '0,2', '4,2', '5,2', '6,2', '4,1', '5,3']) expect(seen.has(p), p).toBe(true);
+    for (const p of ['2,1', '2,3', '2,0', '1,1', '3,3']) expect(seen.has(p), p).toBe(false);
+  });
+
+  it('管道裡的敵人只有同在管子裡、或站在管口正外面的人看得見', () => {
+    const rows = ['.......', '.......', '.PPP...', '.......', '.......'];
+    const hidden = makeUnit('B', { x: 3, y: 2 });
+    const outside = makeUnit('A', { x: 3, y: 0 }, { vision: 6 });
+    let state = makeState(rows, [hidden, outside]);
+    expect(visibleTiles(state, outside).has('3,2')).toBe(true); // 管道格本身看得到
+    expect(canSeeUnit(state, 'A', hidden)).toBe(false);
+
+    const atMouth = makeUnit('A', { x: 4, y: 2 });
+    state = makeState(rows, [hidden, atMouth]);
+    expect(canSeeUnit(state, 'A', hidden)).toBe(true);
+
+    const inPipe = makeUnit('A', { x: 1, y: 2 });
+    state = makeState(rows, [hidden, inPipe]);
+    expect(canSeeUnit(state, 'A', hidden)).toBe(true);
   });
 });

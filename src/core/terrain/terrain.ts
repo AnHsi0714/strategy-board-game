@@ -71,6 +71,14 @@ export function pipeOpenings(nb: (dir: Dir) => TileState | undefined): Dir[] {
   return ['E', 'W'];
 }
 
+/** 地圖上某格管道的開口方向（看真實地圖：管子的走向畫在畫面上，本來就是公開的） */
+export function pipeOpeningsAt(state: GameState, pos: Pos): Dir[] {
+  return pipeOpenings((d) => {
+    const q = add(pos, DIR_VECTORS[d]);
+    return inBounds(q, state.map.width, state.map.height) ? tileAt(state, q) : undefined;
+  });
+}
+
 /** 水域（水、汙水）：落水、水流、適水性規則都看這個，不看地形 id */
 export function isWater(tile: TileState): boolean {
   return terrainDef(tile.terrainId).tags?.includes('water') === true;

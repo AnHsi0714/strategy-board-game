@@ -15,6 +15,8 @@ export interface Perspective {
   visible: Set<string>;
   /** 連隱身單位都看得見的格子（偵查區域） */
   trueSight: Set<string>;
+  /** 管道裡看不見的格子：格子本身可能看得到，但裡面的敵方單位看不見 */
+  concealed: Set<string>;
   /** 探索過的格子最後一次看見時的快照 */
   memory: Map<string, TileState>;
 }
@@ -34,8 +36,9 @@ export function seesPos(perspective: Perspective | null, pos: Pos): boolean {
   return !perspective || perspective.visible.has(posKey(pos));
 }
 
-/** 該視角是否看得見此單位：所在格可見，且不是隱身中的敵人 */
+/** 該視角是否看得見此單位：所在格可見、不在看不見的管道裡，且不是隱身中的敵人 */
 export function seesUnit(perspective: Perspective | null, unit: Unit): boolean {
   if (!perspective || unit.owner === perspective.owner) return true;
+  if (perspective.concealed.has(posKey(unit.pos))) return false;
   return seesPos(perspective, unit.pos) && (!isStealthed(unit) || perspective.trueSight.has(posKey(unit.pos)));
 }
