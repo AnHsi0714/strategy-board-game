@@ -24,6 +24,7 @@ import { TEAM_NAMES, unitPortrait } from '../render/unitArt';
 import { itemsPanelHtml } from './shop';
 import { modeStatusHtml } from './modeStatus';
 import type { Victory } from '../core/modes/mode';
+import { version } from '../../package.json';
 
 export interface HudCallbacks {
   onEndTurn(): void;
@@ -271,7 +272,8 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
   container.innerHTML = `
     <header class="hud-header">
       <h2>戰棋遊戲</h2>
-      <span class="version">M10 · 遊戲模式</span>
+      <span class="version">v${version}</span>
+      <button class="hud-collapse" id="hud-collapse" aria-expanded="true">收合</button>
     </header>
     <div class="round-row">
       <div id="hud-round"></div>
@@ -281,33 +283,42 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
         <span id="hud-fog-label"></span>
       </label>
     </div>
-    <div id="hud-mode" class="mode-status"></div>
-    <section class="panel" id="hud-unit"></section>
-    <section class="panel">
-      <h3>技能</h3>
-      <div id="hud-skills"></div>
-    </section>
-    <section class="panel">
-      <h3>戰場技能</h3>
-      <div id="hud-field"></div>
-    </section>
-    <section class="panel">
-      <h3>裝備</h3>
-      <div id="hud-items"></div>
-    </section>
-    <button id="hud-endturn">結束回合 <kbd>Space</kbd></button>
+    <div class="hud-body">
+      <div id="hud-mode" class="mode-status"></div>
+      <section class="panel" id="hud-unit"></section>
+      <section class="panel">
+        <h3>技能</h3>
+        <div id="hud-skills"></div>
+      </section>
+      <section class="panel">
+        <h3>戰場技能</h3>
+        <div id="hud-field"></div>
+      </section>
+      <section class="panel">
+        <h3>裝備</h3>
+        <div id="hud-items"></div>
+      </section>
+      <section class="panel">
+        <h3>地形</h3>
+        <div class="legend">${legendHtml}</div>
+      </section>
+      <p class="hint">
+        <kbd>左鍵</kbd> 選取／移動　<kbd>右鍵</kbd> 攻擊（含障礙物）<br>
+        點技能後 <kbd>左鍵</kbd> 目標施放，<kbd>右鍵</kbd>/<kbd>Esc</kbd> 取消
+      </p>
+    </div>
     <div id="hud-tile" class="tile-info"></div>
-    <section class="panel">
-      <h3>地形</h3>
-      <div class="legend">${legendHtml}</div>
-    </section>
-    <p class="hint">
-      <kbd>左鍵</kbd> 選取／移動　<kbd>右鍵</kbd> 攻擊（含障礙物）<br>
-      點技能後 <kbd>左鍵</kbd> 目標施放，<kbd>右鍵</kbd>/<kbd>Esc</kbd> 取消
-    </p>
+    <button id="hud-endturn">結束回合 <kbd>Space</kbd></button>
   `;
   const endBtn = container.querySelector<HTMLButtonElement>('#hud-endturn')!;
   endBtn.addEventListener('click', () => callbacks.onEndTurn());
+  // HUD 在畫面下方時（窄螢幕），收合後只留輪次、格子資訊與結束回合，讓出棋盤空間；按鈕只在窄螢幕顯示
+  const collapseBtn = container.querySelector<HTMLButtonElement>('#hud-collapse')!;
+  collapseBtn.addEventListener('click', () => {
+    const collapsed = container.classList.toggle('collapsed');
+    collapseBtn.textContent = collapsed ? '展開' : '收合';
+    collapseBtn.setAttribute('aria-expanded', String(!collapsed));
+  });
 
   const roundEl = container.querySelector<HTMLElement>('#hud-round')!;
   const modeEl = container.querySelector<HTMLElement>('#hud-mode')!;
@@ -404,7 +415,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
 
       // hover 格子資訊
       // 迷霧下：沒探索過的格子不透露地形；看不見的格子依記憶描述
-      let tileHtml = '<em>滑鼠移到格子上查看地形</em>';
+      let tileHtml = '<em>指向格子查看地形</em>';
       if (frame.hoverPos) {
         const key = posKey(frame.hoverPos);
         const perspective = hideEnemies && viewer !== undefined ? perspectiveOf(state, viewer) : null;

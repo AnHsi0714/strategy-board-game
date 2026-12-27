@@ -82,15 +82,15 @@ const fx = new FxLayer();
 const renderer = new CanvasRenderer(canvas, camera, fx, await loadSkin('token'));
 renderer.attach(state);
 
-/** 畫布佔滿 HUD 以外的空間；地圖比這大時靠相機捲動 */
+/** 棋盤外框（#game 的 box-shadow）每邊佔的寬度 */
+const BOARD_FRAME = 11;
+const boardWrap = document.querySelector<HTMLElement>('#board-wrap')!;
+/** 畫布填滿棋盤區；棋盤區大小由 CSS 版面決定（寬螢幕 HUD 在右、窄螢幕在下、HUD 收合），地圖比這大時靠相機捲動 */
 function fitView(): void {
-  const hud = document.querySelector<HTMLElement>('#hud')!;
-  const bar = document.querySelector<HTMLElement>('#order-bar')!;
-  // 扣掉 #app 的內距與間距、畫布外框，以及還沒填內容時的行動順序條高度
-  renderer.resizeToMap(state, window.innerWidth - hud.offsetWidth - 96, window.innerHeight - Math.max(bar.offsetHeight, 56) - 76);
+  renderer.resizeToMap(state, boardWrap.clientWidth - BOARD_FRAME * 2, boardWrap.clientHeight - BOARD_FRAME * 2);
 }
 fitView();
-window.addEventListener('resize', fitView);
+new ResizeObserver(fitView).observe(boardWrap);
 document.querySelector<HTMLButtonElement>('#rot-left')?.addEventListener('click', () => camera.rotate(-1));
 document.querySelector<HTMLButtonElement>('#rot-right')?.addEventListener('click', () => camera.rotate(1));
 
