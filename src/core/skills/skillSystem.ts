@@ -8,7 +8,7 @@ import { carriesObjective, tileAt, unitAt, unitById } from '../state';
 import { damageFortress, fortressAt } from '../fortress';
 import type { Unit } from '../unit';
 import { isAlive, playerOwner } from '../unit';
-import { canStandOn } from '../terrain/terrain';
+import { canLandOn, canStandOn } from '../terrain/terrain';
 import { canSeeUnit, perspectiveOf } from '../vision';
 import type { ActiveSkillDef } from './defs';
 import { skillDef } from './defs';
@@ -85,7 +85,7 @@ export function castSkill(
       return { ok: false, error: `此技能只能指定${def.targeting.affects === 'allies' ? '友軍' : '敵人'}` };
     }
   }
-  if (teleports(def) && !canStandOn(state, center, caster)) return { ok: false, error: '目標格無法站立' };
+  if (teleports(def) && !canLandOn(state, center, caster)) return { ok: false, error: '目標格無法站立' };
   if (leaps(def) && !canStandOn(state, center, caster)) {
     const occupant = unitAt(state, center);
     if (!occupant || occupant.owner === caster.owner || !canSeeUnit(state, owner, occupant)) {

@@ -115,22 +115,35 @@ describe('傳送', () => {
 });
 
 describe('瞬移', () => {
-  it('直線瞬移最多 3 格，最多穿過 2 格障礙物，不能斜向或落在障礙上', () => {
+  it('直線瞬移最多 3 格，最多穿過 2 格障礙物，不能斜向；可以落在岩石頂上', () => {
     const rows = ['.##.#..', '.......', '.###...', '.......'];
     const a = makeUnit('A', { x: 0, y: 0 });
     const state = setup([a], [[a, 'blink']], rows);
     state.config.debugFullVision = true;
     expect(use(state, a, { pos: { x: 1, y: 1 } }).error).toBe('只能朝上下左右直線瞬移');
     expect(use(state, a, { pos: { x: 4, y: 0 } }).error).toBe('超出瞬移距離');
-    expect(use(state, a, { pos: { x: 2, y: 0 } }).error).toBe('目標格無法站立');
-    expect(use(state, a, { pos: { x: 3, y: 0 } }).ok).toBe(true);
-    expect(a.pos).toEqual({ x: 3, y: 0 });
+    expect(use(state, a, { pos: { x: 2, y: 0 } }).ok).toBe(true);
+    expect(a.pos).toEqual({ x: 2, y: 0 });
 
     const b = makeUnit('A', { x: 0, y: 2 });
     const state2 = setup([b], [[b, 'blink']], ['.......', '.......', '.###...', '.......']);
     state2.config.blinkRange = 4;
     state2.config.debugFullVision = true;
     expect(use(state2, b, { pos: { x: 4, y: 2 } }).error).toBe('最多穿過 2 格障礙物');
+  });
+
+  it('戶外的磚牆可以落在牆頂；地下地圖頂到天花板的磚牆不能落，但可以穿過去', () => {
+    const c = makeUnit('A', { x: 0, y: 0 });
+    const outdoor = setup([c], [[c, 'blink']], ['.%%....', '.......']);
+    outdoor.config.debugFullVision = true;
+    expect(use(outdoor, c, { pos: { x: 1, y: 0 } }).ok).toBe(true);
+
+    const d = makeUnit('A', { x: 0, y: 0 });
+    const underground = setup([d], [[d, 'blink']], ['.%%....', '.......']);
+    underground.config.debugFullVision = true;
+    underground.map.ceiling = 2;
+    expect(use(underground, d, { pos: { x: 1, y: 0 } }).error).toBe('目標格無法站立');
+    expect(use(underground, d, { pos: { x: 3, y: 0 } }).ok).toBe(true);
   });
 });
 
@@ -174,6 +187,7 @@ describe('發大財', () => {
 });
 
 describe('我的回合', () => {
+
   it('配備者在對方回合中插隊行動，結束後被中斷者接續原本的回合；已行動過就不能再用', () => {
     const a = makeUnit('A', { x: 0, y: 0 }, { speed: 40 });
     const foe = makeUnit('B', { x: 6, y: 0 }, { speed: 30 });

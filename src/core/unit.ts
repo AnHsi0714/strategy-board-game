@@ -4,6 +4,7 @@ import type { Dir, Pos } from './grid';
 import type { GameState } from './state';
 import { carriesObjective, tileAt } from './state';
 import { terrainSpeedModifier } from './terrain/snow';
+import { standHeight } from './terrain/terrain';
 import type { LeaderEffectDef, StatModifiers } from './skills/defs';
 import { traitsOf } from './skills/traits';
 import { visibleEnemies } from './vision';
@@ -221,7 +222,7 @@ export function effectiveStats(
   }
 
   // 站在高處看得更遠；視野 0（看不見）的單位不因高度恢復視野
-  if (s.vision > 0) s.vision += tileAt(state, u.pos).height ?? 0;
+  if (s.vision > 0) s.vision += standHeight(tileAt(state, u.pos));
 
   s.maxHp = Math.max(1, s.maxHp);
   s.pAtk = Math.max(0, s.pAtk);

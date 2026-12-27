@@ -16,7 +16,7 @@ import { effectiveStats, isAlive, isPlayerUnit } from './unit';
 import { beginUnitTurn } from './turnOrder';
 import { applyStatus, healUnit } from './skills/effects';
 import { preventingStatus } from './skills/traits';
-import { canStandOn, nearestStandable, terrainDef } from './terrain/terrain';
+import { canLandOn, nearestStandable, terrainDef } from './terrain/terrain';
 import { canSee, canSeeUnit } from './vision';
 
 const FIELD_SKILL_IDS = ['heal', 'energyRestore', 'teleport', 'blink', 'execute', 'rich', 'interrupt'] as const;
@@ -131,7 +131,7 @@ function blinkError(state: GameState, caster: Unit & { owner: PlayerId }, to: Po
   }
   if (obstacles > state.config.blinkObstaclePierce) return `最多穿過 ${state.config.blinkObstaclePierce} 格障礙物`;
   if (!canSee(state, caster.owner, to)) return '看不見目標';
-  if (!canStandOn(state, to, caster)) return '目標格無法站立';
+  if (!canLandOn(state, to, caster)) return '目標格無法站立';
   return null;
 }
 
@@ -182,12 +182,12 @@ export function castFieldSkill(state: GameState, caster: Unit, target: FieldSkil
       );
       if (!anchor) return `目的地須在其他隊友 ${config.teleportAllyRadius} 格內`;
       if (!canSee(state, player, dest)) return '看不見目標';
-      if (!canStandOn(state, dest, unit)) return '目標格無法站立';
+      if (!canLandOn(state, dest, unit)) return '目標格無法站立';
       apply = () => {
         // 發動的這個回合算第 1 個經過的角色回合；屆時被佔據就落在最近的可站格，被傳送者陣亡則取消
         state.scheduler.schedule(config.teleportDelayTurns, (s) => {
           if (!isAlive(unit)) return;
-          const to = canStandOn(s, dest, unit) ? dest : nearestStandable(s, unit, dest);
+          const to = canLandOn(s, dest, unit) ? dest : nearestStandable(s, unit, dest);
           if (to && !eq(to, unit.pos)) relocate(s, unit, to);
         });
       };

@@ -22,6 +22,11 @@ export interface TerrainDef {
   blocksVision: boolean;
   /** 障礙物可被攻擊破壞時的初始生命 */
   hp?: number;
+  /**
+   * 不可通行地形本身的高度（層，岩石 1、磚牆 2）：可以用瞬移類落在頂上，站在上面算高這麼多層，
+   * 站得和頂端一樣高也能越過它看到後方。地下地圖頂到天花板時封死（見 sealsToCeiling）；沒設定＝無限高。
+   */
+  topHeight?: number;
   tags?: string[];
 }
 
@@ -79,13 +84,13 @@ export function terrainEntryCost(tile: TileState): number {
 
 /**
  * 該格是否遮蔽視線（障礙物與霧共用同一套演算法，計畫書 3.7）；比觀看者高 2 層以上的格子也會。
- * 障礙物、磚牆（wall 標籤）算高 1 層：觀看者站得比它所在的格子高就看得過去；霧、管道不論高度都擋。
+ * 有高度的阻擋地形（岩石、磚牆）：觀看者站得和它的頂端一樣高或更高就看得過去，頂到天花板的除外；霧、管道不論高度都擋。
  * piercing：觀看者無視地形遮蔽，只剩牆壁類（wall 標籤的地形、堡壘城牆）擋得住
  */
 export function blocksVision(state: GameState, pos: Pos, viewerHeight = 0, piercing = false): boolean {
   const tile = tileAt(state, pos);
   const def = terrainDef(tile.terrainId);
-  const seenOver = def.tags?.includes('wall') === true && viewerHeight > tileHeight(tile);
+  const seenOver = def.topHeight !== undefined && !sealsToCeiling(state, tile) && viewerHeight >= tileHeight(tile) + def.topHeight;
   const blocks = (def.blocksVision && !seenOver) || tileHeight(tile) >= viewerHeight + 2;
   if (!piercing) return blocks;
   return blocks && (def.tags?.includes('wall') === true || tile.fortress?.wall === true);
@@ -98,18 +103,36 @@ export function tileHeight(tile: TileState): number {
 }
 
 /**
+ * 不可通行地形是否從地面封到頂：沒有高度的，或地下地圖裡頂端碰到天花板的（地下水道的磚牆）。
+ * 封死的地形不能落在上面，站得再高也看不過去；同一種地形在戶外地圖就只是一道有高度的牆。
+ */
+export function sealsToCeiling(state: GameState, tile: TileState): boolean {
+  const def = terrainDef(tile.terrainId);
+  if (!def.blocksMove) return false;
+  if (def.topHeight === undefined) return true;
+  const ceiling = state.map.ceiling;
+  return ceiling !== undefined && tileHeight(tile) + def.topHeight >= ceiling;
+}
+
+/** 站在此格時所在的高度：站在岩石、牆頂上要再加它的高度 */
+export function standHeight(tile: TileState): number {
+  const def = terrainDef(tile.terrainId);
+  return tileHeight(tile) + (def.blocksMove ? (def.topHeight ?? 0) : 0);
+}
+
+/**
  * 高度規則下能否從 from 走（或被推）進 to：敵方城牆一律不能進入；
  * 每步最多往上 1 層，但己方堡壘的格子有城門，不受高度限制
  */
 export function heightPassable(from: TileState, to: TileState, unit: Unit): boolean {
   if (to.fortress?.owner === unit.owner) return true;
   if (to.fortress?.wall) return false;
-  return tileHeight(to) - tileHeight(from) <= 1;
+  return tileHeight(to) - standHeight(from) <= 1;
 }
 
 /** 往上爬每層多耗 1 移動點，往下不加成本 */
 export function climbCost(from: TileState, to: TileState): number {
-  return Math.max(0, tileHeight(to) - tileHeight(from));
+  return Math.max(0, tileHeight(to) - standHeight(from));
 }
 
 // ── 能量補充站（計畫書 3.7、M4） ──────────────────────
@@ -167,6 +190,17 @@ export function canStandOn(state: GameState, pos: Pos, unit: Unit, from?: Pos): 
   if (!isFinite(terrainEntryCost(tile))) return false;
   if (tile.fortress?.wall && tile.fortress.owner !== unit.owner) return false;
   if (from && !heightPassable(tileAt(state, from), tile, unit)) return false;
+  const occupant = unitAt(state, pos);
+  return !occupant || occupant.id === unit.id;
+}
+
+/**
+ * 瞬移類（瞬移、傳送、瞬移技能）能否落在此格：不受爬升與城牆限制，沒封死的地方都能落，
+ * 包括高地、岩石或牆頂上、敵方城牆；地下地圖裡頂到天花板的牆不行。水照常可以落（之後照落水規則）。
+ */
+export function canLandOn(state: GameState, pos: Pos, unit: Unit): boolean {
+  if (!inBounds(pos, state.map.width, state.map.height)) return false;
+  if (sealsToCeiling(state, tileAt(state, pos))) return false;
   const occupant = unitAt(state, pos);
   return !occupant || occupant.id === unit.id;
 }

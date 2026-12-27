@@ -43,6 +43,8 @@ export interface MapData {
   teamSize: number;
   /** 選角時每方可 ban 的角色數 */
   bansPerSide: number;
+  /** 天花板高度（層）；地下地圖才有，頂到天花板的牆視為封死（見 terrain.sealsToCeiling） */
+  ceiling?: number;
 }
 
 /** 地圖 JSON 格式：以字元列＋圖例描述地形，部署區用矩形展開 */
@@ -73,6 +75,8 @@ export interface RawMapJson {
   snowLevels?: (Rect & { level: 0 | 1 | 2 | 3 })[];
   /** 高地（矩形）；未覆寫＝高度 0 */
   heights?: (Rect & { level: 1 | 2 })[];
+  /** 天花板高度（層）；省略＝戶外，沒有天花板 */
+  ceiling?: number;
 }
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -116,6 +120,7 @@ export function loadMap(raw: RawMapJson): MapData {
     creepSpawns: raw.creepSpawns?.map((c) => ({ pos: { x: c.x, y: c.y }, creepId: c.creepId })),
     teamSize: raw.teamSize ?? config.defaultTeamSize,
     bansPerSide: raw.bansPerSide ?? config.defaultBansPerSide,
+    ceiling: raw.ceiling,
   };
 }
 

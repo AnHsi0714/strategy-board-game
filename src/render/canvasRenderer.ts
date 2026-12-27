@@ -23,7 +23,7 @@ import { BASE_H, type Camera, LEVEL_H, type Matrix, TS } from './camera';
 import type { FxLayer } from './animations';
 import { drawTerrainAnim, drawTerrainBase, hash2 } from './terrainArt';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
-import { isWater, tileHeight } from '../core/terrain/terrain';
+import { isWater, terrainDef, tileHeight } from '../core/terrain/terrain';
 import type { Victory } from '../core/modes/mode';
 import { inSafeZone, nextShrinkRound, safeZone } from '../core/modes/annihilation';
 import { objectiveCarrier, objectiveShownTo } from '../core/modes/ctf';
@@ -437,6 +437,8 @@ export class CanvasRenderer {
       const tx = Math.max(0, Math.min(state.map.width - 1, Math.round(d.x)));
       const ty = Math.max(0, Math.min(state.map.height - 1, Math.round(d.y)));
       const c = cam.project(d.x + 0.5, d.y + 0.5, cam.heightAt(tx, ty));
+      // 用瞬移落在岩石頂上的棋子，畫在岩石頂上
+      c.y -= this.propTop(shownTile(tx, ty));
       const r = this.figureRadius(u.classId);
       const seed = (parseInt(u.id.replace(/\D/g, ''), 10) || 0) * 1.7;
       const bob = d.moving ? Math.abs(Math.sin(t * 18)) * ts * 0.08 : Math.sin(t * 2.2 + seed) * ts * 0.02 + (u.id === currentId ? ts * 0.03 : 0);
@@ -664,6 +666,15 @@ export class CanvasRenderer {
       ctx.fill();
       ctx.stroke();
     }
+  }
+
+  /** 站得上去的道具（岩石）頂端離地多高（U 座標）；其他格子為 0 */
+  private propTop(tile: TileState): number {
+    if (tile.fortress || terrainDef(tile.terrainId).topHeight === undefined) return 0;
+    const prop = this.skin.prop(tile.terrainId);
+    if (!prop) return 0;
+    const size = imageSize(prop.img);
+    return ((prop.width * size.h) / size.w) * prop.anchorY * 0.8;
   }
 
   /** 立牌比圓形棋子窄，放大一點才看得清楚卡面上的人物 */

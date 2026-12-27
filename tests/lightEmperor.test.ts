@@ -176,7 +176,7 @@ describe('光明帝皇：光明堡壘', () => {
     expect(cast(state, hero, 'lightBastion', hero.pos).error).toBe('次數已用盡');
   });
 
-  it('看得見內部時，瞬移可以落進敵方堡壘，但不能落在城牆上；進去後也走不上城牆', () => {
+  it('看得見時，瞬移可以直接落在敵方城牆上；從城牆可以往內走下去，但走不上別格城牆', () => {
     const hero = spawn('lightEmperor', 'A', CENTER);
     const scout = spawn('scout', 'B', { x: 12, y: 6 });
     scout.base.speed = 10;
@@ -190,12 +190,15 @@ describe('光明帝皇：光明堡壘', () => {
     expect(cast(state, scout, 'tideLeap', { x: 9, y: 6 }).error).toBe('看不見目標');
 
     damageFortress(state, fortress, scout, 'true', 999, { x: 11, y: 6 }); // 打出缺口才看得到裡面
-    expect(cast(state, scout, 'tideLeap', { x: 10, y: 5 }).error).toBe('目標格無法站立');
-    expect(cast(state, scout, 'tideLeap', { x: 9, y: 6 }).ok).toBe(true);
-    expect(scout.pos).toEqual({ x: 9, y: 6 });
+    expect(tileAt(state, { x: 10, y: 5 }).fortress?.wall).toBe(true);
+    expect(cast(state, scout, 'tideLeap', { x: 10, y: 5 }).ok).toBe(true);
+    expect(scout.pos).toEqual({ x: 10, y: 5 });
     const reach = computeReachable(state, scout, 5);
     expect(reach.has('9,5')).toBe(true);
-    expect(reach.has('10,5')).toBe(false);
+    for (const key of reach.keys()) {
+      const [x, y] = key.split(',').map(Number);
+      if (key !== '10,5') expect(tileAt(state, { x, y }).fortress?.wall, key).toBeFalsy();
+    }
   });
 });
 

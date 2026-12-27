@@ -8,7 +8,7 @@ import type { GameState } from './state';
 import { aliveUnits, tileAt } from './state';
 import type { PlayerId, Unit } from './unit';
 import { effectiveStats, isPlayerUnit } from './unit';
-import { blocksVision, tileHeight } from './terrain/terrain';
+import { blocksVision, standHeight } from './terrain/terrain';
 import type { Perspective } from './knowledge';
 import { seesUnit } from './knowledge';
 import { traitsOf } from './skills/traits';
@@ -85,7 +85,7 @@ export function visibleTiles(state: GameState, unit: Unit): Set<string> {
   const radius = effectiveStats(unit, state, { forVision: true }).vision;
   if (radius <= 0) return out;
   const piercing = traitsOf(state, unit).some(({ trait }) => trait.seesThroughTerrain);
-  const ctx: CastContext = { state, origin: unit.pos, radius, viewerHeight: tileHeight(tileAt(state, unit.pos)), piercing, out };
+  const ctx: CastContext = { state, origin: unit.pos, radius, viewerHeight: standHeight(tileAt(state, unit.pos)), piercing, out };
   for (const oct of OCTANTS) castLight(ctx, 1, 1.0, 0.0, oct);
   return out;
 }

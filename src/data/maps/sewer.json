@@ -3,6 +3,7 @@
   "description": "城市街道下方的大型下水道。磚牆把地底隔成許多小區，管道只能從管口順著管子鑽，主渠與側渠只能走獨木橋，視野很受限。",
   "width": 32,
   "height": 24,
+  "ceiling": 2,
   "legend": { ".": "concrete", "#": "brickWall", "~": "sewage", "=": "bridge", "P": "pipe", "E": "station" },
   "rows": [
     "..#.....#.~.#..~~..#.~..#....#..",

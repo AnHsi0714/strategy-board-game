@@ -8,7 +8,7 @@ import type { StatusInstance, Unit } from '../unit';
 import { effectiveStats, isAlive, playerOwner, syncMaxHp } from '../unit';
 import { resolveDamage } from '../combat';
 import type { DamageKind } from '../events';
-import { canStandOn, transformTerrain } from '../terrain/terrain';
+import { canLandOn, canStandOn, transformTerrain } from '../terrain/terrain';
 import type { ConditionDef } from './defs';
 import { createSkillInstance, isSlowStatus, statusDef } from './defs';
 import { traitsOf } from './traits';
@@ -234,7 +234,9 @@ export function applyEffect(state: GameState, effect: EffectDef, ctx: EffectCont
   }
   if (effect.type === 'displace' && (effect.mode === 'teleport' || effect.mode === 'leap')) {
     if (!caster || !ctx.pos) return;
-    let to: Pos | null = canStandOn(state, ctx.pos, caster) ? ctx.pos : null;
+    // 瞬移落在高度有限的地方都行（高地、岩石頂、城牆）；跳躍照一般站立規則
+    const landable = effect.mode === 'teleport' ? canLandOn(state, ctx.pos, caster) : canStandOn(state, ctx.pos, caster);
+    let to: Pos | null = landable ? ctx.pos : null;
     const occupant = unitAt(state, ctx.pos);
     if (!to && effect.mode === 'leap' && occupant && occupant !== caster) to = dashDestination(state, caster, occupant);
     if (!to || eq(to, caster.pos)) return;
