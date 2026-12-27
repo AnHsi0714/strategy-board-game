@@ -27,7 +27,8 @@ import { isWater, tileHeight } from '../core/terrain/terrain';
 import type { Victory } from '../core/modes/mode';
 import { inSafeZone, nextShrinkRound, safeZone } from '../core/modes/annihilation';
 import { objectiveCarrier, objectiveShownTo } from '../core/modes/ctf';
-import { TEAM_NAMES, TEAM_PALETTES, drawStatusPips, drawToken, drawTokenShadow, drawUnitBars, roundRect } from './unitArt';
+import { STANDEE_H, TEAM_NAMES, TEAM_PALETTES, type TokenOptions, drawStandee, drawStatusPips, drawToken, drawTokenShadow, drawUnitBars, roundRect } from './unitArt';
+import { PROP_SPECS, type PropSprite, type Skin } from './skin';
 
 /** 純 UI 層的暫態（選取、hover、預覽），與核心狀態分離 */
 export interface ViewState {
@@ -53,11 +54,15 @@ type GroundLayer = (p: Pos, key: string, sx: number, sy: number) => void;
 interface PlacedUnit {
   u: Unit;
   d: { x: number; y: number; moving: boolean };
-  /** 棋子中心與格子頂面中心（U 座標） */
+  /** U 座標：cx 為水平中心、baseY 為格子頂面中心、top 為棋子頂端、barY 為血條位置 */
   cx: number;
-  cy: number;
   baseY: number;
+  top: number;
+  barY: number;
+  /** 上下跳動量 */
+  lift: number;
   r: number;
+  portrait: HTMLImageElement | null;
 }
 
 export class CanvasRenderer {
@@ -75,6 +80,7 @@ export class CanvasRenderer {
     private canvas: HTMLCanvasElement,
     private camera: Camera,
     private fx: FxLayer,
+    private skin: Skin,
   ) {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('瀏覽器不支援 Canvas 2D');
@@ -121,10 +127,31 @@ export class CanvasRenderer {
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const nb = (dx: number, dy: number) => tiles[y + dy]?.[x + dx];
-        drawTerrainBase(ctx, tiles[y][x], x, y, ts, x * ts, y * ts, nb);
+        this.drawGround(ctx, tiles[y][x], x, y, x * ts, y * ts, nb);
       }
     }
     return c;
+  }
+
+  /**
+   * 一格的地面：有地面貼圖就用貼圖，否則程式繪製。立起來的道具（岩石、磚牆）有圖片時，
+   * 地面改畫它底下的地形，道具另外立著畫。堡壘格的城牆與高地外觀維持程式繪製。
+   */
+  private drawGround(
+    ctx: CanvasRenderingContext2D,
+    tile: TileState,
+    x: number,
+    y: number,
+    sx: number,
+    sy: number,
+    nb: (dx: number, dy: number) => TileState | undefined,
+  ): void {
+    const ts = TS;
+    const hasProp = !tile.fortress && this.skin.prop(tile.terrainId) !== null;
+    const groundTile = hasProp ? { ...tile, terrainId: PROP_SPECS[tile.terrainId].underlay } : tile;
+    const img = tile.fortress ? null : this.skin.ground(groundTile.terrainId);
+    if (img) ctx.drawImage(img, sx, sy, ts, ts);
+    else drawTerrainBase(ctx, groundTile, x, y, ts, sx, sy, nb);
   }
 
   // ── 座標模式 ──────────────────────────────────
@@ -407,7 +434,7 @@ export class CanvasRenderer {
       const r = ts * 0.34;
       const seed = (parseInt(u.id.replace(/\D/g, ''), 10) || 0) * 1.7;
       const bob = d.moving ? Math.abs(Math.sin(t * 18)) * ts * 0.08 : Math.sin(t * 2.2 + seed) * ts * 0.02 + (u.id === currentId ? ts * 0.03 : 0);
-      const placed: PlacedUnit = { u, d, cx: c.x, baseY: c.y, cy: c.y - r * 0.9 - bob, r };
+      const placed = this.placeFigure(u, d, c.x, c.y, bob, r);
       const key = posKey({ x: tx, y: ty });
       const list = unitsByTile.get(key);
       if (list) list.push(placed);
@@ -440,6 +467,11 @@ export class CanvasRenderer {
         for (const pu of units ?? []) if (pu.u.id === currentId) this.drawActiveRing((pu.d.x + 0.5) * ts, (pu.d.y + 0.5) * ts, pu.r, t);
 
         this.upright();
+        // 立起來的道具；未探索的格子不畫（地形本身也還不知道）
+        if (!shown.fortress && (!visible || !explored || visible.has(key) || explored.has(key))) {
+          const prop = this.skin.prop(shown.terrainId);
+          if (prop) this.drawProp(prop, cam.tileCenter(p), !isVisible(p));
+        }
         if (key === objectiveKey) {
           const c = cam.tileCenter(p);
           this.drawObjective(c.x, c.y - ts * 0.15, ts * 0.22, t, isVisible(p) ? 1 : 0.55);
@@ -468,13 +500,14 @@ export class CanvasRenderer {
       if (!isVisible(g.pos)) continue;
       const c = cam.tileCenter(g.pos);
       const r = ts * 0.34;
+      const portrait = this.skin.portrait(g.classId);
       if (g.age < g.delay) {
         // 尚未命中：保持原樣
-        drawToken(ctx, c.x, c.y - r * 0.9, r, { owner: g.owner, classId: g.classId, fallbackChar: g.name.charAt(0) });
+        this.drawFigure(c.x, c.y, 0, r, portrait, { owner: g.owner, classId: g.classId, fallbackChar: g.name.charAt(0) });
         continue;
       }
       const k = (g.age - g.delay) / g.life;
-      drawToken(ctx, c.x, c.y - r * 0.9 - k * ts * 0.35, r * (1 + k * 0.3), {
+      this.drawFigure(c.x, c.y, k * ts * 0.35, r * (1 + k * 0.3), portrait, {
         owner: g.owner,
         classId: g.classId,
         fallbackChar: g.name.charAt(0),
@@ -548,9 +581,9 @@ export class CanvasRenderer {
   private drawUnitBody(state: GameState, pu: PlacedUnit, remaining: Set<string>, view: ViewState): void {
     const { ctx } = this;
     const ts = TS;
-    const { u, cx, cy, baseY, r } = pu;
-    drawTokenShadow(ctx, cx, baseY - r * 0.9, r, baseY - r * 0.9 - cy);
-    drawToken(ctx, cx, cy, r, {
+    const { u, cx, baseY, lift, r } = pu;
+    drawTokenShadow(ctx, cx, baseY - r * 0.9, r, lift);
+    this.drawFigure(cx, baseY, lift, r, pu.portrait, {
       owner: u.owner,
       classId: u.classId,
       fallbackChar: u.name.charAt(0),
@@ -558,13 +591,13 @@ export class CanvasRenderer {
       alpha: isStealthed(u) ? 0.45 : 1,
       dimmed: !remaining.has(u.id) && !view.winner && !view.deploySide,
     });
-    drawStatusPips(ctx, cx, cy - r * 0.95, r, u.statuses.map((s) => statusDef(s.id).kind));
+    drawStatusPips(ctx, cx, pu.top + r * 0.05, r, u.statuses.map((s) => statusDef(s.id).kind));
     const stats = effectiveStats(u, state);
     const shieldMax = stats.pDef + stats.mDef;
     drawUnitBars(
       ctx,
       cx,
-      cy + r * 1.05,
+      pu.barY,
       ts * 0.7,
       u.hp / stats.maxHp,
       stats.maxEnergy > 0 ? u.energy / stats.maxEnergy : 0,
@@ -576,11 +609,11 @@ export class CanvasRenderer {
   private drawUnitMarks(state: GameState, pu: PlacedUnit, currentId: string | null, t: number): void {
     const { ctx } = this;
     const ts = TS;
-    const { u, cx, cy, r } = pu;
-    if (objectiveCarrier(state)?.id === u.id) this.drawObjective(cx + r * 0.85, cy - r * 0.75, ts * 0.13, t, 1);
+    const { u, cx, top, r } = pu;
+    if (objectiveCarrier(state)?.id === u.id) this.drawObjective(cx + r * 0.85, top + r * 0.25, ts * 0.13, t, 1);
     if (u.id === currentId) {
       // 頭頂跳動箭頭
-      const ay = cy - r - ts * 0.1 - Math.abs(Math.sin(t * 4)) * ts * 0.06;
+      const ay = top - ts * 0.1 - Math.abs(Math.sin(t * 4)) * ts * 0.06;
       ctx.fillStyle = '#ffd966';
       ctx.strokeStyle = 'rgba(60,40,0,0.8)';
       ctx.lineWidth = 1;
@@ -592,6 +625,32 @@ export class CanvasRenderer {
       ctx.fill();
       ctx.stroke();
     }
+  }
+
+  /** 棋子在畫面上的外框：有立繪是立牌，沒有就是圓形棋子 */
+  private placeFigure(u: Unit, d: PlacedUnit['d'], cx: number, baseY: number, lift: number, r: number): PlacedUnit {
+    const portrait = this.skin.portrait(u.classId);
+    if (portrait) {
+      const foot = baseY - lift;
+      return { u, d, cx, baseY, lift, r, portrait, top: foot - STANDEE_H * r, barY: foot + r * 0.2 };
+    }
+    const center = baseY - r * 0.9 - lift;
+    return { u, d, cx, baseY, lift, r, portrait, top: center - r, barY: center + r * 1.05 };
+  }
+
+  private drawFigure(cx: number, baseY: number, lift: number, r: number, portrait: HTMLImageElement | null, o: TokenOptions): void {
+    if (portrait) drawStandee(this.ctx, cx, baseY - lift, r, portrait, o);
+    else drawToken(this.ctx, cx, baseY - r * 0.9 - lift, r, o);
+  }
+
+  /** 立起來的道具圖片，落腳點對齊格子頂面中心；記憶中的格子去飽和並壓暗 */
+  private drawProp(prop: PropSprite, at: { x: number; y: number }, remembered: boolean): void {
+    const { ctx } = this;
+    const w = prop.width;
+    const h = (w * prop.img.naturalHeight) / prop.img.naturalWidth;
+    if (remembered) ctx.filter = 'grayscale(0.85) brightness(0.55)';
+    ctx.drawImage(prop.img, at.x - w / 2, at.y - h * prop.anchorY, w, h);
+    ctx.filter = 'none';
   }
 
   // ── 地塊 ────────────────────────────────────────
@@ -719,7 +778,7 @@ export class CanvasRenderer {
           const k = posKey(n);
           return visible.has(k) ? state.map.tiles[n.y]?.[n.x] : (explored.get(k) ?? state.map.tiles[n.y]?.[n.x]);
         };
-        drawTerrainBase(ctx, snap, p.x, p.y, ts, sx, sy, remembered);
+        this.drawGround(ctx, snap, p.x, p.y, sx, sy, remembered);
       }
       // 記憶：先去飽和，再壓暗
       ctx.save();

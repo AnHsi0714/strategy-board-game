@@ -18,6 +18,7 @@ import { affectedTiles, affectedUnits, targetTileError } from './core/skills/tar
 import { preventingStatus } from './core/skills/traits';
 import { FxLayer } from './render/animations';
 import { Camera } from './render/camera';
+import { loadSkin } from './render/skin';
 import { CanvasRenderer, type ViewState } from './render/canvasRenderer';
 import { attachInput } from './input/input';
 import { initHud } from './ui/hud';
@@ -78,7 +79,7 @@ const state: GameState = createGameState(map, units, { seed: 42, leaders, modeId
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
 const camera = new Camera();
 const fx = new FxLayer();
-const renderer = new CanvasRenderer(canvas, camera, fx);
+const renderer = new CanvasRenderer(canvas, camera, fx, await loadSkin('token'));
 renderer.attach(state);
 
 /** 畫布佔滿 HUD 以外的空間；地圖比這大時靠相機捲動 */

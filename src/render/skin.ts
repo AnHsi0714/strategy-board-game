@@ -1,0 +1,115 @@
+// 素材層：一組風格（skin）的圖片清單、規格與載入。
+// 圖片放在 src/assets/skins/<skinId>/ 底下（規格見該資料夾的 README.md），建置時由 import.meta.glob 列出實際存在的檔案；
+// 沒有圖的格位回傳 null，渲染器改用程式繪製的暫代圖，所以圖片可以一張一張補上。
+// 之後換風格（例如像素風）＝新增一個 skin 資料夾並切換 skinId，渲染器不需改動。
+
+import units from '../data/units.json';
+import creeps from '../data/creeps.json';
+
+export type SlotKind = 'ground' | 'prop' | 'unit';
+
+export interface SlotSpec {
+  kind: SlotKind;
+  /** 地形 ID 或角色／野怪 ID */
+  id: string;
+  /** 相對於 skin 資料夾的路徑（不含副檔名） */
+  path: string;
+  name: string;
+}
+
+/** 有地面貼圖格位的地形。管道、獨木橋的外觀依相鄰格決定方向，維持程式繪製 */
+const GROUND_TERRAINS: Record<string, string> = {
+  plain: '平地（草地）',
+  water: '水',
+  ice: '冰',
+  snow: '雪地',
+  rubble: '碎石',
+  station: '能量補充站（地面）',
+  concrete: '水泥走道',
+  sewage: '汙水',
+};
+
+/** 立起來的道具：所在格的地面改用 underlay 地形的貼圖 */
+export const PROP_SPECS: Record<string, { name: string; underlay: string; width: number; anchorY: number }> = {
+  obstacle: { name: '障礙物（岩石）', underlay: 'plain', width: 72, anchorY: 0.9 },
+  brickWall: { name: '磚牆', underlay: 'concrete', width: 80, anchorY: 0.9 },
+};
+
+export const SLOTS: SlotSpec[] = [
+  ...Object.entries(GROUND_TERRAINS).map(([id, name]) => ({ kind: 'ground' as const, id, path: `ground/${id}`, name })),
+  ...Object.entries(PROP_SPECS).map(([id, s]) => ({ kind: 'prop' as const, id, path: `props/${id}`, name: s.name })),
+  ...units.map((u) => ({ kind: 'unit' as const, id: u.id, path: `units/${u.id}`, name: u.name })),
+  ...creeps.map((c) => ({ kind: 'unit' as const, id: c.id, path: `units/${c.id}`, name: c.name })),
+];
+
+const EXTENSIONS = ['png', 'webp'];
+
+/**
+ * 把建置時找到的檔案（glob 的 key → 網址）對到格位。
+ * 不在清單裡的檔案回報為 unknown（通常是檔名打錯），不默默忽略。
+ */
+export function resolveSkinFiles(skinId: string, files: Record<string, string>): { urls: Map<string, string>; unknown: string[] } {
+  const prefix = `/skins/${skinId}/`;
+  const byPath = new Map(SLOTS.map((s) => [s.path, s]));
+  const urls = new Map<string, string>();
+  const unknown: string[] = [];
+  for (const [key, url] of Object.entries(files)) {
+    const at = key.indexOf(prefix);
+    if (at < 0) continue;
+    const rel = key.slice(at + prefix.length);
+    const dot = rel.lastIndexOf('.');
+    const path = rel.slice(0, dot);
+    const ext = rel.slice(dot + 1).toLowerCase();
+    if (!EXTENSIONS.includes(ext) || !byPath.has(path)) {
+      unknown.push(rel);
+      continue;
+    }
+    urls.set(path, url);
+  }
+  return { urls, unknown };
+}
+
+export interface PropSprite {
+  img: HTMLImageElement;
+  /** 畫出來的寬度（等角 U 單位），高度依圖片比例 */
+  width: number;
+  /** 落腳點在圖片高度的位置（0＝頂、1＝底） */
+  anchorY: number;
+}
+
+export interface Skin {
+  id: string;
+  ground(terrainId: string): HTMLImageElement | null;
+  prop(terrainId: string): PropSprite | null;
+  portrait(classId: string | undefined): HTMLImageElement | null;
+}
+
+async function loadImage(url: string, label: string): Promise<HTMLImageElement> {
+  const img = new Image();
+  img.src = url;
+  try {
+    await img.decode();
+  } catch (e) {
+    throw new Error(`素材圖片載入失敗：${label}（${url}）`, { cause: e });
+  }
+  return img;
+}
+
+/** 載入一組風格的圖片（只載入實際存在的檔案） */
+export async function loadSkin(skinId: string): Promise<Skin> {
+  const files = import.meta.glob<string>('../assets/skins/*/**/*.{png,webp}', { eager: true, query: '?url', import: 'default' });
+  const { urls, unknown } = resolveSkinFiles(skinId, files);
+  if (unknown.length) console.warn(`素材資料夾 skins/${skinId} 有不在清單裡的檔案（檔名打錯？）：${unknown.join('、')}`);
+  const images = new Map<string, HTMLImageElement>();
+  await Promise.all([...urls].map(async ([path, url]) => images.set(path, await loadImage(url, path))));
+  return {
+    id: skinId,
+    ground: (terrainId) => images.get(`ground/${terrainId}`) ?? null,
+    prop: (terrainId) => {
+      const spec = PROP_SPECS[terrainId];
+      const img = images.get(`props/${terrainId}`);
+      return spec && img ? { img, width: spec.width, anchorY: spec.anchorY } : null;
+    },
+    portrait: (classId) => (classId ? (images.get(`units/${classId}`) ?? null) : null),
+  };
+}

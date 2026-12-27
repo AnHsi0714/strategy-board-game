@@ -282,6 +282,65 @@ export function drawToken(ctx: CanvasRenderingContext2D, cx: number, cy: number,
   ctx.restore();
 }
 
+/** 立牌（卡牌加底座）的總高度，以棋子半徑 r 為單位 */
+export const STANDEE_H = 2.45;
+
+/**
+ * 立牌：隊伍色圓底座上立一張卡牌，卡面印角色立繪（外部圖片，藍紅兩方共用同一張），
+ * 卡框與底座用隊伍色區分敵我。(cx, footY) 為落腳點。
+ */
+export function drawStandee(ctx: CanvasRenderingContext2D, cx: number, footY: number, r: number, img: HTMLImageElement, o: TokenOptions): void {
+  const pal = TEAM_PALETTES[o.owner];
+  const w = r * 1.7;
+  const h = r * (STANDEE_H - 0.15);
+  const x = cx - w / 2;
+  const y = footY - r * STANDEE_H;
+  ctx.save();
+  ctx.globalAlpha = o.alpha ?? 1;
+  // 底座：圓盤加厚度
+  ctx.fillStyle = pal.dark;
+  ctx.beginPath();
+  ctx.ellipse(cx, footY + r * 0.12, r, r * 0.45, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = pal.mid;
+  ctx.beginPath();
+  ctx.ellipse(cx, footY, r, r * 0.45, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // 卡牌：白邊、隊伍色漸層底，立繪以 cover 方式填滿、底部對齊
+  ctx.fillStyle = '#f6efe0';
+  roundRect(ctx, x, y, w, h, r * 0.22);
+  ctx.fill();
+  const pad = r * 0.12;
+  ctx.save();
+  roundRect(ctx, x + pad, y + pad, w - pad * 2, h - pad * 2, r * 0.15);
+  ctx.clip();
+  const bg = ctx.createLinearGradient(0, y, 0, y + h);
+  bg.addColorStop(0, pal.light);
+  bg.addColorStop(1, pal.dark);
+  ctx.fillStyle = bg;
+  ctx.fillRect(x, y, w, h);
+  const iw = w - pad * 2;
+  const ih = h - pad * 2;
+  const k = Math.max(iw / img.naturalWidth, ih / img.naturalHeight);
+  const dw = img.naturalWidth * k;
+  const dh = img.naturalHeight * k;
+  ctx.drawImage(img, cx - dw / 2, y + pad + ih - dh, dw, dh);
+  if (o.dimmed) {
+    ctx.fillStyle = 'rgba(20,22,28,0.45)';
+    ctx.fillRect(x, y, w, h);
+  }
+  if (o.flash && o.flash > 0) {
+    ctx.fillStyle = `rgba(255,255,255,${o.flash * 0.85})`;
+    ctx.fillRect(x, y, w, h);
+  }
+  ctx.restore();
+  ctx.strokeStyle = pal.mid;
+  ctx.lineWidth = Math.max(1.5, r * 0.1);
+  roundRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, r * 0.22);
+  ctx.stroke();
+  ctx.restore();
+}
+
 /** 棋子右上角的狀態標記：增益為綠色上箭頭、減益為紅色下箭頭，由上往下排 */
 export function drawStatusPips(ctx: CanvasRenderingContext2D, cx: number, top: number, r: number, kinds: ('buff' | 'debuff')[]): void {
   const s = r * 0.2;
