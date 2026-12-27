@@ -8,6 +8,8 @@ import fieldSkills from '../src/data/fieldSkills.json';
 import readme from '../src/assets/skins/token/README.md?raw';
 import { PIXEL_UNITS, UNIT_H, UNIT_W } from '../src/render/pixelArt/units';
 import { encodePng } from '../src/render/pixelArt/png';
+import { PIXEL_GROUNDS, PIXEL_PROPS } from '../src/render/pixelArt/terrain';
+import { pixelIcons } from '../src/render/pixelArt/icons';
 
 describe('素材層：圖片檔對到格位', () => {
   it('依路徑對到地面、道具、角色格位，只認自己這組風格的檔案', () => {
@@ -61,6 +63,16 @@ describe('素材層：圖片檔對到格位', () => {
       const row = (y: number) => Array.from({ length: g.w }, (_, x) => g.get(x, y));
       expect([...row(UNIT_H - 2), ...row(UNIT_H - 1)].some((c) => c !== null), `${u.id} 腳底`).toBe(true);
       expect(row(0).every((c) => c === null) || u.id === 'lightEmperor', `${u.id} 頂端`).toBe(true);
+    }
+  });
+
+  it('像素風：素材層的每個地面、道具與圖示格位都有像素圖', () => {
+    const icons = pixelIcons(skills);
+    for (const slot of SLOTS) {
+      const rel = slot.path.slice(slot.path.indexOf('/') + 1);
+      if (slot.kind === 'ground') expect(PIXEL_GROUNDS[slot.id], slot.path).toBeDefined();
+      if (slot.kind === 'prop') expect(PIXEL_PROPS[slot.id], slot.path).toBeDefined();
+      if (slot.kind === 'icon') expect(icons[rel], slot.path).toBeDefined();
     }
   });
 

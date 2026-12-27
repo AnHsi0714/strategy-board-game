@@ -1,55 +1,71 @@
-// 產生像素風素材：把 src/render/pixelArt 畫的立繪寫成 PNG，放進 src/assets/skins/pixel/。
-// 用法：npm run art:pixel -- [預覽圖路徑]
-// 給了預覽圖路徑時，另外輸出一張放大 6 倍、襯著隊伍色卡底的總覽圖，方便檢查。
+// 產生像素風素材：把 src/render/pixelArt 畫的立繪、地面貼圖、岩石與 HUD 圖示寫成 PNG，放進 src/assets/skins/pixel/。
+// 用法：npm run art:pixel -- [預覽圖資料夾]
+// 給了預覽圖資料夾時，另外輸出放大的總覽圖（units.png、terrain.png、icons.png），方便檢查。
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PIXEL_UNITS, UNIT_H, UNIT_W } from '../src/render/pixelArt/units';
+import skills from '../src/data/skills.json';
+import type { PixelGrid } from '../src/render/pixelArt/grid';
+import { PIXEL_UNITS } from '../src/render/pixelArt/units';
+import { PIXEL_GROUNDS, PIXEL_PROPS } from '../src/render/pixelArt/terrain';
+import { pixelIcons } from '../src/render/pixelArt/icons';
 import { encodePng } from '../src/render/pixelArt/png';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const outDir = join(root, 'src/assets/skins/pixel/units');
-mkdirSync(outDir, { recursive: true });
+const skinDir = join(root, 'src/assets/skins/pixel');
 
-const sprites = Object.entries(PIXEL_UNITS).map(([id, draw]) => [id, draw()] as const);
-for (const [id, grid] of sprites) {
-  writeFileSync(join(outDir, `${id}.png`), encodePng(grid.w, grid.h, grid.rgba()));
+const files: [string, PixelGrid][] = [
+  ...Object.entries(PIXEL_UNITS).map(([id, draw]): [string, PixelGrid] => [`units/${id}`, draw()]),
+  ...Object.entries(PIXEL_GROUNDS).map(([id, draw]): [string, PixelGrid] => [`ground/${id}`, draw()]),
+  ...Object.entries(PIXEL_PROPS).map(([id, draw]): [string, PixelGrid] => [`props/${id}`, draw()]),
+  ...Object.entries(pixelIcons(skills)).map(([path, grid]): [string, PixelGrid] => [`icons/${path}`, grid]),
+];
+for (const [path, grid] of files) {
+  const file = join(skinDir, `${path}.png`);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, encodePng(grid.w, grid.h, grid.rgba()));
 }
-console.log(`已寫入 ${sprites.length} 張立繪到 ${outDir}`);
+console.log(`已寫入 ${files.length} 張圖到 ${skinDir}`);
 
-const preview = process.argv[2];
-if (preview) {
-  const k = 6;
-  const pad = 4;
-  const cellW = (UNIT_W + pad * 2) * k;
-  const cellH = (UNIT_H + pad * 2) * k;
-  const W = cellW * sprites.length;
-  const H = cellH * 2;
-  const out = new Uint8Array(W * H * 4);
-  const backs = [[61, 143, 224], [224, 72, 61]];
-  backs.forEach((back, row) => {
-    for (let y = row * cellH; y < (row + 1) * cellH; y++) {
-      for (let x = 0; x < W; x++) out.set([...back.map((c) => c * (0.55 + 0.35 * (1 - (y % cellH) / cellH))), 255], (y * W + x) * 4);
-    }
-    sprites.forEach(([, grid], i) => {
-      const rgba = grid.rgba();
-      for (let y = 0; y < grid.h; y++) {
-        for (let x = 0; x < grid.w; x++) {
-          const a = rgba[(y * grid.w + x) * 4 + 3];
-          if (!a) continue;
-          const c = rgba.subarray((y * grid.w + x) * 4, (y * grid.w + x) * 4 + 4);
-          for (let dy = 0; dy < k; dy++) {
-            for (let dx = 0; dx < k; dx++) {
-              const X = i * cellW + (x + pad) * k + dx;
-              const Y = row * cellH + (y + pad) * k + dy;
-              out.set(c, (Y * W + X) * 4);
-            }
-          }
-        }
+/** 把一組圖排成一列一列、放大 k 倍，襯在 back 色的底上 */
+function sheet(grids: PixelGrid[], k: number, perRow: number, back: [number, number, number]): Uint8Array & { w: number; h: number } {
+  const pad = 2;
+  const cw = Math.max(...grids.map((g) => g.w)) + pad * 2;
+  const ch = Math.max(...grids.map((g) => g.h)) + pad * 2;
+  const cols = Math.min(perRow, grids.length);
+  const rows = Math.ceil(grids.length / perRow);
+  const W = cw * cols * k;
+  const H = ch * rows * k;
+  const out = Object.assign(new Uint8Array(W * H * 4), { w: W, h: H });
+  for (let i = 0; i < W * H; i++) out.set([...back, 255], i * 4);
+  grids.forEach((g, n) => {
+    const ox = (n % perRow) * cw + pad;
+    const oy = Math.floor(n / perRow) * ch + pad;
+    const rgba = g.rgba();
+    for (let y = 0; y < g.h; y++) {
+      for (let x = 0; x < g.w; x++) {
+        const c = rgba.subarray((y * g.w + x) * 4, (y * g.w + x) * 4 + 4);
+        if (!c[3]) continue;
+        for (let dy = 0; dy < k; dy++) for (let dx = 0; dx < k; dx++) out.set(c, (((oy + y) * k + dy) * W + (ox + x) * k + dx) * 4);
       }
-    });
+    }
   });
-  writeFileSync(preview, encodePng(W, H, out));
-  console.log(`預覽圖：${preview}`);
+  return out;
+}
+
+const previewDir = process.argv[2];
+if (previewDir) {
+  mkdirSync(previewDir, { recursive: true });
+  const pick = (prefix: string) => files.filter(([p]) => p.startsWith(prefix)).map(([, g]) => g);
+  const groups: [string, PixelGrid[], number, number][] = [
+    ['units', pick('units/'), 6, 12],
+    ['terrain', [...pick('ground/'), ...pick('props/')], 5, 9],
+    ['icons', pick('icons/'), 4, 15],
+  ];
+  for (const [name, grids, k, perRow] of groups) {
+    const img = sheet(grids, k, perRow, [42, 30, 24]);
+    writeFileSync(join(previewDir, `${name}.png`), encodePng(img.w, img.h, img));
+  }
+  console.log(`預覽圖：${previewDir}`);
 }

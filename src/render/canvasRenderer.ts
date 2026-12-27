@@ -129,6 +129,7 @@ export class CanvasRenderer {
     c.height = Math.ceil(height * ts * scale);
     const ctx = c.getContext('2d');
     if (!ctx) throw new Error('瀏覽器不支援 Canvas 2D');
+    ctx.imageSmoothingEnabled = !this.skin.pixelated;
     ctx.scale(scale, scale);
     this.cacheScale = scale;
     for (let y = 0; y < height; y++) {

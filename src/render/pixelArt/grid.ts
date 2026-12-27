@@ -177,6 +177,17 @@ export class PixelGrid {
     return this;
   }
 
+  /** 把另一張圖貼在 (dx, dy)，透明格不覆蓋 */
+  paste(other: PixelGrid, dx: number, dy: number): this {
+    for (let y = 0; y < other.h; y++) {
+      for (let x = 0; x < other.w; x++) {
+        const c = other.get(x, y);
+        if (c) this.dot(x + dx, y + dy, c);
+      }
+    }
+    return this;
+  }
+
   /** 每格 RGBA 四個位元組（寫 PNG 用），透明格為 0 */
   rgba(): Uint8Array {
     const out = new Uint8Array(this.w * this.h * 4);

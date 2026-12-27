@@ -80,6 +80,8 @@ const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
 const camera = new Camera();
 const fx = new FxLayer();
 const skin = await loadSkin(skinId);
+// HUD 的圖示也依風格決定放大方式（像素風不平滑）
+document.body.classList.toggle('pixelated', skin.pixelated);
 const renderer = new CanvasRenderer(canvas, camera, fx, skin);
 renderer.attach(state);
 
