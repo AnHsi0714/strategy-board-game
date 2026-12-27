@@ -40,7 +40,11 @@ const GROUND_TERRAINS: Record<string, string> = {
 /** 立起來的道具：所在格的地面改用 underlay 地形的貼圖 */
 export const PROP_SPECS: Record<string, { name: string; underlay: string; width: number; anchorY: number }> = {
   obstacle: { name: '障礙物（岩石）', underlay: 'plain', width: 72, anchorY: 0.9 },
-  brickWall: { name: '磚牆', underlay: 'concrete', width: 80, anchorY: 0.9 },
+};
+
+/** 立體方塊：依鏡頭角度由程式畫成立方體（圖片轉不了角度，方正的東西用圖會和格子對不齊）；所在格的地面改用 underlay 地形 */
+export const BLOCK_SPECS: Record<string, { underlay: string }> = {
+  brickWall: { underlay: 'concrete' },
 };
 
 export const SLOTS: SlotSpec[] = [

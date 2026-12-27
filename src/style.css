@@ -92,16 +92,11 @@ button {
   overflow: hidden;
 }
 
-/* 畫布與旋轉按鈕的容器，按鈕才會貼著棋盤而不是棋盤區的角落 */
-#board-frame {
-  position: relative;
-  flex: none;
-  margin: 11px;
-}
-
 /* 棋盤外框：木質邊（寬度與 main.ts 的 BOARD_FRAME 一致） */
 #game {
   display: block;
+  flex: none;
+  margin: 11px;
   border-radius: 3px;
   cursor: pointer;
   box-shadow:
@@ -111,33 +106,6 @@ button {
     0 0 0 11px #2a1d10,
     0 14px 30px rgba(0, 0, 0, 0.6);
 }
-
-/* 視角旋轉按鈕：疊在棋盤右上角 */
-#rotate-ctl {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  display: flex;
-  gap: 6px;
-}
-
-#rotate-ctl button {
-  width: var(--tap);
-  height: var(--tap);
-  min-width: 36px;
-  min-height: 36px;
-  font-size: 20px;
-  line-height: 1;
-  color: var(--paper);
-  background: rgba(58, 40, 24, 0.88);
-  border: 2px solid var(--wood-light);
-  border-radius: 3px;
-  box-shadow: 0 3px 0 var(--wood-dark), 0 5px 10px rgba(0, 0, 0, 0.4);
-  cursor: pointer;
-}
-
-#rotate-ctl button:hover { background: rgba(122, 79, 44, 0.95); }
-#rotate-ctl button:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--wood-dark); }
 
 /* ── 共用：紙卡、按鈕 ─────────────────── */
 
@@ -228,7 +196,7 @@ button {
   outline: 3px solid #1f5fa8;
   outline-offset: 2px;
 }
-#draft :focus-visible, #handoff :focus-visible, #rotate-ctl :focus-visible { outline-color: #ffe08a; }
+#draft :focus-visible, #handoff :focus-visible { outline-color: #ffe08a; }
 .fog-toggle input:focus-visible + .switch { outline: 3px solid #1f5fa8; outline-offset: 2px; }
 
 /* 只給讀屏軟體的文字 */
@@ -878,7 +846,7 @@ button.icon-tile:hover:not([aria-disabled='true']) { transform: translateY(-1px)
   outline: 3px solid #1f5fa8;
   outline-offset: 2px;
 }
-#draft :focus-visible, #handoff :focus-visible, #rotate-ctl :focus-visible { outline-color: #ffe08a; }
+#draft :focus-visible, #handoff :focus-visible { outline-color: #ffe08a; }
 .fog-toggle input:focus-visible + .switch { outline: 3px solid #1f5fa8; outline-offset: 2px; }
 
 /* 只給讀屏軟體的文字 */

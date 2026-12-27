@@ -2,7 +2,7 @@
 // 路徑預覽、可攻擊目標準星、單位棋子與血條、FX（飄字、粒子、投射物、橫幅）。
 // 只讀取 GameState、ViewState 與 FxLayer，不改動任何核心狀態。
 //
-// 依視圖斜線由後往前逐格繪製：先畫地塊側面，再把該格的地面內容（地形與各種疊加層，
+// 依格子深度由後往前逐格繪製（相機可任意角度旋轉）：先畫地塊側面，再把該格的地面內容（地形與各種疊加層，
 // 仍以俯視的地圖像素座標繪製）仿射到該格高度的菱形上，最後畫站在格上的棋子。
 // 前方較高的格子因此會擋住後方的地面與棋子；血條等資訊最後統一畫在最上層，不會被擋住。
 
@@ -19,7 +19,7 @@ import { fortificationTotal, type Fortress, type FortressWall } from '../core/fo
 import { knownTile, seesUnit } from '../core/knowledge';
 import { statusDef } from '../core/skills/defs';
 import { isStealthed } from '../core/skills/traits';
-import { BASE_H, type Camera, LEVEL_H, type Matrix, TS } from './camera';
+import { type Camera, type Matrix, TS } from './camera';
 import type { FxLayer } from './animations';
 import { drawTerrainAnim, drawTerrainBase, hash2 } from './terrainArt';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
@@ -28,7 +28,8 @@ import type { Victory } from '../core/modes/mode';
 import { inSafeZone, nextShrinkRound, safeZone } from '../core/modes/annihilation';
 import { objectiveCarrier, objectiveShownTo } from '../core/modes/ctf';
 import { STANDEE_H, TEAM_NAMES, TEAM_PALETTES, type TokenOptions, drawStandee, drawStatusPips, drawToken, drawTokenShadow, drawUnitBars, roundRect } from './unitArt';
-import { PROP_SPECS, type PropSprite, type Skin, type SkinImage, imageSize } from './skin';
+import { BLOCK_SPECS, PROP_SPECS, type PropSprite, type Skin, type SkinImage, imageSize } from './skin';
+import { drawBrickBlock } from './placeholderArt';
 
 /** 純 UI 層的暫態（選取、hover、預覽），與核心狀態分離 */
 export interface ViewState {
@@ -153,8 +154,10 @@ export class CanvasRenderer {
     nb: (dx: number, dy: number) => TileState | undefined,
   ): void {
     const ts = TS;
-    const hasProp = !tile.fortress && this.skin.prop(tile.terrainId) !== null;
-    const groundTile = hasProp ? { ...tile, terrainId: PROP_SPECS[tile.terrainId].underlay } : tile;
+    const underlay = tile.fortress
+      ? undefined
+      : (BLOCK_SPECS[tile.terrainId] ?? (this.skin.prop(tile.terrainId) ? PROP_SPECS[tile.terrainId] : undefined))?.underlay;
+    const groundTile = underlay ? { ...tile, terrainId: underlay } : tile;
     const img = tile.fortress ? null : this.skin.ground(groundTile.terrainId);
     if (img) ctx.drawImage(img, sx, sy, ts, ts);
     else drawTerrainBase(ctx, groundTile, x, y, ts, sx, sy, nb);
@@ -452,54 +455,54 @@ export class CanvasRenderer {
     const objectiveKey = groundObjective ? posKey(groundObjective) : null;
 
     // ── 逐格由後往前 ──
-    const vd = cam.viewDims();
     const drawn: PlacedUnit[] = [];
     const damagedObstacles: { p: Pos; damage: number }[] = [];
-    for (let diag = 0; diag <= vd.w + vd.h - 2; diag++) {
-      for (let vx = Math.max(0, diag - vd.h + 1); vx < vd.w && vx <= diag; vx++) {
-        const p = cam.tileAtView(vx, diag - vx);
-        const key = posKey(p);
-        const shown = shownTile(p.x, p.y);
-        const h = tileHeight(shown);
-        const sx = p.x * ts;
-        const sy = p.y * ts;
+    for (const p of cam.drawOrder()) {
+      const key = posKey(p);
+      const shown = shownTile(p.x, p.y);
+      const h = tileHeight(shown);
+      const sx = p.x * ts;
+      const sy = p.y * ts;
 
-        this.upright();
-        this.drawSides(p, h, this.sideColor(shown, key, visible, explored));
+      this.upright();
+      this.drawSides(p, h, this.sideColor(shown, key, visible, explored));
 
-        this.ground(h);
-        // 桌遊風：每格是一塊地形板，板與板之間露出深色的棋盤縫
-        const k = this.cacheScale;
-        ctx.fillStyle = BOARD_GAP;
-        ctx.fillRect(sx - 0.5, sy - 0.5, ts + 1, ts + 1);
-        ctx.drawImage(cache, sx * k, sy * k, ts * k, ts * k, sx + TILE_GAP, sy + TILE_GAP, ts - TILE_GAP * 2, ts - TILE_GAP * 2);
-        ctx.strokeStyle = 'rgba(0,0,0,0.16)';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(sx + TILE_GAP + 1, sy + TILE_GAP + 1, ts - TILE_GAP * 2 - 2, ts - TILE_GAP * 2 - 2);
-        for (const layer of layers) layer(p, key, sx, sy);
-        const units = unitsByTile.get(key);
-        for (const pu of units ?? []) if (pu.u.id === currentId) this.drawActiveRing((pu.d.x + 0.5) * ts, (pu.d.y + 0.5) * ts, pu.r, t);
+      this.ground(h);
+      // 桌遊風：每格是一塊地形板，板與板之間露出深色的棋盤縫
+      const k = this.cacheScale;
+      ctx.fillStyle = BOARD_GAP;
+      ctx.fillRect(sx - 0.5, sy - 0.5, ts + 1, ts + 1);
+      ctx.drawImage(cache, sx * k, sy * k, ts * k, ts * k, sx + TILE_GAP, sy + TILE_GAP, ts - TILE_GAP * 2, ts - TILE_GAP * 2);
+      ctx.strokeStyle = 'rgba(0,0,0,0.16)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(sx + TILE_GAP + 1, sy + TILE_GAP + 1, ts - TILE_GAP * 2 - 2, ts - TILE_GAP * 2 - 2);
+      for (const layer of layers) layer(p, key, sx, sy);
+      const units = unitsByTile.get(key);
+      for (const pu of units ?? []) if (pu.u.id === currentId) this.drawActiveRing((pu.d.x + 0.5) * ts, (pu.d.y + 0.5) * ts, pu.r, t);
 
-        this.upright();
-        // 立起來的道具；未探索的格子不畫（地形本身也還不知道）
-        if (!shown.fortress && (!visible || !explored || visible.has(key) || explored.has(key))) {
-          const prop = this.skin.prop(shown.terrainId);
-          if (prop) {
-            // 障礙物受損：看得見時才顯示（記憶中的狀態不更新）
-            const hp = isVisible(p) ? state.map.tiles[p.y][p.x].obstacleHp : undefined;
-            const damage = shown.terrainId === 'obstacle' && hp !== undefined ? Math.max(0, 1 - hp / this.maxObstacleHp) : 0;
-            this.drawProp(prop, cam.tileCenter(p), !isVisible(p), damage, p);
-            if (damage > 0) damagedObstacles.push({ p, damage });
-          }
+      this.upright();
+      // 立起來的道具；未探索的格子不畫（地形本身也還不知道）
+      if (!shown.fortress && (!visible || !explored || visible.has(key) || explored.has(key))) {
+        if (BLOCK_SPECS[shown.terrainId]) {
+          const corners = [cam.project(p.x, p.y, h), cam.project(p.x + 1, p.y, h), cam.project(p.x + 1, p.y + 1, h), cam.project(p.x, p.y + 1, h)];
+          drawBrickBlock(ctx, corners, this.propTop(shown), !isVisible(p));
         }
-        if (key === objectiveKey) {
-          const c = cam.tileCenter(p);
-          this.drawObjective(c.x, c.y - ts * 0.15, ts * 0.22, t, isVisible(p) ? 1 : 0.55);
+        const prop = this.skin.prop(shown.terrainId);
+        if (prop) {
+          // 障礙物受損：看得見時才顯示（記憶中的狀態不更新）
+          const hp = isVisible(p) ? state.map.tiles[p.y][p.x].obstacleHp : undefined;
+          const damage = shown.terrainId === 'obstacle' && hp !== undefined ? Math.max(0, 1 - hp / this.maxObstacleHp) : 0;
+          this.drawProp(prop, cam.tileCenter(p), !isVisible(p), damage, p);
+          if (damage > 0) damagedObstacles.push({ p, damage });
         }
-        for (const pu of units ?? []) {
-          this.drawUnitBody(state, pu, remaining, view);
-          drawn.push(pu);
-        }
+      }
+      if (key === objectiveKey) {
+        const c = cam.tileCenter(p);
+        this.drawObjective(c.x, c.y - ts * 0.15, ts * 0.22, t, isVisible(p) ? 1 : 0.55);
+      }
+      for (const pu of units ?? []) {
+        this.drawUnitBody(state, pu, remaining, view);
+        drawn.push(pu);
       }
     }
 
@@ -670,7 +673,9 @@ export class CanvasRenderer {
 
   /** 站得上去的道具（岩石）頂端離地多高（U 座標）；其他格子為 0 */
   private propTop(tile: TileState): number {
-    if (tile.fortress || terrainDef(tile.terrainId).topHeight === undefined) return 0;
+    const topHeight = terrainDef(tile.terrainId).topHeight;
+    if (tile.fortress || topHeight === undefined) return 0;
+    if (BLOCK_SPECS[tile.terrainId]) return topHeight * this.camera.levelH;
     const prop = this.skin.prop(tile.terrainId);
     if (!prop) return 0;
     const size = imageSize(prop.img);
@@ -757,7 +762,7 @@ export class CanvasRenderer {
     const a = corners[(bi + 1) % 4];
     const b = corners[(bi + 3) % 4];
     const [left, right] = a.x < b.x ? [a, b] : [b, a];
-    const depth = h * LEVEL_H + BASE_H;
+    const depth = h * cam.levelH + cam.baseH;
     const face = (from: { x: number; y: number }, fill: string) => {
       ctx.fillStyle = fill;
       ctx.beginPath();

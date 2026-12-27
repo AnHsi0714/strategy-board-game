@@ -92,8 +92,6 @@ function fitView(): void {
 }
 fitView();
 new ResizeObserver(fitView).observe(boardWrap);
-document.querySelector<HTMLButtonElement>('#rot-left')?.addEventListener('click', () => camera.rotate(-1));
-document.querySelector<HTMLButtonElement>('#rot-right')?.addEventListener('click', () => camera.rotate(1));
 
 // 規則要在部署完才掛上：開局觸發、地形記憶與野怪都以部署後的位置為準
 if (startKind === 'normal') {

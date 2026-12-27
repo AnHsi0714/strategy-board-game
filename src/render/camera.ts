@@ -1,6 +1,6 @@
-// 相機：等角投影（2:1 菱形）、90° 旋轉、縮放與捲動。
-// 座標轉換：格座標（世界，可為小數）→ 依旋轉換成視圖座標 → 立面座標 U（未縮放的等角平面，高度往上抬）
-// → 螢幕（CSS 像素）＝ offset + U × zoom。
+// 相機：斜俯視正交投影，繞地圖中心任意角度水平旋轉、俯角可調，加上縮放與捲動。
+// 座標轉換：格座標（世界，可為小數）→ 以地圖中心為軸旋轉 → 依俯角把地面壓扁、高度往上抬 → 立面座標 U（未縮放）
+// → 螢幕（CSS 像素）＝ offset + U × zoom。角度 0、俯角 30° 是 2:1 等角菱形（格子的一個角朝下）。
 // 地面上的東西（地形、範圍、迷霧）沿用俯視時的「地圖像素」（格座標 × TS）繪製，
 // 由 groundMatrix 仿射到等角菱形上；立起來的東西（棋子、文字）用 uprightMatrix 在 U 座標繪製。
 
@@ -8,15 +8,20 @@ import type { Pos } from '../core/grid';
 
 /** 地圖像素中一格的邊長（地面層沿用俯視繪製程式的尺寸） */
 export const TS = 56;
-/** 等角菱形的寬與高（U 單位） */
+/** 預設視角下等角菱形的寬（U 單位；高是一半） */
 export const ISO_W = 80;
-export const ISO_H = 40;
-/** 每層高度抬升的量（U 單位） */
+/** 預設俯角（30°）時每層高度抬升的量（U 單位）；其他俯角依 heightScale 縮放 */
 export const LEVEL_H = 16;
-/** 地塊底座厚度：高度 0 的格子在地圖邊緣也看得到一點側面 */
+/** 預設俯角時地塊底座厚度：高度 0 的格子在地圖邊緣也看得到一點側面 */
 export const BASE_H = 10;
 
-export type Rot = 0 | 1 | 2 | 3;
+const DEFAULT_PITCH = Math.PI / 6;
+/** 俯角範圍：太平看不到地面，太接近正上方時立牌與立著的道具看起來像紙片 */
+export const MIN_PITCH = (20 * Math.PI) / 180;
+export const MAX_PITCH = (65 * Math.PI) / 180;
+
+/** 旋轉後地面上一格的邊長（U 單位）：角度 0 時對角線剛好是菱形寬 ISO_W */
+const GRID_U = ISO_W / Math.SQRT2;
 /** CanvasRenderingContext2D.setTransform 的六個參數 */
 export type Matrix = [number, number, number, number, number, number];
 
@@ -29,7 +34,10 @@ const SIDE_MARGIN = 30;
 
 export class Camera {
   zoom = 1;
-  rot: Rot = 0;
+  /** 水平旋轉角（弧度，順時針為正） */
+  angle = 0;
+  /** 俯角（弧度，0＝水平看過去、π/2＝正上方往下看） */
+  pitch = DEFAULT_PITCH;
   offsetX = 0;
   offsetY = 0;
   /** 畫布（視口）大小，CSS 像素 */
@@ -41,6 +49,23 @@ export class Camera {
   pickFigure: (ux: number, uy: number) => Pos | null = () => null;
   private mapW = 0;
   private mapH = 0;
+  /** 由後往前的繪製順序，依角度快取 */
+  private order: { angle: number; w: number; h: number; tiles: Pos[] } | null = null;
+
+  /** 高度方向相對於預設俯角的縮放：俯角越大（越往正上方）立面越矮 */
+  get heightScale(): number {
+    return Math.cos(this.pitch) / Math.cos(DEFAULT_PITCH);
+  }
+
+  /** 目前俯角下每層高度的 U 長度 */
+  get levelH(): number {
+    return LEVEL_H * this.heightScale;
+  }
+
+  /** 目前俯角下地塊底座的 U 厚度 */
+  get baseH(): number {
+    return BASE_H * this.heightScale;
+  }
 
   /** 換地圖或視窗大小改變時呼叫；回傳畫布該用的大小（不超過可用空間，也不大於預設縮放下的地圖） */
   fit(mapW: number, mapH: number, availW: number, availH: number): { w: number; h: number } {
@@ -56,31 +81,25 @@ export class Camera {
     return { w: this.viewW, h: this.viewH };
   }
 
-  /** 視圖的格數（旋轉 90°／270° 時寬高互換） */
-  viewDims(): { w: number; h: number } {
-    return this.rot % 2 === 0 ? { w: this.mapW, h: this.mapH } : { w: this.mapH, h: this.mapW };
-  }
-
-  /** 視圖格 (vx, vy) 對應的世界格 */
-  tileAtView(vx: number, vy: number): Pos {
-    const W = this.mapW;
-    const H = this.mapH;
-    switch (this.rot) {
-      case 0:
-        return { x: vx, y: vy };
-      case 1:
-        return { x: vy, y: H - 1 - vx };
-      case 2:
-        return { x: W - 1 - vx, y: H - 1 - vy };
-      case 3:
-        return { x: W - 1 - vy, y: vx };
-    }
+  /**
+   * 由後往前的格子順序（依格子中心的深度排序）。俯角固定、格子大小一致，
+   * 相鄰格中心較前的那格一定在共用邊的前側，照這個順序畫，前方較高的格子會蓋住後方。
+   */
+  drawOrder(): readonly Pos[] {
+    const o = this.order;
+    if (o && o.angle === this.angle && o.w === this.mapW && o.h === this.mapH) return o.tiles;
+    const tiles: Pos[] = [];
+    for (let y = 0; y < this.mapH; y++) for (let x = 0; x < this.mapW; x++) tiles.push({ x, y });
+    const depth = (p: Pos) => this.rotated(p.x + 0.5, p.y + 0.5).b;
+    tiles.sort((p, q) => depth(p) - depth(q));
+    this.order = { angle: this.angle, w: this.mapW, h: this.mapH, tiles };
+    return tiles;
   }
 
   /** 世界上的點（格座標，可為小數）在 U 平面的位置；h 為高度層 */
   project(x: number, y: number, h = 0): { x: number; y: number } {
-    const v = this.toView(x, y);
-    return { x: ((v.x - v.y) * ISO_W) / 2, y: ((v.x + v.y) * ISO_H) / 2 - h * LEVEL_H };
+    const r = this.rotated(x, y);
+    return { x: r.a * GRID_U, y: r.b * GRID_U * Math.sin(this.pitch) - h * this.levelH };
   }
 
   /** 格子頂面中心的 U 座標（依顯示高度） */
@@ -136,10 +155,23 @@ export class Camera {
     return true;
   }
 
-  /** 旋轉 90°（d = 1 順時針），畫面中央看的那一點維持在中央 */
+  /** 旋轉 90°（d = 1 順時針；鍵盤 Q／E），畫面中央看的那一點維持在中央 */
   rotate(d: 1 | -1): void {
+    this.rotateBy((d * Math.PI) / 2);
+  }
+
+  /** 調整俯角（弧度，正值＝往正上方；滑鼠上下拖曳），限制在 MIN_PITCH～MAX_PITCH，畫面中央看的那一點維持在中央 */
+  tiltBy(rad: number): void {
     const c = this.groundPointAt(this.viewW / 2, this.viewH / 2);
-    this.rot = ((this.rot + d + 4) % 4) as Rot;
+    this.pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, this.pitch + rad));
+    this.centerOn({ x: c.x - 0.5, y: c.y - 0.5 });
+  }
+
+  /** 旋轉任意角度（弧度，滑鼠拖曳），畫面中央看的那一點維持在中央 */
+  rotateBy(rad: number): void {
+    const c = this.groundPointAt(this.viewW / 2, this.viewH / 2);
+    const full = Math.PI * 2;
+    this.angle = (((this.angle + rad) % full) + full) % full;
     this.centerOn({ x: c.x - 0.5, y: c.y - 0.5 });
   }
 
@@ -152,19 +184,15 @@ export class Camera {
     const uy = (py - this.offsetY) / this.zoom;
     const figure = this.pickFigure(ux, uy);
     if (figure) return figure;
-    const { w, h } = this.viewDims();
-    for (let s = w + h - 2; s >= 0; s--) {
-      for (let vx = Math.min(w - 1, s); vx >= 0 && s - vx < h; vx--) {
-        const vy = s - vx;
-        const p = this.tileAtView(vx, vy);
-        const top = this.heightAt(p.x, p.y) * LEVEL_H;
-        // 從頂面往下掃到地面，涵蓋高地的側面
-        for (let lift = top; ; lift = Math.max(0, lift - LEVEL_H / 2)) {
-          const a = ux / (ISO_W / 2);
-          const b = (uy + lift) / (ISO_H / 2);
-          if (Math.floor((a + b) / 2) === vx && Math.floor((b - a) / 2) === vy) return p;
-          if (lift === 0) break;
-        }
+    const order = this.drawOrder();
+    for (let i = order.length - 1; i >= 0; i--) {
+      const p = order[i];
+      const top = this.heightAt(p.x, p.y) * this.levelH;
+      // 從頂面往下掃到地面，涵蓋高地的側面
+      for (let lift = top; ; lift = Math.max(0, lift - this.levelH / 2)) {
+        const g = this.unproject(ux, uy + lift);
+        if (Math.floor(g.x) === p.x && Math.floor(g.y) === p.y) return p;
+        if (lift === 0) break;
       }
     }
     return null;
@@ -176,50 +204,42 @@ export class Camera {
     return x >= 0 && y >= 0 && x < this.mapW && y < this.mapH;
   }
 
-  private toView(x: number, y: number): { x: number; y: number } {
-    switch (this.rot) {
-      case 0:
-        return { x, y };
-      case 1:
-        return { x: this.mapH - y, y: x };
-      case 2:
-        return { x: this.mapW - x, y: this.mapH - y };
-      case 3:
-        return { x: y, y: this.mapW - x };
-    }
+  /** 以地圖中心為軸旋轉後的平面座標：a 往畫面右、b 往畫面前（下） */
+  private rotated(x: number, y: number): { a: number; b: number } {
+    const phi = this.angle + Math.PI / 4;
+    const dx = x - this.mapW / 2;
+    const dy = y - this.mapH / 2;
+    const c = Math.cos(phi);
+    const s = Math.sin(phi);
+    return { a: dx * c - dy * s, b: dx * s + dy * c };
+  }
+
+  /** U 座標反推高度 0 地面上的世界座標（project 的反函數） */
+  private unproject(ux: number, uy: number): { x: number; y: number } {
+    const a = ux / GRID_U;
+    const b = uy / (GRID_U * Math.sin(this.pitch));
+    const phi = this.angle + Math.PI / 4;
+    const c = Math.cos(phi);
+    const s = Math.sin(phi);
+    return { x: this.mapW / 2 + a * c + b * s, y: this.mapH / 2 - a * s + b * c };
   }
 
   /** 螢幕點落在高度 0 地面上的世界座標（旋轉時找中心用，不必精確到高度） */
   private groundPointAt(px: number, py: number): { x: number; y: number } {
-    const ux = (px - this.offsetX) / this.zoom;
-    const uy = (py - this.offsetY) / this.zoom;
-    const a = ux / (ISO_W / 2);
-    const b = uy / (ISO_H / 2);
-    const vx = (a + b) / 2;
-    const vy = (b - a) / 2;
-    switch (this.rot) {
-      case 0:
-        return { x: vx, y: vy };
-      case 1:
-        return { x: vy, y: this.mapH - vx };
-      case 2:
-        return { x: this.mapW - vx, y: this.mapH - vy };
-      case 3:
-        return { x: this.mapW - vy, y: vx };
-    }
+    return this.unproject((px - this.offsetX) / this.zoom, (py - this.offsetY) / this.zoom);
   }
 
-  /** 地圖在 U 平面的外框（含頭頂與底座空間）；四個角投影後取極值，與旋轉無關 */
+  /**
+   * 地圖在 U 平面的外框（含頭頂與底座空間）。取地圖外接圓投影後的橢圓，不隨水平角度改變：
+   * 拖曳旋轉時最小縮放與捲動範圍才不會跟著跳（正方形地圖在預設視角時剛好等於菱形外框）。
+   */
   private bounds(): { x: number; y: number; w: number; h: number } {
-    const W = this.mapW;
-    const H = this.mapH;
-    const left = (-H * ISO_W) / 2;
-    const right = (W * ISO_W) / 2;
-    const top = -TOP_MARGIN;
-    const bottom = ((W + H) * ISO_H) / 2 + BOTTOM_MARGIN;
-    // 旋轉 90° 時寬高互換，外框左右也跟著互換
-    const [l, r] = this.rot % 2 === 0 ? [left, right] : [(-W * ISO_W) / 2, (H * ISO_W) / 2];
-    return { x: l - SIDE_MARGIN, y: top, w: r - l + SIDE_MARGIN * 2, h: bottom - top };
+    const radius = Math.hypot(this.mapW, this.mapH) / 2;
+    const rx = radius * GRID_U;
+    const ry = radius * GRID_U * Math.sin(this.pitch);
+    const top = -ry - TOP_MARGIN;
+    const bottom = ry + BOTTOM_MARGIN;
+    return { x: -rx - SIDE_MARGIN, y: top, w: rx * 2 + SIDE_MARGIN * 2, h: bottom - top };
   }
 
   /** 最小縮放：整張地圖剛好塞進畫布（小地圖則維持 1） */
