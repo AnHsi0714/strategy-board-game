@@ -40,6 +40,15 @@ describe('相機（等角投影、旋轉、捲動與縮放）', () => {
     expect(cam.screenToTile(p.x, p.y)).toEqual({ x: 2, y: 2 });
   });
 
+  it('點在立起來的棋子身上選到棋子所在的格子，即使那個位置在畫面上屬於後方的格子', () => {
+    const cam = new Camera();
+    cam.fit(5, 5, 2000, 2000);
+    const behind = screenOf(cam, { x: 1, y: 1 });
+    expect(cam.screenToTile(behind.x, behind.y)).toEqual({ x: 1, y: 1 });
+    cam.pickFigure = () => ({ x: 2, y: 2 });
+    expect(cam.screenToTile(behind.x, behind.y)).toEqual({ x: 2, y: 2 });
+  });
+
   it('地圖外點不到格子', () => {
     const cam = new Camera();
     cam.fit(5, 5, 2000, 2000);

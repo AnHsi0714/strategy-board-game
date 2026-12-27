@@ -647,7 +647,6 @@ export function drawTerrainAnim(
   px: number,
   py: number,
   t: number,
-  maxObstacleHp: number,
   /** 有效風級（含阻擋衰減）；未提供時用地圖基礎風級 */
   windLevel?: number,
 ): void {
@@ -771,33 +770,6 @@ export function drawTerrainAnim(
       }
       break;
     }
-    case 'obstacle': {
-      // 受損裂痕：生命越低裂得越多
-      if (tile.obstacleHp === undefined || tile.obstacleHp >= maxObstacleHp) break;
-      const dmg = 1 - tile.obstacleHp / maxObstacleHp;
-      const cracks = Math.ceil(dmg * 4);
-      ctx.strokeStyle = 'rgba(30,26,20,0.85)';
-      ctx.lineWidth = 1.5;
-      for (let i = 0; i < cracks; i++) {
-        let cx = px + ts / 2 + (hash2(x, y, i + 60) - 0.5) * ts * 0.2;
-        let cy = py + ts / 2 + (hash2(x, y, i + 70) - 0.5) * ts * 0.2;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        for (let k = 0; k < 3; k++) {
-          cx += (hash2(x, y, i * 10 + k + 80) - 0.5) * ts * 0.3;
-          cy += (hash2(x, y, i * 10 + k + 90) - 0.5) * ts * 0.3;
-          ctx.lineTo(cx, cy);
-        }
-        ctx.stroke();
-      }
-      // 生命小條
-      const bw = ts * 0.6;
-      ctx.fillStyle = 'rgba(0,0,0,0.6)';
-      ctx.fillRect(px + (ts - bw) / 2, py + ts - 7, bw, 4);
-      ctx.fillStyle = '#c9b08a';
-      ctx.fillRect(px + (ts - bw) / 2, py + ts - 7, bw * (1 - dmg), 4);
-      break;
-    }
   }
   if (tile.wind) windStreaks(ctx, x, y, px, py, ts, tile.wind.dir, windLevel ?? tile.wind.level, t);
 }
@@ -878,7 +850,7 @@ export function terrainThumb(terrainId: string, size = 18): string {
   const ts = size * scale;
   const tile: TileState = { terrainId, obstacleHp: undefined };
   drawTerrainBase(ctx, tile, 3, 5, ts, 0, 0, () => undefined);
-  drawTerrainAnim(ctx, tile, 3, 5, ts, 0, 0, 0.6, 1);
+  drawTerrainAnim(ctx, tile, 3, 5, ts, 0, 0, 0.6);
   const url = c.toDataURL();
   thumbCache.set(key, url);
   return url;

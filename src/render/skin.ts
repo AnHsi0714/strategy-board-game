@@ -1,9 +1,11 @@
 // 素材層：一組風格（skin）的圖片清單、規格與載入。
 // 圖片放在 src/assets/skins/<skinId>/ 底下（規格見該資料夾的 README.md），建置時由 import.meta.glob 列出實際存在的檔案；
-// 沒有圖的格位回傳 null，渲染器改用程式繪製的暫代圖，所以圖片可以一張一張補上。
+// 沒有圖的格位：立繪與道具改用程式畫的暫代圖（placeholderArt），地面貼圖回傳 null 由渲染器程式繪製，
+// 所以圖片可以一張一張補上。
 // 之後換風格（例如像素風）＝新增一個 skin 資料夾並切換 skinId，渲染器不需改動。
 
 import units from '../data/units.json';
+import { placeholderPortrait, placeholderProp } from './placeholderArt';
 import creeps from '../data/creeps.json';
 
 export type SlotKind = 'ground' | 'prop' | 'unit';
@@ -69,8 +71,15 @@ export function resolveSkinFiles(skinId: string, files: Record<string, string>):
   return { urls, unknown };
 }
 
+/** 外部圖片或程式畫的暫代圖 */
+export type SkinImage = HTMLImageElement | HTMLCanvasElement;
+
+export function imageSize(img: SkinImage): { w: number; h: number } {
+  return img instanceof HTMLImageElement ? { w: img.naturalWidth, h: img.naturalHeight } : { w: img.width, h: img.height };
+}
+
 export interface PropSprite {
-  img: HTMLImageElement;
+  img: SkinImage;
   /** 畫出來的寬度（等角 U 單位），高度依圖片比例 */
   width: number;
   /** 落腳點在圖片高度的位置（0＝頂、1＝底） */
@@ -80,8 +89,10 @@ export interface PropSprite {
 export interface Skin {
   id: string;
   ground(terrainId: string): HTMLImageElement | null;
+  /** 立起來的道具；沒有外部圖片時是暫代圖，不是道具的地形回傳 null */
   prop(terrainId: string): PropSprite | null;
-  portrait(classId: string | undefined): HTMLImageElement | null;
+  /** 立牌上的立繪；沒有外部圖片時是暫代圖，沒有外觀設定的角色回傳 null（改畫圓形棋子） */
+  portrait(classId: string | undefined): SkinImage | null;
 }
 
 async function loadImage(url: string, label: string): Promise<HTMLImageElement> {
@@ -102,14 +113,23 @@ export async function loadSkin(skinId: string): Promise<Skin> {
   if (unknown.length) console.warn(`素材資料夾 skins/${skinId} 有不在清單裡的檔案（檔名打錯？）：${unknown.join('、')}`);
   const images = new Map<string, HTMLImageElement>();
   await Promise.all([...urls].map(async ([path, url]) => images.set(path, await loadImage(url, path))));
+  const props = new Map<string, PropSprite | null>();
+  const portraits = new Map<string, SkinImage | null>();
   return {
     id: skinId,
     ground: (terrainId) => images.get(`ground/${terrainId}`) ?? null,
     prop: (terrainId) => {
-      const spec = PROP_SPECS[terrainId];
-      const img = images.get(`props/${terrainId}`);
-      return spec && img ? { img, width: spec.width, anchorY: spec.anchorY } : null;
+      if (!props.has(terrainId)) {
+        const spec = PROP_SPECS[terrainId];
+        const img = images.get(`props/${terrainId}`);
+        props.set(terrainId, spec && img ? { img, width: spec.width, anchorY: spec.anchorY } : placeholderProp(terrainId));
+      }
+      return props.get(terrainId) ?? null;
     },
-    portrait: (classId) => (classId ? (images.get(`units/${classId}`) ?? null) : null),
+    portrait: (classId) => {
+      if (!classId) return null;
+      if (!portraits.has(classId)) portraits.set(classId, images.get(`units/${classId}`) ?? placeholderPortrait(classId));
+      return portraits.get(classId) ?? null;
+    },
   };
 }

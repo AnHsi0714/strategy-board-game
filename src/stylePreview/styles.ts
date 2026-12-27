@@ -2,7 +2,7 @@
 // 渲染器只負責依深度排序貼圖，所以換風格＝換一組圖。
 
 import { CH, TH, TW } from './iso';
-import { drawAccessory, drawFigure, lookOf } from './looks';
+import { drawAccessory, drawFigure, lookOf } from '../render/looks';
 import { type BlockColors, type Sprite, diamondPath, drawBlock, hash2, makeCanvas, mix, pixelate, shade, upscale } from './paint';
 
 export type Team = 'A' | 'B';

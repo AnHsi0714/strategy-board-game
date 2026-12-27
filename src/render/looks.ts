@@ -1,4 +1,5 @@
-// 角色外觀設定（暫代用）：主色、點綴色、膚色與招牌配件，四種風格共用。
+// 角色外觀設定（暫代用）：主色、點綴色、膚色與招牌配件。沒有外部立繪時，素材層用它畫立牌上的人物；
+// 風格測試頁也共用。
 
 export type Accessory = 'sword' | 'bow' | 'staff' | 'spear' | 'crown' | 'ears' | 'hood' | 'mech' | 'halo' | 'horns';
 
@@ -26,6 +27,78 @@ export function lookOf(unitId: string): Look {
   const l = LOOKS[unitId];
   if (!l) throw new Error(`沒有角色 ${unitId} 的外觀設定`);
   return l;
+}
+
+/** 沒有設定時回傳 undefined（新角色還沒配外觀時，渲染器改畫圓形棋子） */
+export function findLook(unitId: string): Look | undefined {
+  return LOOKS[unitId];
+}
+
+// ── 野怪：四足獸的側面剪影 ──────────────────────────
+
+interface BeastLook {
+  body: string;
+  belly: string;
+  /** 野豬的獠牙、溝鼠的長尾 */
+  feature: 'tusks' | 'tail';
+}
+
+const BEASTS: Record<string, BeastLook> = {
+  boar: { body: '#6b4a2e', belly: '#8a6a48', feature: 'tusks' },
+  sewerRat: { body: '#76767e', belly: '#a8a8b0', feature: 'tail' },
+};
+
+export function hasBeast(id: string): boolean {
+  return id in BEASTS;
+}
+
+/** 四足獸（面向左），(cx, fy) 為落腳點、s 為縮放（身長約 44s） */
+export function drawBeast(ctx: CanvasRenderingContext2D, id: string, cx: number, fy: number, s: number): void {
+  const b = BEASTS[id];
+  if (!b) throw new Error(`沒有野怪 ${id} 的外觀設定`);
+  ctx.fillStyle = '#2a2420';
+  for (const lx of [-13, -5, 7, 14]) ctx.fillRect(cx + lx * s, fy - 10 * s, 4 * s, 10 * s);
+  if (b.feature === 'tail') {
+    ctx.strokeStyle = '#d8a0a8';
+    ctx.lineWidth = 2 * s;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx + 18 * s, fy - 16 * s);
+    ctx.quadraticCurveTo(cx + 32 * s, fy - 30 * s, cx + 28 * s, fy - 6 * s);
+    ctx.stroke();
+  }
+  ctx.fillStyle = b.body;
+  ctx.beginPath();
+  ctx.ellipse(cx + 2 * s, fy - 18 * s, 19 * s, 11 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = b.belly;
+  ctx.beginPath();
+  ctx.ellipse(cx + 2 * s, fy - 12 * s, 14 * s, 4 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // 頭
+  ctx.fillStyle = b.body;
+  ctx.beginPath();
+  ctx.moveTo(cx - 12 * s, fy - 27 * s);
+  ctx.lineTo(cx - 28 * s, fy - 16 * s);
+  ctx.lineTo(cx - 26 * s, fy - 11 * s);
+  ctx.lineTo(cx - 10 * s, fy - 11 * s);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#d8a0a8';
+  ctx.beginPath();
+  ctx.ellipse(cx - 13 * s, fy - 28 * s, 3 * s, 4 * s, -0.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#111';
+  ctx.fillRect(cx - 19 * s, fy - 22 * s, 2.5 * s, 2.5 * s);
+  if (b.feature === 'tusks') {
+    ctx.strokeStyle = '#efe6d2';
+    ctx.lineWidth = 2 * s;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx - 24 * s, fy - 13 * s);
+    ctx.quadraticCurveTo(cx - 29 * s, fy - 16 * s, cx - 27 * s, fy - 21 * s);
+    ctx.stroke();
+  }
 }
 
 /** 頭部配件與武器；(hx, hy) 為頭心、r 為頭半徑 */

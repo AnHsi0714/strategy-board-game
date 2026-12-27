@@ -2,6 +2,7 @@
 // 職業圖示以向量路徑繪製，新職業只要在 ICONS 加一個繪製函式。
 
 import type { Side } from '../core/unit';
+import { type SkinImage, imageSize } from './skin';
 
 export interface TeamPalette {
   light: string;
@@ -289,7 +290,7 @@ export const STANDEE_H = 2.45;
  * 立牌：隊伍色圓底座上立一張卡牌，卡面印角色立繪（外部圖片，藍紅兩方共用同一張），
  * 卡框與底座用隊伍色區分敵我。(cx, footY) 為落腳點。
  */
-export function drawStandee(ctx: CanvasRenderingContext2D, cx: number, footY: number, r: number, img: HTMLImageElement, o: TokenOptions): void {
+export function drawStandee(ctx: CanvasRenderingContext2D, cx: number, footY: number, r: number, img: SkinImage, o: TokenOptions): void {
   const pal = TEAM_PALETTES[o.owner];
   const w = r * 1.7;
   const h = r * (STANDEE_H - 0.15);
@@ -321,9 +322,10 @@ export function drawStandee(ctx: CanvasRenderingContext2D, cx: number, footY: nu
   ctx.fillRect(x, y, w, h);
   const iw = w - pad * 2;
   const ih = h - pad * 2;
-  const k = Math.max(iw / img.naturalWidth, ih / img.naturalHeight);
-  const dw = img.naturalWidth * k;
-  const dh = img.naturalHeight * k;
+  const size = imageSize(img);
+  const k = Math.max(iw / size.w, ih / size.h);
+  const dw = size.w * k;
+  const dh = size.h * k;
   ctx.drawImage(img, cx - dw / 2, y + pad + ih - dh, dw, dh);
   if (o.dimmed) {
     ctx.fillStyle = 'rgba(20,22,28,0.45)';

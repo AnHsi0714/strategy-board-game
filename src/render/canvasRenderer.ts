@@ -21,14 +21,14 @@ import { statusDef } from '../core/skills/defs';
 import { isStealthed } from '../core/skills/traits';
 import { BASE_H, type Camera, LEVEL_H, type Matrix, TS } from './camera';
 import type { FxLayer } from './animations';
-import { TERRAIN_BASE_COLORS, drawTerrainAnim, drawTerrainBase, hash2 } from './terrainArt';
+import { drawTerrainAnim, drawTerrainBase, hash2 } from './terrainArt';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isWater, tileHeight } from '../core/terrain/terrain';
 import type { Victory } from '../core/modes/mode';
 import { inSafeZone, nextShrinkRound, safeZone } from '../core/modes/annihilation';
 import { objectiveCarrier, objectiveShownTo } from '../core/modes/ctf';
 import { STANDEE_H, TEAM_NAMES, TEAM_PALETTES, type TokenOptions, drawStandee, drawStatusPips, drawToken, drawTokenShadow, drawUnitBars, roundRect } from './unitArt';
-import { PROP_SPECS, type PropSprite, type Skin } from './skin';
+import { PROP_SPECS, type PropSprite, type Skin, type SkinImage, imageSize } from './skin';
 
 /** 純 UI 層的暫態（選取、hover、預覽），與核心狀態分離 */
 export interface ViewState {
@@ -48,6 +48,12 @@ export interface ViewState {
   winner: Victory | null;
 }
 
+/** 桌遊風的棋盤：地形板之間的縫（地圖像素寬）、縫的顏色、地形板側面的木頭色 */
+const TILE_GAP = 1.5;
+const BOARD_GAP = '#24180e';
+const BOARD_SIDE = '#9a6a3c';
+const WATERY_SIDES = new Set(['water', 'sewage']);
+
 /** 某格的地面疊加層：(sx, sy) 為該格左上角的地圖像素座標，已套用該格高度的地面矩陣 */
 type GroundLayer = (p: Pos, key: string, sx: number, sy: number) => void;
 
@@ -62,7 +68,7 @@ interface PlacedUnit {
   /** 上下跳動量 */
   lift: number;
   r: number;
-  portrait: HTMLImageElement | null;
+  portrait: SkinImage | null;
 }
 
 export class CanvasRenderer {
@@ -221,7 +227,7 @@ export class CanvasRenderer {
       if (!isVisible(p)) return;
       const tile = state.map.tiles[p.y][p.x];
       const windLevel = tile.wind ? effectiveWindAt(state, p, { perspective })?.level : undefined;
-      drawTerrainAnim(ctx, tile, p.x, p.y, ts, sx, sy, t, this.maxObstacleHp, windLevel);
+      drawTerrainAnim(ctx, tile, p.x, p.y, ts, sx, sy, t, windLevel);
     });
 
     // ── 部署區（陣營色淡染＋虛線外框） ──
@@ -431,7 +437,7 @@ export class CanvasRenderer {
       const tx = Math.max(0, Math.min(state.map.width - 1, Math.round(d.x)));
       const ty = Math.max(0, Math.min(state.map.height - 1, Math.round(d.y)));
       const c = cam.project(d.x + 0.5, d.y + 0.5, cam.heightAt(tx, ty));
-      const r = ts * 0.34;
+      const r = this.figureRadius(u.classId);
       const seed = (parseInt(u.id.replace(/\D/g, ''), 10) || 0) * 1.7;
       const bob = d.moving ? Math.abs(Math.sin(t * 18)) * ts * 0.08 : Math.sin(t * 2.2 + seed) * ts * 0.02 + (u.id === currentId ? ts * 0.03 : 0);
       const placed = this.placeFigure(u, d, c.x, c.y, bob, r);
@@ -446,6 +452,7 @@ export class CanvasRenderer {
     // ── 逐格由後往前 ──
     const vd = cam.viewDims();
     const drawn: PlacedUnit[] = [];
+    const damagedObstacles: { p: Pos; damage: number }[] = [];
     for (let diag = 0; diag <= vd.w + vd.h - 2; diag++) {
       for (let vx = Math.max(0, diag - vd.h + 1); vx < vd.w && vx <= diag; vx++) {
         const p = cam.tileAtView(vx, diag - vx);
@@ -459,9 +466,14 @@ export class CanvasRenderer {
         this.drawSides(p, h, this.sideColor(shown, key, visible, explored));
 
         this.ground(h);
-        // 多貼半像素，避免相鄰格子仿射後出現細縫
+        // 桌遊風：每格是一塊地形板，板與板之間露出深色的棋盤縫
         const k = this.cacheScale;
-        ctx.drawImage(cache, sx * k, sy * k, ts * k, ts * k, sx - 0.5, sy - 0.5, ts + 1, ts + 1);
+        ctx.fillStyle = BOARD_GAP;
+        ctx.fillRect(sx - 0.5, sy - 0.5, ts + 1, ts + 1);
+        ctx.drawImage(cache, sx * k, sy * k, ts * k, ts * k, sx + TILE_GAP, sy + TILE_GAP, ts - TILE_GAP * 2, ts - TILE_GAP * 2);
+        ctx.strokeStyle = 'rgba(0,0,0,0.16)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(sx + TILE_GAP + 1, sy + TILE_GAP + 1, ts - TILE_GAP * 2 - 2, ts - TILE_GAP * 2 - 2);
         for (const layer of layers) layer(p, key, sx, sy);
         const units = unitsByTile.get(key);
         for (const pu of units ?? []) if (pu.u.id === currentId) this.drawActiveRing((pu.d.x + 0.5) * ts, (pu.d.y + 0.5) * ts, pu.r, t);
@@ -470,7 +482,13 @@ export class CanvasRenderer {
         // 立起來的道具；未探索的格子不畫（地形本身也還不知道）
         if (!shown.fortress && (!visible || !explored || visible.has(key) || explored.has(key))) {
           const prop = this.skin.prop(shown.terrainId);
-          if (prop) this.drawProp(prop, cam.tileCenter(p), !isVisible(p));
+          if (prop) {
+            // 障礙物受損：看得見時才顯示（記憶中的狀態不更新）
+            const hp = isVisible(p) ? state.map.tiles[p.y][p.x].obstacleHp : undefined;
+            const damage = shown.terrainId === 'obstacle' && hp !== undefined ? Math.max(0, 1 - hp / this.maxObstacleHp) : 0;
+            this.drawProp(prop, cam.tileCenter(p), !isVisible(p), damage, p);
+            if (damage > 0) damagedObstacles.push({ p, damage });
+          }
         }
         if (key === objectiveKey) {
           const c = cam.tileCenter(p);
@@ -483,6 +501,16 @@ export class CanvasRenderer {
       }
     }
 
+    // 點擊判定：後畫的在前面，由前往後找點到的棋子（點到的是它實際所在的格子）
+    cam.pickFigure = (ux, uy) => {
+      for (let i = drawn.length - 1; i >= 0; i--) {
+        const pu = drawn[i];
+        const half = pu.portrait ? pu.r * 0.85 : pu.r;
+        if (ux >= pu.cx - half && ux <= pu.cx + half && uy >= pu.top && uy <= pu.baseY) return { ...pu.u.pos };
+      }
+      return null;
+    };
+
     // ── 最上層：行動者箭頭與標籤（不被前方的棋子或高地擋住） ──
     this.upright();
     for (const pu of drawn) this.drawUnitMarks(state, pu, currentId, t);
@@ -490,6 +518,7 @@ export class CanvasRenderer {
       this.drawStepCosts(pathInfo.path, reachable);
       this.drawPathLabel(pathInfo.label.pos, pathInfo.label.remaining, pathInfo.label.warns);
     }
+    for (const { p, damage } of damagedObstacles) this.drawHpBar(cam.tileCenter(p), ts * 0.9, 1 - damage, '#c9b08a');
     for (const f of state.fortresses) {
       for (const w of f.walls) if (w.hp < f.wallHp && isVisible(w.pos)) this.drawWallHp(w, f.wallHp);
       if (isVisible(f.center)) this.drawFortressLabel(f);
@@ -499,7 +528,7 @@ export class CanvasRenderer {
     for (const g of this.fx.ghosts) {
       if (!isVisible(g.pos)) continue;
       const c = cam.tileCenter(g.pos);
-      const r = ts * 0.34;
+      const r = this.figureRadius(g.classId);
       const portrait = this.skin.portrait(g.classId);
       if (g.age < g.delay) {
         // 尚未命中：保持原樣
@@ -520,7 +549,7 @@ export class CanvasRenderer {
     // 射向迷霧中目標的不畫，否則飛行終點會洩漏敵人位置
     for (const p of this.fx.projectiles) if (isVisible(p.to)) this.drawProjectile(p.from, p.to, p.age / p.life, p.kind, p.color);
 
-    // ── 粒子（座標是格座標，投影到所在格的高度） ──
+    // ── 粒子：有 anchor 的是從該點往上噴的（座標相對 anchor 以畫面方向計），沒有的是沿地面飄的（如風） ──
     const heightUnder = (x: number, y: number) => {
       const tx = Math.floor(x);
       const ty = Math.floor(y);
@@ -529,11 +558,21 @@ export class CanvasRenderer {
     for (const p of this.fx.particles) {
       if (p.age < p.delay || !isVisibleAt(p.x, p.y)) continue;
       const k = (p.age - p.delay) / p.life;
-      const c = cam.project(p.x, p.y, heightUnder(p.x, p.y));
+      let px: number;
+      let py: number;
+      if (p.anchor) {
+        const c = cam.project(p.anchor.x, p.anchor.y, heightUnder(p.anchor.x, p.anchor.y));
+        px = c.x + (p.x - p.anchor.x) * ts;
+        py = c.y - ts * 0.35 + (p.y - p.anchor.y) * ts;
+      } else {
+        const c = cam.project(p.x, p.y, heightUnder(p.x, p.y));
+        px = c.x;
+        py = c.y - ts * 0.3;
+      }
       ctx.globalAlpha = Math.max(0, 1 - k);
       ctx.fillStyle = p.color;
       ctx.beginPath();
-      ctx.arc(c.x, c.y - ts * 0.3, p.size * ts * (1 - k * 0.5), 0, Math.PI * 2);
+      ctx.arc(px, py, p.size * ts * (1 - k * 0.5), 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -627,6 +666,11 @@ export class CanvasRenderer {
     }
   }
 
+  /** 立牌比圓形棋子窄，放大一點才看得清楚卡面上的人物 */
+  private figureRadius(classId: string | undefined): number {
+    return TS * (this.skin.portrait(classId) ? 0.42 : 0.34);
+  }
+
   /** 棋子在畫面上的外框：有立繪是立牌，沒有就是圓形棋子 */
   private placeFigure(u: Unit, d: PlacedUnit['d'], cx: number, baseY: number, lift: number, r: number): PlacedUnit {
     const portrait = this.skin.portrait(u.classId);
@@ -638,19 +682,49 @@ export class CanvasRenderer {
     return { u, d, cx, baseY, lift, r, portrait, top: center - r, barY: center + r * 1.05 };
   }
 
-  private drawFigure(cx: number, baseY: number, lift: number, r: number, portrait: HTMLImageElement | null, o: TokenOptions): void {
+  private drawFigure(cx: number, baseY: number, lift: number, r: number, portrait: SkinImage | null, o: TokenOptions): void {
     if (portrait) drawStandee(this.ctx, cx, baseY - lift, r, portrait, o);
     else drawToken(this.ctx, cx, baseY - r * 0.9 - lift, r, o);
   }
 
-  /** 立起來的道具圖片，落腳點對齊格子頂面中心；記憶中的格子去飽和並壓暗 */
-  private drawProp(prop: PropSprite, at: { x: number; y: number }, remembered: boolean): void {
+  /** 立起來的道具圖片，落腳點對齊格子頂面中心；記憶中的格子去飽和並壓暗，受損越重裂痕越多 */
+  private drawProp(prop: PropSprite, at: { x: number; y: number }, remembered: boolean, damage: number, p: Pos): void {
     const { ctx } = this;
     const w = prop.width;
-    const h = (w * prop.img.naturalHeight) / prop.img.naturalWidth;
+    const size = imageSize(prop.img);
+    const h = (w * size.h) / size.w;
+    const top = at.y - h * prop.anchorY;
     if (remembered) ctx.filter = 'grayscale(0.85) brightness(0.55)';
-    ctx.drawImage(prop.img, at.x - w / 2, at.y - h * prop.anchorY, w, h);
+    ctx.drawImage(prop.img, at.x - w / 2, top, w, h);
     ctx.filter = 'none';
+    if (damage <= 0) return;
+    const cracks = Math.ceil(damage * 4);
+    ctx.strokeStyle = 'rgba(30,26,20,0.85)';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < cracks; i++) {
+      let cx = at.x + (hash2(p.x, p.y, i + 60) - 0.5) * w * 0.4;
+      let cy = at.y - (at.y - top) * (0.3 + 0.4 * hash2(p.x, p.y, i + 70));
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      for (let k = 0; k < 3; k++) {
+        cx += (hash2(p.x, p.y, i * 10 + k + 80) - 0.5) * w * 0.18;
+        cy += hash2(p.x, p.y, i * 10 + k + 90) * h * 0.12;
+        ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+    }
+  }
+
+  /** 物件頭上的小生命條（U 座標，at 為格子頂面中心） */
+  private drawHpBar(at: { x: number; y: number }, lift: number, ratio: number, color: string): void {
+    const { ctx } = this;
+    const bw = TS * 0.6;
+    const x = at.x - bw / 2;
+    const y = at.y - lift;
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(x - 1, y - 1, bw + 2, 6);
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, bw * ratio, 4);
   }
 
   // ── 地塊 ────────────────────────────────────────
@@ -690,7 +764,8 @@ export class CanvasRenderer {
   private sideColor(tile: TileState, key: string, visible: Set<string> | null, explored: Map<string, TileState> | null): string {
     if (visible && explored && !visible.has(key)) return explored.has(key) ? '#4a4d52' : '#0c111b';
     if (tile.fortress?.wall) return '#8a8f98';
-    return TERRAIN_BASE_COLORS[tile.terrainId] ?? '#6b6f72';
+    // 桌遊風：地形板的側面是木頭，水邊帶一點地形色
+    return WATERY_SIDES.has(tile.terrainId) ? '#5a6f7a' : BOARD_SIDE;
   }
 
   // ── 地面疊加層（地圖像素座標，已套用該格的地面矩陣） ──

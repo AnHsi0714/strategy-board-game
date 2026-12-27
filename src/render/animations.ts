@@ -25,6 +25,8 @@ export interface FloatText {
 export interface Particle {
   x: number;
   y: number;
+  /** 往上噴的粒子的產生點（格座標）：x、y 相對它的位移以畫面方向繪製；沒有＝沿地面飄 */
+  anchor?: { x: number; y: number };
   vx: number;
   vy: number;
   gravity: number;
@@ -171,6 +173,7 @@ export class FxLayer {
         this.particles.push({
           x: unit.pos.x + 0.5 + (Math.random() - 0.5) * 0.6,
           y: unit.pos.y + 0.7,
+          anchor: { x: unit.pos.x + 0.5, y: unit.pos.y + 0.7 },
           vx: (Math.random() - 0.5) * 0.3,
           vy: -0.8 - Math.random() * 1.2,
           gravity: 0,
@@ -376,6 +379,7 @@ export class FxLayer {
       this.particles.push({
         x: pos.x + 0.5,
         y: pos.y + 0.5,
+        anchor: { x: pos.x + 0.5, y: pos.y + 0.5 },
         vx: Math.cos(a) * v * 0.5,
         vy: Math.sin(a) * v * 0.5 - 0.8,
         gravity,

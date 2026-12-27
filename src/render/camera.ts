@@ -37,6 +37,8 @@ export class Camera {
   viewH = 0;
   /** 每格顯示的高度（渲染器每幀依目前視角設定，點擊判定與繪製才會一致） */
   heightAt: (x: number, y: number) => number = () => 0;
+  /** 點到立起來的棋子時回傳它所在的格子（渲染器每幀設定）；棋子會蓋住後方的格子，點棋子身上要選到棋子 */
+  pickFigure: (ux: number, uy: number) => Pos | null = () => null;
   private mapW = 0;
   private mapH = 0;
 
@@ -142,12 +144,14 @@ export class Camera {
   }
 
   /**
-   * 螢幕座標 → 格子。由前往後找，命中格子頂面或高地側面就算，
+   * 螢幕座標 → 格子。先看是否點在棋子身上，再由前往後找，命中格子頂面或高地側面就算，
    * 高地擋住後方時點到的是前面那格（和畫面一致）。地圖外回傳 null。
    */
   screenToTile(px: number, py: number): Pos | null {
     const ux = (px - this.offsetX) / this.zoom;
     const uy = (py - this.offsetY) / this.zoom;
+    const figure = this.pickFigure(ux, uy);
+    if (figure) return figure;
     const { w, h } = this.viewDims();
     for (let s = w + h - 2; s >= 0; s--) {
       for (let vx = Math.min(w - 1, s); vx >= 0 && s - vx < h; vx--) {
