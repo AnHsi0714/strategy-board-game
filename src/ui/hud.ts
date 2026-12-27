@@ -1,5 +1,6 @@
 // HUD（HTML 疊層）：棋盤上方的行動順序條、輪次、目前/選取單位卡（血量·護盾·能量條、屬性）、
-// 技能列（主動技可點擊）、hover 格子資訊、地形圖例（程序化縮圖）、操作按鈕。
+// 技能與戰場技能的圖示格（主動技可點擊）、裝備與可收合的商店、hover 格子資訊、收在「更多資訊」裡的地形圖例與操作說明。
+// 版面只放圖示與數字，名稱、說明與不能用的原因放進提示框（tooltip.ts）。
 
 import type { Pos } from '../core/grid';
 import { DIR_VECTORS, add, inBounds, posKey } from '../core/grid';
@@ -24,6 +25,8 @@ import { TEAM_NAMES, unitPortrait } from '../render/unitArt';
 import { itemsPanelHtml } from './shop';
 import { modeStatusHtml } from './modeStatus';
 import type { Victory } from '../core/modes/mode';
+import type { Skin } from '../render/skin';
+import { initTooltips, tipAttr, tipSource } from './tooltip';
 import { version } from '../../package.json';
 
 export interface HudCallbacks {
@@ -76,9 +79,11 @@ export interface TileView {
 function moveCalcHtml(unit: Unit, info: ReturnType<typeof moveBreakdown>): string {
   const mult = info.pct ? ` × ${(1 + info.pct / 100).toFixed(2).replace(/\.?0+$/, '')}` : '';
   const sources = [`基礎 ${unit.base.speed}`, ...info.factors.map((f) => `${f.label} ${f.amount}`)].join('、');
-  return `<div class="move-calc" title="每回合開始時以速度算出移動點；每走一格基本耗 1 點，風、水流、爬坡與搬運另計，不足一步的零頭作廢">
-      本回合移動點：速度 ${info.speed} ÷ 10${mult} ＝ ${info.points.toFixed(1)}<small>（${sources}）</small>
-    </div>`;
+  return tipBody(
+    '本回合移動點',
+    `速度 ${info.speed} ÷ 10${mult} ＝ ${info.points.toFixed(1)}（${sources}）`,
+    '每回合開始時以速度算出移動點；每走一格基本耗 1 點，風、水流、爬坡與搬運另計，不足一步的零頭作廢。',
+  );
 }
 
 /** 格子資訊描述，例如「平地　三級北風」「雪地（2 級）」「障礙物（生命 50）」 */
@@ -126,14 +131,21 @@ export function describeTile(state: GameState, pos: Pos, view: TileView = {}): s
   return parts.join('　');
 }
 
-function bar(cls: string, value: number, max: number, label: string, extra = ''): string {
+/** 一列數值條：圖示＋條＋數字（數字印在紙面上而不是彩色條上，對比才夠） */
+function meter(cls: string, label: string, value: number, max: number, valueText: string, tip: string): string {
   const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
   return `
-    <div class="bar ${cls}">
-      <div class="bar-fill" style="width:${pct.toFixed(1)}%"></div>
-      ${extra}
-      <span class="bar-label">${label}</span>
+    <div class="meter meter-${cls}" ${tipAttr(tip)}>
+      <i class="ico ico-${cls}" aria-hidden="true"></i>
+      <span class="sr-only">${label}</span>
+      <div class="bar" aria-hidden="true"><div class="bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
+      <span class="meter-val">${valueText}</span>
     </div>`;
+}
+
+/** 可聚焦、附說明提示的小標籤（狀態、種族效果、隊長、移動點） */
+function tipChip(cls: string, label: string, tipId: string, tipHtml: string): string {
+  return `<span class="chip ${cls}" tabindex="0" aria-describedby="${tipId}">${label}</span>${tipSource(tipId, tipHtml)}`;
 }
 
 function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
@@ -142,74 +154,115 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
   const portrait = unitPortrait(unit.owner, unit.classId, unit.name.charAt(0), 56);
   const move =
     frame.movePointsLeft !== null
-      ? `<span class="chip chip-move">移動點 ${frame.movePointsLeft.toFixed(1)}${frame.moveInfo ? ` / ${frame.moveInfo.points.toFixed(1)}` : ''}</span>`
+      ? tipChip(
+          'chip-move',
+          `移動 ${frame.movePointsLeft.toFixed(1)}${frame.moveInfo ? ` / ${frame.moveInfo.points.toFixed(1)}` : ''}`,
+          'tip-move',
+          frame.moveInfo ? moveCalcHtml(unit, frame.moveInfo) : '本回合剩餘的移動點',
+        )
       : '';
-  const moveCalc = frame.moveInfo ? moveCalcHtml(unit, frame.moveInfo) : '';
   const aquatic = isAquatic(unit);
   const raceNames = unit.races.map((r) => raceDef(r)?.name ?? r).join('・');
   const raceChip = raceNames || aquatic ? `<span class="chip chip-race">${raceNames}${aquatic ? '・適水' : ''}</span>` : '';
   const comboChip = raceCombosOf(state, unit)
-    .map((combo) => `<span class="chip chip-buff" title="${combo.description}">${combo.name}</span>`)
+    .map((combo, i) => tipChip('chip-buff', combo.name, `tip-combo-${i}`, combo.description))
     .join('');
   const statusChips = unit.statuses
-    .map((s) => {
-      const def = statusDef(s.id);
-      const left = s.duration > 0 ? ` ${s.duration} ${def.tick ? '回合' : '輪'}` : '';
-      const { stacking } = def;
-      const stacks = stacking ? ` ${s.stacks ?? 1} 層` : '';
-      return `<span class="chip chip-${def.kind}" title="${def.description}">${def.name}${stacks}${left}</span>`;
+    .map((st, i) => {
+      const def = statusDef(st.id);
+      const left = st.duration > 0 ? ` ${st.duration} ${def.tick ? '回合' : '輪'}` : '';
+      const stacks = def.stacking ? ` ${st.stacks ?? 1} 層` : '';
+      return tipChip(`chip-${def.kind}`, `${def.name}${stacks}${left}`, `tip-status-${i}`, def.description);
     })
     .join('');
   const leaderChip =
     unit.leaderEffect && unit.owner !== 'neutral' && state.leaders[unit.owner] === unit.id
-      ? `<span class="chip chip-buff" title="${unit.leaderEffect.description}">隊長</span>`
+      ? tipChip('chip-buff', '隊長', 'tip-leader', unit.leaderEffect.description)
       : '';
-  const costText = unit.attackCost > 0 ? `（普攻 −${unit.attackCost}）` : '';
   const drown = unit.drownCount > 0 ? `<span class="chip chip-warn">落水 ${unit.drownCount}/${state.config.drownDeathCount}</span>` : '';
   const inWater =
-    isWater(tileAt(state, unit.pos)) && !aquatic
-      ? '<span class="chip chip-warn">在水中！本輪結束將落水</span>'
-      : '';
+    isWater(tileAt(state, unit.pos)) && !aquatic ? '<span class="chip chip-warn">在水中！本輪結束將落水</span>' : '';
+  const stat = (cls: string, name: string, value: number) =>
+    `<span ${tipAttr(name)}><i class="ico ico-${cls}" aria-hidden="true"></i><span class="sr-only">${name}</span>${value}</span>`;
+  const attackCost = unit.attackCost > 0 ? `，普攻消耗 ${unit.attackCost}` : '';
   return `
-    <div class="unit-head team-${unit.owner}">
+    <div class="unit-head">
       <img class="portrait" src="${portrait}" alt="" />
       <div class="unit-title">
-        <strong>${unit.name}</strong>
-        <span class="team-tag team-${unit.owner}">${TEAM_NAMES[unit.owner]}</span>
-        <div class="chips">${leaderChip}${raceChip}${comboChip}${move}${statusChips}${drown}${inWater}</div>
+        <div class="unit-name"><strong>${unit.name}</strong><span class="team-tag team-${unit.owner}">${TEAM_NAMES[unit.owner]}</span></div>
+        <div class="chips">${move}${leaderChip}${raceChip}${comboChip}${statusChips}${drown}${inWater}</div>
       </div>
     </div>
-    ${moveCalc}
-    ${bar('bar-hp', unit.hp, s.maxHp, `生命 ${unit.hp} / ${s.maxHp}`)}
-    ${bar('bar-shield', unit.pShield + unit.mShield, shieldMax, `物盾 ${unit.pShield}　魔盾 ${unit.mShield}`)}
-    ${s.maxEnergy > 0 ? bar('bar-energy', unit.energy, s.maxEnergy, `能量 ${unit.energy} / ${s.maxEnergy}${costText}`) : ''}
+    <div class="meters">
+      ${meter('hp', '生命', unit.hp, s.maxHp, `${unit.hp} / ${s.maxHp}`, '生命')}
+      ${meter('shield', '護盾', unit.pShield + unit.mShield, shieldMax, `${unit.pShield}｜${unit.mShield}`, `物理護盾 ${unit.pShield}・魔法護盾 ${unit.mShield}`)}
+      ${s.maxEnergy > 0 ? meter('energy', '能量', unit.energy, s.maxEnergy, `${unit.energy} / ${s.maxEnergy}`, `能量${attackCost}`) : ''}
+    </div>
     <div class="stat-grid">
-      <span title="物理攻擊"><i class="ico ico-patk"></i>${s.pAtk}</span>
-      <span title="魔法攻擊"><i class="ico ico-matk"></i>${s.mAtk}</span>
-      <span title="攻擊射程"><i class="ico ico-range"></i>${s.atkRange}</span>
-      <span title="物理防禦"><i class="ico ico-pdef"></i>${s.pDef}</span>
-      <span title="魔法防禦"><i class="ico ico-mdef"></i>${s.mDef}</span>
-      <span title="速度"><i class="ico ico-speed"></i>${s.speed}</span>
-      <span title="視野"><i class="ico ico-vision"></i>${s.vision}</span>
-      <span title="金幣"><i class="ico ico-gold"></i>${unit.gold}</span>
+      ${stat('patk', '物理攻擊', s.pAtk)}${stat('matk', '魔法攻擊', s.mAtk)}${stat('range', '攻擊射程', s.atkRange)}${stat('pdef', '物理防禦', s.pDef)}
+      ${stat('mdef', '魔法防禦', s.mDef)}${stat('speed', '速度', s.speed)}${stat('vision', '視野', s.vision)}${stat('gold', '金幣', unit.gold)}
     </div>`;
 }
 
+/** 方形圖示按鈕或格子：圖示上疊消耗、冷卻與剩餘次數，名稱與說明放進提示框 */
+interface IconTile {
+  img: string;
+  label: string;
+  tipId: string;
+  tipHtml: string;
+  /** 按鈕要帶的 data 屬性（例如 data-skill="fireball"）；省略＝不可操作的被動技 */
+  data?: string;
+  blocked?: string | null;
+  pending?: boolean;
+  cls?: string;
+  cost?: string;
+  cd?: number;
+  charges?: number;
+}
+
+function iconTileHtml(t: IconTile): string {
+  const overlays = [
+    t.cost ? `<span class="icon-cost" aria-hidden="true">${t.cost}</span>` : '',
+    t.charges !== undefined ? `<span class="icon-charges" aria-hidden="true">×${t.charges}</span>` : '',
+    t.cd ? `<span class="icon-cd" aria-hidden="true">${t.cd}</span>` : '',
+  ].join('');
+  const img = `<img src="${t.img}" alt="" />`;
+  const cls = `icon-tile${t.cls ? ` ${t.cls}` : ''}${t.pending ? ' pending' : ''}`;
+  const tip = tipSource(t.tipId, t.tipHtml);
+  if (t.data === undefined) {
+    return `<span class="${cls}" tabindex="0" role="img" aria-label="${t.label}" aria-describedby="${t.tipId}">${img}${overlays}</span>${tip}`;
+  }
+  // 不能用時用 aria-disabled 而不是 disabled：仍可聚焦、滑鼠移上去仍看得到原因
+  return `<button type="button" class="${cls}" ${t.data} aria-label="${t.label}" aria-describedby="${t.tipId}"
+      aria-pressed="${t.pending ? 'true' : 'false'}"${t.blocked ? ' aria-disabled="true"' : ''}>${img}${overlays}</button>${tip}`;
+}
+
+function tipBody(name: string, meta: string, desc: string, blocked?: string | null): string {
+  return `<strong>${name}</strong>${meta ? `<small>${meta}</small>` : ''}<p>${desc}</p>${blocked ? `<p class="tip-warn">${blocked}</p>` : ''}`;
+}
+
 /** 目前行動角色配備的戰場技能；雙方都有「插入我的回合」按鈕（另一方按下後先換手，配備與否不洩漏） */
-function fieldPanelHtml(state: GameState, current: Unit, pending: boolean): string {
-  const interrupt = (['A', 'B'] satisfies PlayerId[])
-    .map((p) => `<button class="field-interrupt" data-interrupt="${p}">${TEAM_NAMES[p]}：插入「我的回合」</button>`)
-    .join('');
+function fieldPanelHtml(state: GameState, current: Unit, pending: boolean, skin: Skin): string {
+  const interrupt = `<div class="interrupt-row">${(['A', 'B'] satisfies PlayerId[])
+    .map((p) => `<button type="button" class="field-interrupt" data-interrupt="${p}" aria-describedby="tip-interrupt">${TEAM_NAMES[p]}：我的回合</button>`)
+    .join('')}</div>${tipSource('tip-interrupt', tipBody('插入「我的回合」', '任一方隨時可按，按下後先換手', fieldSkillText(state.config, 'interrupt')))}`;
   const fs = current.fieldSkill;
   if (!fs) return `<div class="empty">${current.name}沒有配備戰場技能</div>${interrupt}`;
   const def = fieldSkillDef(fs.id);
   const blocked = fieldSkillBlockReason(state, current);
-  return `
-    <button class="skill-btn${pending ? ' pending' : ''}" data-field ${blocked ? 'disabled' : ''} title="${blocked ?? ''}">
-      <span class="skill-name">${def.name}<small>${fieldSkillLimitText(state, fs)}</small></span>
-      <span class="skill-desc">${fieldSkillText(state.config, fs.id)}</span>
-    </button>
-    ${interrupt}`;
+  const limit = fieldSkillLimitText(state, fs);
+  const tile = iconTileHtml({
+    img: skin.icon('field', fs.id),
+    label: def.name,
+    tipId: 'tip-field',
+    tipHtml: tipBody(def.name, limit, fieldSkillText(state.config, fs.id), blocked),
+    data: 'data-field',
+    blocked,
+    pending,
+    cd: fs.charges === undefined ? fs.cd : 0,
+    charges: fs.charges,
+  });
+  return `<div class="field-row">${tile}<span class="field-name">${def.name}<small>${limit}</small></span></div>${interrupt}`;
 }
 
 /** 次數制顯示剩餘次數；CD 制顯示冷卻中的剩餘回合或 CD 值 */
@@ -218,48 +271,59 @@ function fieldSkillLimitText(state: GameState, fs: FieldSkillState): string {
   return fs.cd > 0 ? `冷卻 ${fs.cd}` : `CD ${fieldSkillCooldown(state.config, fs.id) ?? 0}`;
 }
 
-function skillListHtml(state: GameState, unit: Unit, frame: HudFrame): string {
+function skillListHtml(state: GameState, unit: Unit, frame: HudFrame, skin: Skin): string {
   if (unit.skills.length === 0 && unit.passiveIds.length === 0) {
     return `<div class="empty">${unit.creep ? '野怪沒有技能' : '此角色尚無技能'}</div>`;
   }
-  const passiveRow = (id: string, cd = 0) => {
+  const passiveTile = (id: string, key: string, cd = 0) => {
     const def = skillDef(id);
     const maxCd = def.kind === 'passive' ? def.cd : undefined;
-    const cdText = cd > 0 ? `・冷卻 ${cd}` : maxCd ? `・CD ${maxCd}` : '';
-    return `
-      <div class="skill-passive">
-        <span class="skill-name">◇ ${def.name}<small>被動${cdText}</small></span>
-        <span class="skill-desc">${def.description}</span>
-      </div>`;
+    const meta = ['被動', cd > 0 ? `冷卻 ${cd}` : maxCd ? `CD ${maxCd}` : ''].filter(Boolean).join('・');
+    return iconTileHtml({
+      img: skin.icon('skill', id),
+      label: `${def.name}（被動）`,
+      tipId: `tip-skill-${key}`,
+      tipHtml: tipBody(def.name, meta, def.description),
+      cls: 'passive',
+      cd,
+    });
   };
-  const rows = unit.skills.map((inst) => {
+  const tiles = unit.skills.map((inst, i) => {
     const def = skillDef(inst.skillId);
-    if (def.kind === 'passive') return passiveRow(inst.skillId, inst.cd);
+    if (def.kind === 'passive') return passiveTile(inst.skillId, `s${i}`, inst.cd);
     const cost = skillCost(state, unit, def);
     const costText = [cost.energy > 0 || cost.hp === 0 ? `⚡${cost.energy}` : '', cost.hp > 0 ? `♡${cost.hp}` : ''].filter(Boolean).join(' ');
-    const info: string[] = [`<span class="cost">${costText}</span>`];
-    info.push(inst.cd > 0 ? `<span class="cd on">冷卻 ${inst.cd}</span>` : `<span class="cd">CD ${def.cd}</span>`);
-    if (inst.chargesLeft !== undefined) info.push(`剩 ${inst.chargesLeft} 次`);
-
-    const blocked = castBlockReason(state, unit, inst.skillId);
-    const pending = frame.pendingSkillId === inst.skillId;
-    const usable = frame.canAct;
-    return `
-      <button class="skill-btn${pending ? ' pending' : ''}${def.isUltimate ? ' ult' : ''}" data-skill="${inst.skillId}"
-        ${usable && !blocked ? '' : 'disabled'} title="${blocked ?? ''}">
-        <span class="skill-name">${def.name}${def.isUltimate ? '<small>大招</small>' : ''}</span>
-        <span class="skill-info">${info.join('')}</span>
-        <span class="skill-desc">${def.description}</span>
-      </button>`;
+    const meta = [def.isUltimate ? '大招' : '主動', costText, inst.cd > 0 ? `冷卻 ${inst.cd}` : `CD ${def.cd}`, inst.chargesLeft !== undefined ? `剩 ${inst.chargesLeft} 次` : '']
+      .filter(Boolean)
+      .join('・');
+    const blocked = frame.canAct ? castBlockReason(state, unit, inst.skillId) : '不是這名角色的回合';
+    return iconTileHtml({
+      img: skin.icon('skill', inst.skillId),
+      label: def.name,
+      tipId: `tip-skill-s${i}`,
+      tipHtml: tipBody(def.name, meta, def.description, blocked),
+      data: `data-skill="${inst.skillId}"`,
+      blocked,
+      pending: frame.pendingSkillId === inst.skillId,
+      cls: def.isUltimate ? 'ult' : undefined,
+      cost: costText,
+      cd: inst.cd,
+      charges: inst.chargesLeft,
+    });
   });
+  const aiming = frame.pendingSkillId
+    ? `<p class="skill-aim">瞄準中：${skillDef(frame.pendingSkillId).name}　點目標施放，<kbd>右鍵</kbd>/<kbd>Esc</kbd> 取消</p>`
+    : '';
   const endStealth =
     frame.movePointsLeft !== null && !frame.winner && isStealthed(unit)
-      ? '<button class="skill-btn" data-end-stealth><span class="skill-name">提前結束隱身</span><span class="skill-desc">不消耗行動</span></button>'
+      ? '<button type="button" class="text-btn" data-end-stealth>提前結束隱身（不消耗行動）</button>'
       : '';
-  return endStealth + unit.passiveIds.map((id) => passiveRow(id)).join('') + rows.join('');
+  const passives = unit.passiveIds.map((id) => passiveTile(id, `p-${id}`)).join('');
+  return `<div class="icon-grid">${passives}${tiles.join('')}</div>${aiming}${endStealth}`;
 }
 
-export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks: HudCallbacks, initialFogOn: boolean): Hud {
+export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks: HudCallbacks, initialFogOn: boolean, skin: Skin): Hud {
+  const tooltips = initTooltips();
   const legendHtml = allTerrains()
     .map(
       (t) => `
@@ -272,52 +336,74 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
   container.innerHTML = `
     <header class="hud-header">
       <h2>戰棋遊戲</h2>
-      <span class="version">v${version}</span>
-      <button class="hud-collapse" id="hud-collapse" aria-expanded="true">收合</button>
+      <button type="button" class="hud-collapse" id="hud-collapse" aria-expanded="true" aria-controls="hud-body">收合</button>
     </header>
     <div class="round-row">
-      <div id="hud-round"></div>
+      <div id="hud-round" aria-live="polite"></div>
       <label class="fog-toggle">
-        <input type="checkbox" id="hud-fog" ${initialFogOn ? 'checked' : ''} />
-        <span class="switch"></span>
+        <input type="checkbox" class="sr-only" id="hud-fog" ${initialFogOn ? 'checked' : ''} />
+        <span class="switch" aria-hidden="true"></span>
         <span id="hud-fog-label"></span>
       </label>
     </div>
-    <div class="hud-body">
+    <div class="hud-body" id="hud-body">
       <div id="hud-mode" class="mode-status"></div>
-      <section class="panel" id="hud-unit"></section>
-      <section class="panel">
-        <h3>技能</h3>
+      <section class="panel" id="hud-unit" aria-label="角色資訊"></section>
+      <section class="panel" aria-labelledby="hud-h-skills">
+        <h3 id="hud-h-skills">技能</h3>
         <div id="hud-skills"></div>
       </section>
-      <section class="panel">
-        <h3>戰場技能</h3>
+      <section class="panel" aria-labelledby="hud-h-field">
+        <h3 id="hud-h-field">戰場技能</h3>
         <div id="hud-field"></div>
       </section>
-      <section class="panel">
-        <h3>裝備</h3>
+      <section class="panel" aria-labelledby="hud-h-items">
+        <div class="panel-head">
+          <h3 id="hud-h-items">裝備</h3>
+          <button type="button" class="panel-toggle" id="hud-shop-toggle" aria-expanded="false" aria-controls="hud-items">商店</button>
+        </div>
         <div id="hud-items"></div>
       </section>
-      <section class="panel">
-        <h3>地形</h3>
-        <div class="legend">${legendHtml}</div>
+      <section class="panel more">
+        <button type="button" class="panel-toggle more-toggle" id="hud-more-toggle" aria-expanded="false" aria-controls="hud-more">更多資訊</button>
+        <div id="hud-more" hidden>
+          <h3>地形</h3>
+          <div class="legend">${legendHtml}</div>
+          <h3>操作</h3>
+          <p class="hint">
+            <kbd>左鍵</kbd> 選取／移動　<kbd>右鍵</kbd> 攻擊（含障礙物）<br>
+            點技能後 <kbd>左鍵</kbd> 目標施放，<kbd>右鍵</kbd>/<kbd>Esc</kbd> 取消<br>
+            <kbd>Q</kbd>/<kbd>E</kbd> 旋轉視角　<kbd>Space</kbd> 結束回合　移到圖示上看說明，<kbd>Esc</kbd> 關閉說明
+          </p>
+          <p class="version">v${version}</p>
+        </div>
       </section>
-      <p class="hint">
-        <kbd>左鍵</kbd> 選取／移動　<kbd>右鍵</kbd> 攻擊（含障礙物）<br>
-        點技能後 <kbd>左鍵</kbd> 目標施放，<kbd>右鍵</kbd>/<kbd>Esc</kbd> 取消
-      </p>
     </div>
-    <div id="hud-tile" class="tile-info"></div>
-    <button id="hud-endturn">結束回合 <kbd>Space</kbd></button>
+    <div id="hud-tile" class="tile-info" aria-live="polite"></div>
+    <button type="button" id="hud-endturn">結束回合 <kbd>Space</kbd></button>
   `;
   const endBtn = container.querySelector<HTMLButtonElement>('#hud-endturn')!;
   endBtn.addEventListener('click', () => callbacks.onEndTurn());
+
+  const toggle = (btn: HTMLButtonElement, onChange: (open: boolean) => void) =>
+    btn.addEventListener('click', () => {
+      const open = btn.getAttribute('aria-expanded') !== 'true';
+      btn.setAttribute('aria-expanded', String(open));
+      onChange(open);
+    });
   // HUD 在畫面下方時（窄螢幕），收合後只留輪次、格子資訊與結束回合，讓出棋盤空間；按鈕只在窄螢幕顯示
   const collapseBtn = container.querySelector<HTMLButtonElement>('#hud-collapse')!;
-  collapseBtn.addEventListener('click', () => {
-    const collapsed = container.classList.toggle('collapsed');
-    collapseBtn.textContent = collapsed ? '展開' : '收合';
-    collapseBtn.setAttribute('aria-expanded', String(!collapsed));
+  toggle(collapseBtn, (open) => {
+    container.classList.toggle('collapsed', !open);
+    collapseBtn.textContent = open ? '收合' : '展開';
+  });
+  const moreEl = container.querySelector<HTMLElement>('#hud-more')!;
+  toggle(container.querySelector<HTMLButtonElement>('#hud-more-toggle')!, (open) => {
+    moreEl.hidden = !open;
+  });
+  let shopOpen = false;
+  toggle(container.querySelector<HTMLButtonElement>('#hud-shop-toggle')!, (open) => {
+    shopOpen = open;
   });
 
   const roundEl = container.querySelector<HTMLElement>('#hud-round')!;
@@ -326,9 +412,15 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
   const skillsEl = container.querySelector<HTMLElement>('#hud-skills')!;
   const itemsEl = container.querySelector<HTMLElement>('#hud-items')!;
   const fieldEl = container.querySelector<HTMLElement>('#hud-field')!;
+  /** 被點的可用按鈕；aria-disabled 的按鈕（不能用，但留著讓人看原因）回傳 null */
+  const usableButton = (e: Event, selector: string): HTMLButtonElement | null => {
+    if (!(e.target instanceof Element)) return null;
+    const btn = e.target.closest<HTMLButtonElement>(selector);
+    return btn && btn.getAttribute('aria-disabled') !== 'true' ? btn : null;
+  };
   fieldEl.addEventListener('click', (e) => {
-    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
-    if (!btn || btn.disabled) return;
+    const btn = usableButton(e, 'button');
+    if (!btn) return;
     if (btn.dataset.field !== undefined) callbacks.onFieldSkill();
     else if (btn.dataset.interrupt === 'A' || btn.dataset.interrupt === 'B') callbacks.onInterrupt(btn.dataset.interrupt);
   });
@@ -347,31 +439,37 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
 
   // 技能按鈕以事件代理處理（每幀可能重建 innerHTML，直接掛按鈕會掉監聽）
   skillsEl.addEventListener('click', (e) => {
-    if ((e.target as HTMLElement).closest('[data-end-stealth]')) {
+    if (usableButton(e, '[data-end-stealth]')) {
       callbacks.onEndStealth();
       return;
     }
-    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-skill]');
-    if (btn && !btn.disabled) callbacks.onSkillClick(btn.dataset.skill!);
+    const btn = usableButton(e, 'button[data-skill]');
+    if (btn?.dataset.skill) callbacks.onSkillClick(btn.dataset.skill);
   });
   itemsEl.addEventListener('click', (e) => {
-    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-buy], button[data-sell]');
-    if (!btn || btn.disabled) return;
+    const btn = usableButton(e, 'button[data-buy], button[data-sell]');
+    if (!btn) return;
     if (btn.dataset.buy !== undefined) callbacks.onBuyItem(btn.dataset.buy);
     else if (btn.dataset.sell !== undefined) callbacks.onSellItem(Number(btn.dataset.sell));
   });
 
   // 每幀重設 innerHTML 會打斷點擊，內容沒變就不動 DOM
   const last = { round: '', mode: '', unit: '', skills: '', items: '', field: '', order: '', tile: '' };
+  let changed = false;
   const setHtml = (el: HTMLElement, key: keyof typeof last, html: string) => {
     if (last[key] !== html) {
+      // 重建內容會換掉有焦點的按鈕；記下它的識別，重建後把焦點還回去，鍵盤操作才不會跳回頁首
+      const focused = document.activeElement instanceof HTMLElement && el.contains(document.activeElement) ? focusKey(document.activeElement) : null;
       el.innerHTML = html;
       last[key] = html;
+      changed = true;
+      if (focused) el.querySelector<HTMLElement>(focused)?.focus();
     }
   };
 
   return {
     update(state, frame) {
+      changed = false;
       const currentId = state.turnQueue.currentUnitId();
       const current = currentId ? unitById(state, currentId) : undefined;
       const roundHtml = frame.winner
@@ -383,7 +481,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
           }`;
       setHtml(roundEl, 'round', roundHtml);
       endBtn.disabled = !!frame.winner;
-      setHtml(fieldEl, 'field', current && !frame.winner ? fieldPanelHtml(state, current, frame.pendingField) : '');
+      setHtml(fieldEl, 'field', current && !frame.winner ? fieldPanelHtml(state, current, frame.pendingField, skin) : '');
 
       // 頂部行動順序條：已行動（淡化）→ 目前 → 未行動（依目前速度即時排序）。
       // 迷霧開啟時以目前行動方的視角只列我方，避免熱座時洩漏敵方速度與順位。
@@ -397,8 +495,10 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
       const turnChip = (u: Unit, cls: string) => {
         const speed = effectiveStats(u, state).speed;
         const img = unitPortrait(u.owner, u.classId, u.name.charAt(0), 40);
-        return `<div class="turn-chip team-${u.owner} ${cls}" title="${u.name}（速度 ${speed}）">
-            <img src="${img}" alt="" /><span class="turn-name">${u.name}</span><span class="turn-speed">${speed}</span></div>`;
+        const stateText = cls === 'done' ? '，已行動' : cls === 'active' ? '，行動中' : '';
+        return `<li class="turn-chip team-${u.owner} ${cls}" ${tipAttr(`${TEAM_NAMES[u.owner]}・${u.name}（速度 ${speed}）`)}>
+            <img src="${img}" alt="" /><span class="turn-name">${u.name}</span><span class="turn-speed" aria-hidden="true">${speed}</span>
+            <span class="sr-only">速度 ${speed}${stateText}</span></li>`;
       };
       const actedIds = state.turnQueue.actedOrder().filter((id) => id !== currentId);
       const actedHtml = toUnits(actedIds).map((u) => turnChip(u, 'done')).join('');
@@ -409,7 +509,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
         orderBar,
         'order',
         `<span class="turn-round">第 ${state.round} 輪<small>行動順序</small></span>
-         <div class="turn-track">${actedHtml}${queueHtml}</div>
+         <ol class="turn-track" aria-label="行動順序">${actedHtml}${queueHtml}</ol>
          ${hideEnemies ? '<span class="turn-fog">迷霧中・僅顯示我方</span>' : ''}`,
       );
 
@@ -436,11 +536,21 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
         setHtml(unitEl, 'unit', '<div class="empty">未選取單位</div>');
         setHtml(skillsEl, 'skills', '');
         setHtml(itemsEl, 'items', '');
-        return;
+      } else {
+        setHtml(unitEl, 'unit', unitCardHtml(state, unit, frame));
+        setHtml(skillsEl, 'skills', skillListHtml(state, unit, frame, skin));
+        setHtml(itemsEl, 'items', itemsPanelHtml(state, unit, frame.movePointsLeft !== null && !frame.winner, skin, shopOpen));
       }
-      setHtml(unitEl, 'unit', unitCardHtml(state, unit, frame));
-      setHtml(skillsEl, 'skills', skillListHtml(state, unit, frame));
-      setHtml(itemsEl, 'items', itemsPanelHtml(state, unit, frame.movePointsLeft !== null && !frame.winner));
+      if (changed) tooltips.refresh();
     },
   };
+}
+
+/** 重建內容後找回同一個按鈕用的選擇器（依 data 屬性或提示框 id） */
+function focusKey(el: HTMLElement): string | null {
+  for (const attr of ['data-skill', 'data-field', 'data-interrupt', 'data-buy', 'data-sell', 'data-end-stealth', 'aria-describedby']) {
+    const v = el.getAttribute(attr);
+    if (v !== null) return `[${attr}="${CSS.escape(v)}"]`;
+  }
+  return null;
 }

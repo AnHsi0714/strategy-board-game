@@ -10,18 +10,18 @@
   <body>
     <div id="app">
       <div id="board-col">
-        <div id="order-bar"></div>
+        <nav id="order-bar" aria-label="行動順序"></nav>
         <div id="board-wrap">
           <div id="board-frame">
-            <canvas id="game"></canvas>
+            <canvas id="game" role="img" aria-label="戰場棋盤（以滑鼠操作；角色、技能與地形資訊見右側面板）"></canvas>
             <div id="rotate-ctl">
-              <button id="rot-left" title="逆時針旋轉視角（Q）">⟲</button>
-              <button id="rot-right" title="順時針旋轉視角（E）">⟳</button>
+              <button type="button" id="rot-left" aria-label="逆時針旋轉視角（Q）" data-tip="逆時針旋轉視角（Q）">⟲</button>
+              <button type="button" id="rot-right" aria-label="順時針旋轉視角（E）" data-tip="順時針旋轉視角（E）">⟳</button>
             </div>
           </div>
         </div>
       </div>
-      <div id="hud"></div>
+      <aside id="hud" aria-label="遊戲資訊"></aside>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

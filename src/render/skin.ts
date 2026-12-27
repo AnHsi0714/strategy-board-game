@@ -1,14 +1,20 @@
 // 素材層：一組風格（skin）的圖片清單、規格與載入。
 // 圖片放在 src/assets/skins/<skinId>/ 底下（規格見該資料夾的 README.md），建置時由 import.meta.glob 列出實際存在的檔案；
-// 沒有圖的格位：立繪與道具改用程式畫的暫代圖（placeholderArt），地面貼圖回傳 null 由渲染器程式繪製，
+// 沒有圖的格位：立繪、道具與 HUD 圖示改用程式畫的暫代圖（placeholderArt），地面貼圖回傳 null 由渲染器程式繪製，
 // 所以圖片可以一張一張補上。
 // 之後換風格（例如像素風）＝新增一個 skin 資料夾並切換 skinId，渲染器不需改動。
 
 import units from '../data/units.json';
-import { placeholderPortrait, placeholderProp } from './placeholderArt';
+import { placeholderIcon, placeholderPortrait, placeholderProp, type IconVariant } from './placeholderArt';
 import creeps from '../data/creeps.json';
+import skills from '../data/skills.json';
+import items from '../data/items.json';
+import fieldSkills from '../data/fieldSkills.json';
 
-export type SlotKind = 'ground' | 'prop' | 'unit';
+export type SlotKind = 'ground' | 'prop' | 'unit' | 'icon';
+
+/** HUD 圖示的分類：技能、裝備、戰場技能 */
+export type IconKind = 'skill' | 'item' | 'field';
 
 export interface SlotSpec {
   kind: SlotKind;
@@ -42,7 +48,17 @@ export const SLOTS: SlotSpec[] = [
   ...Object.entries(PROP_SPECS).map(([id, s]) => ({ kind: 'prop' as const, id, path: `props/${id}`, name: s.name })),
   ...units.map((u) => ({ kind: 'unit' as const, id: u.id, path: `units/${u.id}`, name: u.name })),
   ...creeps.map((c) => ({ kind: 'unit' as const, id: c.id, path: `units/${c.id}`, name: c.name })),
+  ...skills.map((k) => ({ kind: 'icon' as const, id: k.id, path: `icons/skill/${k.id}`, name: k.name })),
+  ...items.map((k) => ({ kind: 'icon' as const, id: k.id, path: `icons/item/${k.id}`, name: k.name })),
+  ...fieldSkills.map((k) => ({ kind: 'icon' as const, id: k.id, path: `icons/field/${k.id}`, name: k.name })),
 ];
+
+function iconVariant(kind: IconKind, id: string): IconVariant {
+  if (kind !== 'skill') return kind;
+  const def = skills.find((k) => k.id === id);
+  if (def?.kind === 'passive') return 'passive';
+  return def && 'isUltimate' in def && def.isUltimate ? 'ultimate' : 'active';
+}
 
 const EXTENSIONS = ['png', 'webp'];
 
@@ -93,6 +109,8 @@ export interface Skin {
   prop(terrainId: string): PropSprite | null;
   /** 立牌上的立繪；沒有外部圖片時是暫代圖，沒有外觀設定的角色回傳 null（改畫圓形棋子） */
   portrait(classId: string | undefined): SkinImage | null;
+  /** HUD 圖示的網址（外部圖片或暫代圖的 data URL） */
+  icon(kind: IconKind, id: string): string;
 }
 
 async function loadImage(url: string, label: string): Promise<HTMLImageElement> {
@@ -115,6 +133,8 @@ export async function loadSkin(skinId: string): Promise<Skin> {
   await Promise.all([...urls].map(async ([path, url]) => images.set(path, await loadImage(url, path))));
   const props = new Map<string, PropSprite | null>();
   const portraits = new Map<string, SkinImage | null>();
+  const icons = new Map<string, string>();
+  const slotNames = new Map(SLOTS.map((s) => [s.path, s.name]));
   return {
     id: skinId,
     ground: (terrainId) => images.get(`ground/${terrainId}`) ?? null,
@@ -130,6 +150,17 @@ export async function loadSkin(skinId: string): Promise<Skin> {
       if (!classId) return null;
       if (!portraits.has(classId)) portraits.set(classId, images.get(`units/${classId}`) ?? placeholderPortrait(classId));
       return portraits.get(classId) ?? null;
+    },
+    icon: (kind, id) => {
+      const path = `icons/${kind}/${id}`;
+      let url = icons.get(path) ?? urls.get(path);
+      if (!url) {
+        const name = slotNames.get(path);
+        if (name === undefined) throw new Error(`沒有這個圖示格位：${path}`);
+        url = placeholderIcon(iconVariant(kind, id), name).toDataURL();
+      }
+      icons.set(path, url);
+      return url;
     },
   };
 }

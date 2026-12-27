@@ -138,3 +138,49 @@ function brickWall(): PlaceholderProp {
   // 落腳點＝方塊底面菱形的中心
   return { img: c, width: W, anchorY: (oy + hh + depth) / H };
 }
+
+/** 圖示的種類：決定暫代圖的底色（外部圖片不受影響） */
+export type IconVariant = 'active' | 'ultimate' | 'passive' | 'item' | 'field';
+
+const ICON_COLORS: Record<IconVariant, string> = {
+  active: '#3c6a94',
+  ultimate: '#6a4596',
+  passive: '#5f6e48',
+  item: '#9a6a14',
+  field: '#2c7268',
+};
+
+export const ICON_SIZE = 96;
+
+/** 方形圖示：厚紙板方塊印上名稱首字；名稱帶括號（例如「提升階段（能量）」）時，括號內首字小字印在右下角區分 */
+export function placeholderIcon(variant: IconVariant, name: string): HTMLCanvasElement {
+  const S = ICON_SIZE;
+  const [c, ctx] = canvas(S, S);
+  const base = ICON_COLORS[variant];
+  const bevel = 6;
+  ctx.fillStyle = shade(base, -45);
+  ctx.fillRect(0, 0, S, S);
+  const g = ctx.createLinearGradient(0, bevel, 0, S - bevel);
+  g.addColorStop(0, shade(base, 30));
+  g.addColorStop(1, shade(base, -15));
+  ctx.fillStyle = g;
+  ctx.fillRect(bevel, bevel, S - bevel * 2, S - bevel * 2);
+  ctx.strokeStyle = 'rgba(255,240,210,0.35)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(bevel + 4, bevel + 4, S - (bevel + 4) * 2, S - (bevel + 4) * 2);
+  const glyph = name.charAt(0);
+  const sub = /（(.)/.exec(name)?.[1];
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `900 ${S * 0.5}px "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif`;
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fillText(glyph, S / 2 + 2, S / 2 + 4);
+  ctx.fillStyle = '#fbf2dc';
+  ctx.fillText(glyph, S / 2, S / 2 + 2);
+  if (sub) {
+    ctx.font = `900 ${S * 0.24}px "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif`;
+    ctx.fillStyle = '#ffe28a';
+    ctx.fillText(sub, S - bevel - 14, S - bevel - 14);
+  }
+  return c;
+}

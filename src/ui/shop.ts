@@ -1,4 +1,4 @@
-// 裝備面板：選取單位的裝備欄（可半價賣出）與商店清單。
+// 裝備面板：選取單位的裝備欄（可半價賣出）與商店清單（按「商店」展開，裝備效果放在提示框）。
 // 只組 HTML；按鈕以 data-buy／data-sell 標記，由 HUD 以事件代理轉成 Command。
 
 import type { GameState } from '../core/state';
@@ -7,6 +7,8 @@ import { shopBlockReason } from '../core/economy';
 import { allItems, itemDef, type ItemDef } from '../core/items';
 import { skillDef, type StatModifiers } from '../core/skills/defs';
 import { creepDef } from '../core/creeps';
+import type { Skin } from '../render/skin';
+import { tipSource } from './tooltip';
 
 const STAT_NAMES: Record<keyof StatModifiers, string> = {
   maxHp: '生命',
@@ -39,33 +41,41 @@ function creepInfoHtml(state: GameState, defId: string): string {
   return `<div class="item-note">中立野怪：不主動攻擊，${counter}。擊殺得 ${bounty} 金幣，陣亡 ${respawn} 輪後在原地重生。</div>`;
 }
 
-/** isTurnOwner：選取的單位就是目前行動者（且尚未分出勝負） */
-export function itemsPanelHtml(state: GameState, unit: Unit, isTurnOwner: boolean): string {
+/** isTurnOwner：選取的單位就是目前行動者（且尚未分出勝負）；shopOpen：商店清單展開 */
+export function itemsPanelHtml(state: GameState, unit: Unit, isTurnOwner: boolean, skin: Skin, shopOpen: boolean): string {
   if (unit.creep) return creepInfoHtml(state, unit.creep.defId);
   const blocked = isTurnOwner ? shopBlockReason(state, unit) : '只能在自己的回合買賣裝備';
   const slots = Array.from({ length: state.config.itemSlots }, (_, i) => {
     const id = unit.items[i];
-    if (id === undefined) return '<div class="item-slot empty">空欄位</div>';
+    if (id === undefined) return '<li class="item-slot empty">空欄位</li>';
     const item = itemDef(id);
     const refund = Math.floor(item.cost * state.config.itemSellRatio);
+    const tipId = `tip-slot-${i}`;
     return `
-      <div class="item-slot" title="${itemEffectText(item)}">
-        <span class="item-name">${item.name}</span>
-        <button class="item-sell" data-sell="${i}" ${blocked ? 'disabled' : ''}>賣出 +${refund}</button>
-      </div>`;
+      <li class="item-slot">
+        <img class="item-icon" src="${skin.icon('item', id)}" alt="" />
+        <span class="item-name" tabindex="0" aria-describedby="${tipId}">${item.name}</span>
+        <button type="button" class="item-sell" data-sell="${i}" aria-label="賣出${item.name}，得 ${refund} 金"
+          ${blocked ? `aria-disabled="true" aria-describedby="tip-shop-blocked"` : ''}>賣 +${refund}</button>
+        ${tipSource(tipId, `<strong>${item.name}</strong><p>${itemEffectText(item)}</p>`)}
+      </li>`;
   }).join('');
+  const blockedTip = blocked ? tipSource('tip-shop-blocked', `<p class="tip-warn">${blocked}</p>`) : '';
+  if (!shopOpen) return `<ul class="item-slots">${slots}</ul>${blockedTip}`;
   const full = unit.items.length >= state.config.itemSlots;
   const shop = blocked
     ? `<div class="item-note">${blocked}</div>`
-    : allItems()
+    : `<div class="icon-grid">${allItems()
         .map((item) => {
           const reason = full ? '裝備欄已滿' : unit.gold < item.cost ? '金幣不足' : '';
+          const tipId = `tip-buy-${item.id}`;
           return `
-            <button class="item-buy" data-buy="${item.id}" ${reason ? 'disabled' : ''} title="${reason}">
-              <span class="item-name">${item.name}</span><span class="item-cost">${item.cost} 金</span>
-              <span class="item-desc">${itemEffectText(item)}</span>
-            </button>`;
+            <button type="button" class="icon-tile item-buy" data-buy="${item.id}" aria-label="買${item.name}，${item.cost} 金"
+              aria-describedby="${tipId}"${reason ? ' aria-disabled="true"' : ''}>
+              <img src="${skin.icon('item', item.id)}" alt="" /><span class="icon-cost" aria-hidden="true">${item.cost}</span>
+            </button>
+            ${tipSource(tipId, `<strong>${item.name}</strong><small>${item.cost} 金</small><p>${itemEffectText(item)}</p>${reason ? `<p class="tip-warn">${reason}</p>` : ''}`)}`;
         })
-        .join('');
-  return `<div class="item-slots">${slots}</div><div class="item-shop">${shop}</div>`;
+        .join('')}</div>`;
+  return `<ul class="item-slots">${slots}</ul>${blockedTip}<div class="item-shop" aria-label="商店">${shop}</div>`;
 }

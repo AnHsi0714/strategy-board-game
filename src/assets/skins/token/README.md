@@ -55,3 +55,86 @@
 | `sewerRat` | 溝鼠（野怪） |
 
 新增角色時，立繪格位會依 `src/data/units.json` 與 `creeps.json` 自動加入，檔名用角色的 `id`。
+
+## HUD 圖示 `icons/<分類>/<ID>.png`
+
+- 方形圖示，建議 128×128，可以不透明；HUD 上約 44–48px 見方，細節不要太碎。
+- 圖上不要放文字與數字：消耗、冷卻、隊伍由 HUD 疊在圖示上。
+- 沒有圖的格位用程式畫的方塊（名稱首字，底色依種類）。
+
+### 技能 `icons/skill/`
+
+| 檔名 | 技能 |
+|---|---|
+| `aquatic` | 適水（被動） |
+| `ironWill` | 堅毅（被動） |
+| `shieldBash` | 盾擊（主動） |
+| `warCry` | 戰吼（主動） |
+| `judgement` | 裁決（大招） |
+| `longShot` | 遠射（被動） |
+| `piercingArrow` | 穿雲箭（主動） |
+| `eagleEye` | 鷹眼（被動） |
+| `arrowRain` | 箭雨（大招） |
+| `soulSiphon` | 奧術汲取（被動） |
+| `fireball` | 火球（主動） |
+| `frostNova` | 冰霜新星（主動） |
+| `meteor` | 隕石（大招） |
+| `tidewalker` | 潮行（被動） |
+| `frostTouch` | 冰封（主動） |
+| `tideLeap` | 躍浪（主動） |
+| `whirlpool` | 漩渦（大招） |
+| `phantomAfterimage` | 烈魂殘影（被動） |
+| `phantomSlash` | 幽魂斬（主動） |
+| `flameRaid` | 靈焰破襲（主動） |
+| `soulseverArray` | 斷魂之陣（大招） |
+| `soulImprint` | 靈魂印記（被動） |
+| `soulBind` | 靈咒束縛（主動） |
+| `soulBurn` | 魂灼（主動） |
+| `berserkShift` | 狂化變形（大招） |
+| `beastBite` | 靈獸撕咬（主動） |
+| `stampede` | 踐踏狂襲（主動） |
+| `precisionAnalysis` | 精密分析（被動） |
+| `frenzyGene` | 狂熱基因（被動） |
+| `burnSelf` | 燃燒自我（主動） |
+| `stokeEnergy` | 提升階段（能量）（主動） |
+| `stokeHp` | 提升階段（生命）（主動） |
+| `axeDrop` | 斧首墜地（大招） |
+| `lightJudgement` | 光之制裁（被動） |
+| `lightBastion` | 光明堡壘（主動） |
+| `divineGaze` | 神光照耀（主動） |
+| `ironclad` | 固若金湯（大招） |
+| `silentHunter` | 無聲獵者（被動） |
+| `shadowProwl` | 暗影潛行（主動） |
+| `silentReap` | 靜噬回旋（主動） |
+| `flameReturn` | 亡焰再臨（被動） |
+| `darkSight` | 黑視通明（被動） |
+| `spiritMist` | 靈霧延滯（主動） |
+| `illuminate` | 靈光一閃（主動） |
+| `visionBurst` | 幻視引爆（大招） |
+
+### 裝備 `icons/item/`
+
+| 檔名 | 裝備 |
+|---|---|
+| `sword` | 鐵劍 |
+| `staff` | 符文法杖 |
+| `mail` | 鎖子甲 |
+| `cloak` | 法抗斗篷 |
+| `boots` | 疾行靴 |
+| `heartstone` | 生命寶石 |
+| `eagleCharm` | 鷹眼護符 |
+| `ironWillBadge` | 堅毅徽章 |
+
+### 戰場技能 `icons/field/`
+
+| 檔名 | 戰場技能 |
+|---|---|
+| `heal` | 治癒 |
+| `energyRestore` | 能量復原 |
+| `teleport` | 傳送 |
+| `blink` | 瞬移 |
+| `execute` | 斬殺 |
+| `rich` | 發大財 |
+| `interrupt` | 我的回合 |
+
+新增技能、裝備或戰場技能時，圖示格位會依 `skills.json`、`items.json`、`fieldSkills.json` 自動加入，檔名用 `id`。

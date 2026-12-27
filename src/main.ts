@@ -79,7 +79,8 @@ const state: GameState = createGameState(map, units, { seed: 42, leaders, modeId
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
 const camera = new Camera();
 const fx = new FxLayer();
-const renderer = new CanvasRenderer(canvas, camera, fx, await loadSkin('token'));
+const skin = await loadSkin('token');
+const renderer = new CanvasRenderer(canvas, camera, fx, skin);
 renderer.attach(state);
 
 /** 棋盤外框（#game 的 box-shadow）每邊佔的寬度 */
@@ -415,6 +416,7 @@ const hud = initHud(
     },
   },
   !state.config.debugFullVision,
+  skin,
 );
 
 attachInput(canvas, camera, {
