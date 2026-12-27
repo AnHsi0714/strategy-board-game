@@ -37,7 +37,7 @@ import { canSeeUnit, perspectiveOf } from './core/vision';
 
 // 地圖選單的縮圖要用到地形資料，先全部載入（格式錯誤會在這裡就丟出）
 const maps = MAPS.map(loadMap);
-const startKind = await runMainMenu(document.body);
+const { start: startKind, skin: skinId } = await runMainMenu(document.body);
 let modeId: GameState['modeId'];
 let map: MapData | null = null;
 do {
@@ -79,7 +79,7 @@ const state: GameState = createGameState(map, units, { seed: 42, leaders, modeId
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
 const camera = new Camera();
 const fx = new FxLayer();
-const skin = await loadSkin('token');
+const skin = await loadSkin(skinId);
 const renderer = new CanvasRenderer(canvas, camera, fx, skin);
 renderer.attach(state);
 

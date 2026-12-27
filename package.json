@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "sim": "vite-node scripts/simulate.ts --"
+    "sim": "vite-node scripts/simulate.ts --",
+    "art:pixel": "vite-node scripts/generatePixelArt.ts --"
   },
   "devDependencies": {
     "typescript": "^5.8.0",

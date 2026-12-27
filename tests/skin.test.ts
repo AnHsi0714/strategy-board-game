@@ -6,6 +6,8 @@ import skills from '../src/data/skills.json';
 import items from '../src/data/items.json';
 import fieldSkills from '../src/data/fieldSkills.json';
 import readme from '../src/assets/skins/token/README.md?raw';
+import { PIXEL_UNITS, UNIT_H, UNIT_W } from '../src/render/pixelArt/units';
+import { encodePng } from '../src/render/pixelArt/png';
 
 describe('素材層：圖片檔對到格位', () => {
   it('依路徑對到地面、道具、角色格位，只認自己這組風格的檔案', () => {
@@ -48,5 +50,25 @@ describe('素材層：圖片檔對到格位', () => {
 
   it('規格說明（README）列出所有格位，給生成圖片的人照著做', () => {
     for (const slot of SLOTS) expect(readme, slot.path).toContain(`\`${slot.id}\``);
+  });
+
+  it('像素風：每個角色與野怪都畫得出 32×40 的立繪，腳底在最下面兩列內、頂端留空', () => {
+    for (const u of [...units, ...creeps]) {
+      const draw = PIXEL_UNITS[u.id];
+      expect(draw, u.id).toBeDefined();
+      const g = draw();
+      expect([g.w, g.h]).toEqual([UNIT_W, UNIT_H]);
+      const row = (y: number) => Array.from({ length: g.w }, (_, x) => g.get(x, y));
+      expect([...row(UNIT_H - 2), ...row(UNIT_H - 1)].some((c) => c !== null), `${u.id} 腳底`).toBe(true);
+      expect(row(0).every((c) => c === null) || u.id === 'lightEmperor', `${u.id} 頂端`).toBe(true);
+    }
+  });
+
+  it('像素風：PNG 檔頭與尺寸正確', () => {
+    const g = PIXEL_UNITS.warrior();
+    const png = encodePng(g.w, g.h, g.rgba());
+    expect([...png.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+    const view = new DataView(png.buffer);
+    expect([view.getUint32(16), view.getUint32(20)]).toEqual([UNIT_W, UNIT_H]);
   });
 });

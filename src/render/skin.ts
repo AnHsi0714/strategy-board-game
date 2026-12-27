@@ -13,6 +13,17 @@ import fieldSkills from '../data/fieldSkills.json';
 
 export type SlotKind = 'ground' | 'prop' | 'unit' | 'icon';
 
+/** 可選的美術風格；pixelated＝像素圖，放大時不平滑，保持顆粒感 */
+export const SKINS = {
+  token: { name: '桌遊棋子', pixelated: false },
+  pixel: { name: '像素', pixelated: true },
+} as const;
+export type SkinId = keyof typeof SKINS;
+
+export function isSkinId(v: unknown): v is SkinId {
+  return typeof v === 'string' && v in SKINS;
+}
+
 /** HUD 圖示的分類：技能、裝備、戰場技能 */
 export type IconKind = 'skill' | 'item' | 'field';
 
@@ -107,7 +118,8 @@ export interface PropSprite {
 }
 
 export interface Skin {
-  id: string;
+  id: SkinId;
+  pixelated: boolean;
   ground(terrainId: string): HTMLImageElement | null;
   /** 立起來的道具；沒有外部圖片時是暫代圖，不是道具的地形回傳 null */
   prop(terrainId: string): PropSprite | null;
@@ -129,7 +141,7 @@ async function loadImage(url: string, label: string): Promise<HTMLImageElement> 
 }
 
 /** 載入一組風格的圖片（只載入實際存在的檔案） */
-export async function loadSkin(skinId: string): Promise<Skin> {
+export async function loadSkin(skinId: SkinId): Promise<Skin> {
   const files = import.meta.glob<string>('../assets/skins/*/**/*.{png,webp}', { eager: true, query: '?url', import: 'default' });
   const { urls, unknown } = resolveSkinFiles(skinId, files);
   if (unknown.length) console.warn(`素材資料夾 skins/${skinId} 有不在清單裡的檔案（檔名打錯？）：${unknown.join('、')}`);
@@ -141,6 +153,7 @@ export async function loadSkin(skinId: string): Promise<Skin> {
   const slotNames = new Map(SLOTS.map((s) => [s.path, s.name]));
   return {
     id: skinId,
+    pixelated: SKINS[skinId].pixelated,
     ground: (terrainId) => images.get(`ground/${terrainId}`) ?? null,
     prop: (terrainId) => {
       if (!props.has(terrainId)) {

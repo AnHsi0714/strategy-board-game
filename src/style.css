@@ -1038,6 +1038,16 @@ kbd { color: #fff; border-color: rgba(255, 255, 255, 0.5); background: rgba(255,
   border-color: var(--wood-light);
 }
 .main-quick:hover { color: var(--paper); }
+.main-skin { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--paper-3); }
+.main-skin select {
+  min-height: var(--tap);
+  padding: 4px 8px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--wood-light);
+  border-radius: 3px;
+}
 .menu-back { text-align: center; margin-top: 20px; }
 .menu-back button {
   min-height: var(--tap);

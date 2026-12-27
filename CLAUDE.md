@@ -7,6 +7,7 @@
 - `npm test`：跑測試（Vitest）
 - `npm run build`：型別檢查並建置
 - `npm run sim -- [場數] [種子]`：電腦對打的自動對戰模擬，輸出各角色勝率等統計（調平衡用）
+- `npm run art:pixel -- [預覽圖路徑]`：把 `src/render/pixelArt/` 畫的像素立繪輸出成 PNG 到 `src/assets/skins/pixel/`（會覆蓋同名檔）
 - 完成改動後，`npx tsc --noEmit` 與 `npm test` 都必須通過。
 
 ## 架構規則

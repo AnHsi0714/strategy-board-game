@@ -190,6 +190,8 @@ export class CanvasRenderer {
     const t = this.fx.time;
     const cam = this.camera;
     this.screen();
+    // 像素風的圖片放大時不平滑，否則顆粒會糊掉
+    ctx.imageSmoothingEnabled = !this.skin.pixelated;
     ctx.clearRect(0, 0, this.width, this.height);
     const bg = ctx.createLinearGradient(0, 0, 0, this.height);
     bg.addColorStop(0, '#2a2118');
