@@ -1,9 +1,13 @@
-// Canvas 繪製：地形（靜態快取＋動態疊加）、部署區、戰爭迷霧（未探索／記憶）、移動／技能範圍、
+// Canvas 繪製（等角 2.5D）：地形（靜態快取＋動態疊加）、部署區、戰爭迷霧（未探索／記憶）、移動／技能範圍、
 // 路徑預覽、可攻擊目標準星、單位棋子與血條、FX（飄字、粒子、投射物、橫幅）。
 // 只讀取 GameState、ViewState 與 FxLayer，不改動任何核心狀態。
+//
+// 依視圖斜線由後往前逐格繪製：先畫地塊側面，再把該格的地面內容（地形與各種疊加層，
+// 仍以俯視的地圖像素座標繪製）仿射到該格高度的菱形上，最後畫站在格上的棋子。
+// 前方較高的格子因此會擋住後方的地面與棋子；血條等資訊最後統一畫在最上層，不會被擋住。
 
 import type { Dir, Pos } from '../core/grid';
-import { DIR_VECTORS, distance, parseKey, posKey } from '../core/grid';
+import { DIR_VECTORS, distance, posKey } from '../core/grid';
 import type { GameState, TileState } from '../core/state';
 import { aliveUnits, tileAt, unitById } from '../core/state';
 import type { ReachNode } from '../core/movement';
@@ -15,11 +19,11 @@ import { fortificationTotal, type Fortress, type FortressWall } from '../core/fo
 import { knownTile, seesUnit } from '../core/knowledge';
 import { statusDef } from '../core/skills/defs';
 import { isStealthed } from '../core/skills/traits';
-import type { Camera } from './camera';
+import { BASE_H, type Camera, LEVEL_H, type Matrix, TS } from './camera';
 import type { FxLayer } from './animations';
-import { drawTerrainAnim, drawTerrainBase, hash2 } from './terrainArt';
+import { TERRAIN_BASE_COLORS, drawTerrainAnim, drawTerrainBase, hash2 } from './terrainArt';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
-import { isWater } from '../core/terrain/terrain';
+import { isWater, tileHeight } from '../core/terrain/terrain';
 import type { Victory } from '../core/modes/mode';
 import { inSafeZone, nextShrinkRound, safeZone } from '../core/modes/annihilation';
 import { objectiveCarrier, objectiveShownTo } from '../core/modes/ctf';
@@ -43,23 +47,38 @@ export interface ViewState {
   winner: Victory | null;
 }
 
+/** 某格的地面疊加層：(sx, sy) 為該格左上角的地圖像素座標，已套用該格高度的地面矩陣 */
+type GroundLayer = (p: Pos, key: string, sx: number, sy: number) => void;
+
+interface PlacedUnit {
+  u: Unit;
+  d: { x: number; y: number; moving: boolean };
+  /** 棋子中心與格子頂面中心（U 座標） */
+  cx: number;
+  cy: number;
+  baseY: number;
+  r: number;
+}
+
 export class CanvasRenderer {
   private ctx: CanvasRenderingContext2D;
   private terrainCache: HTMLCanvasElement | null = null;
+  private cacheScale = 1;
   private dpr = 1;
   private maxObstacleHp = 500;
   /** 畫布（視口）大小，CSS 像素 */
   private width = 0;
   private height = 0;
-  /** 地形快取建立時的格子大小；縮放後要重建 */
-  private cacheTile = 0;
+  private shake = { x: 0, y: 0 };
 
   constructor(
     private canvas: HTMLCanvasElement,
     private camera: Camera,
     private fx: FxLayer,
   ) {
-    this.ctx = canvas.getContext('2d')!;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('瀏覽器不支援 Canvas 2D');
+    this.ctx = ctx;
   }
 
   /** 地形改變（障礙物被毀等）時重建靜態快取 */
@@ -76,6 +95,7 @@ export class CanvasRenderer {
   /** 換地圖或視窗大小改變時呼叫：畫布取可用空間與地圖兩者較小者，超出的部分靠相機捲動 */
   resizeToMap(state: GameState, availW: number, availH: number): void {
     this.dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+    this.camera.heightAt = (x, y) => tileHeight(state.map.tiles[y][x]);
     const view = this.camera.fit(state.map.width, state.map.height, availW, availH);
     this.width = view.w;
     this.height = view.h;
@@ -87,40 +107,61 @@ export class CanvasRenderer {
   }
 
   private buildTerrainCache(state: GameState): HTMLCanvasElement {
-    const ts = this.camera.tileSize;
+    const ts = TS;
     const { width, height, tiles } = state.map;
-    // 整張地圖畫成一張圖；超大地圖放大時降低解析度，避免快取吃掉過多記憶體
-    const scale = Math.min(this.dpr, Math.sqrt(24_000_000 / (width * ts * height * ts)));
+    // 整張地圖畫成一張圖，逐格貼到菱形上；放大時仍要清楚，但超大地圖要限制記憶體用量
+    const scale = Math.min(this.dpr * 1.5, Math.sqrt(24_000_000 / (width * ts * height * ts)));
     const c = document.createElement('canvas');
     c.width = Math.ceil(width * ts * scale);
     c.height = Math.ceil(height * ts * scale);
-    const ctx = c.getContext('2d')!;
+    const ctx = c.getContext('2d');
+    if (!ctx) throw new Error('瀏覽器不支援 Canvas 2D');
     ctx.scale(scale, scale);
-    this.cacheTile = ts;
+    this.cacheScale = scale;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
-        const { x: px, y: py } = this.tilePx({ x, y });
         const nb = (dx: number, dy: number) => tiles[y + dy]?.[x + dx];
-        drawTerrainBase(ctx, tiles[y][x], x, y, ts, px, py, nb);
+        drawTerrainBase(ctx, tiles[y][x], x, y, ts, x * ts, y * ts, nb);
       }
     }
     return c;
   }
 
+  // ── 座標模式 ──────────────────────────────────
+
+  private apply(m: Matrix): void {
+    const d = this.dpr;
+    this.ctx.setTransform(m[0] * d, m[1] * d, m[2] * d, m[3] * d, (m[4] + this.shake.x) * d, (m[5] + this.shake.y) * d);
+  }
+
+  /** 立起來的東西：U 座標（已縮放與捲動） */
+  private upright(): void {
+    this.apply(this.camera.uprightMatrix());
+  }
+
+  /** 地面：地圖像素座標仿射到高度 h 的菱形 */
+  private ground(h: number): void {
+    this.apply(this.camera.groundMatrix(h));
+  }
+
+  private screen(): void {
+    this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+  }
+
   render(state: GameState, view: ViewState): void {
     const { ctx } = this;
-    const ts = this.camera.tileSize;
+    const ts = TS;
     const t = this.fx.time;
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const cam = this.camera;
+    this.screen();
     ctx.clearRect(0, 0, this.width, this.height);
-
-    ctx.save();
-    if (this.fx.shake > 0) {
-      const s = this.fx.shake * 6;
-      ctx.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s);
-    }
-    // 以下到 restore 都以地圖左上角為原點繪製（格座標 × 格子大小），捲動只在這裡套用
-    ctx.translate(this.camera.offsetX, this.camera.offsetY);
+    const bg = ctx.createLinearGradient(0, 0, 0, this.height);
+    bg.addColorStop(0, '#2a2118');
+    bg.addColorStop(1, '#120d09');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, this.width, this.height);
+    const s = this.fx.shake * 6;
+    this.shake = s > 0 ? { x: (Math.random() - 0.5) * s, y: (Math.random() - 0.5) * s } : { x: 0, y: 0 };
 
     // 迷霧：以目前行動方的視角顯示（熱座換手後畫面只屬於該玩家）；
     // 除錯全視野或分出勝負時全圖可見
@@ -129,100 +170,108 @@ export class CanvasRenderer {
     const viewer = view.deploySide ?? (!state.config.debugFullVision && !view.winner && current ? playerOwner(current) : null);
     const perspective = viewer ? perspectiveOf(state, viewer) : null;
     const visible = perspective?.visible ?? null;
+    const explored = viewer ? state.explored[viewer] : null;
     const isVisible = (p: Pos) => !visible || visible.has(posKey(p));
     const isVisibleAt = (x: number, y: number) => isVisible({ x: Math.floor(x), y: Math.floor(y) });
 
-    // ── 地形 ──
-    if (!this.terrainCache || this.cacheTile !== ts) this.terrainCache = this.buildTerrainCache(state);
-    ctx.drawImage(this.terrainCache, 0, 0, state.map.width * ts, state.map.height * ts);
-    for (let y = 0; y < state.map.height; y++) {
-      for (let x = 0; x < state.map.width; x++) {
-        const { x: px, y: py } = this.tilePx({ x, y });
-        // 看不見的格子不畫動態層：記憶中的地形是靜止的，也避免洩漏障礙物血量等即時資訊
-        if (!isVisible({ x, y })) continue;
-        const tile = state.map.tiles[y][x];
-        const windLevel = tile.wind ? effectiveWindAt(state, { x, y }, { perspective })?.level : undefined;
-        drawTerrainAnim(ctx, tile, x, y, ts, px, py, t, this.maxObstacleHp, windLevel);
-      }
-    }
+    // 看不見的格子依記憶顯示（含高度），未探索的格子不透露堡壘造成的地形變化
+    const shownTile = (x: number, y: number): TileState => {
+      const now = state.map.tiles[y][x];
+      if (!visible || !explored) return now;
+      const key = posKey({ x, y });
+      if (visible.has(key)) return now;
+      return explored.get(key) ?? (now.fortress ? { ...now, height: undefined } : now);
+    };
+    cam.heightAt = (x, y) => tileHeight(shownTile(x, y));
+
+    if (!this.terrainCache) this.terrainCache = this.buildTerrainCache(state);
+    const cache = this.terrainCache;
+    const layers: GroundLayer[] = [];
+    const square = (sx: number, sy: number) => ctx.fillRect(sx, sy, ts, ts);
+
+    // ── 地形動態層（看不見的格子不畫：記憶中的地形是靜止的，也避免洩漏障礙物血量等即時資訊） ──
+    layers.push((p, _key, sx, sy) => {
+      if (!isVisible(p)) return;
+      const tile = state.map.tiles[p.y][p.x];
+      const windLevel = tile.wind ? effectiveWindAt(state, p, { perspective })?.level : undefined;
+      drawTerrainAnim(ctx, tile, p.x, p.y, ts, sx, sy, t, this.maxObstacleHp, windLevel);
+    });
 
     // ── 部署區（陣營色淡染＋虛線外框） ──
     for (const [player, zone] of Object.entries(state.map.deployZones) as [PlayerId, Pos[]][]) {
       const keys = new Set(zone.map(posKey));
-      ctx.fillStyle = TEAM_PALETTES[player].glow.replace('0.55', '0.07');
-      for (const p of zone) {
-        const { x: sx, y: sy } = this.tilePx(p);
-        ctx.fillRect(sx, sy, ts, ts);
-      }
-      ctx.setLineDash([6, 5]);
-      this.strokePerimeter(keys, TEAM_PALETTES[player].light, 1.5, 2);
-      ctx.setLineDash([]);
+      const fill = TEAM_PALETTES[player].glow.replace('0.55', '0.07');
+      layers.push((p, key, sx, sy) => {
+        if (!keys.has(key)) return;
+        ctx.fillStyle = fill;
+        square(sx, sy);
+        ctx.setLineDash([6, 5]);
+        this.strokeEdges(p, sx, sy, keys, TEAM_PALETTES[player].light, 1.5, 2);
+        ctx.setLineDash([]);
+      });
     }
 
     // ── 戰爭迷霧 ──
-    if (viewer && visible) this.drawFogOfWar(state, visible, state.explored[viewer], t);
+    if (visible && explored) layers.push((p, key, sx, sy) => this.drawFogTile(state, p, key, sx, sy, visible, explored, t));
 
     // ── 殲滅戰縮圈：圈外染紅；本輪結束就要縮的下一圈以虛線預告（全場公開資訊，不受迷霧影響） ──
     if (state.modeId === 'annihilation') {
       const zone = safeZone(state);
       if (zone) {
-        ctx.fillStyle = `rgba(200,40,30,${0.2 + 0.05 * Math.sin(t * 2)})`;
         const inside = new Set<string>();
-        for (let y = 0; y < state.map.height; y++) {
-          for (let x = 0; x < state.map.width; x++) {
-            if (inSafeZone(zone, { x, y })) {
-              inside.add(posKey({ x, y }));
-              continue;
-            }
-            const { x: sx, y: sy } = this.tilePx({ x, y });
-            ctx.fillRect(sx, sy, ts, ts);
+        for (let y = 0; y < state.map.height; y++)
+          for (let x = 0; x < state.map.width; x++) if (inSafeZone(zone, { x, y })) inside.add(posKey({ x, y }));
+        const fill = `rgba(200,40,30,${0.2 + 0.05 * Math.sin(t * 2)})`;
+        layers.push((p, key, sx, sy) => {
+          if (inside.has(key)) {
+            this.strokeEdges(p, sx, sy, inside, 'rgba(255,110,90,0.95)', 2, 0);
+            return;
           }
-        }
-        this.strokePerimeter(inside, 'rgba(255,110,90,0.95)', 2, 0);
+          ctx.fillStyle = fill;
+          square(sx, sy);
+        });
       }
       if (nextShrinkRound(state) === state.round) {
         const next = safeZone(state, state.round + 1);
         const keys = new Set<string>();
         for (let y = 0; y < state.map.height; y++)
           for (let x = 0; x < state.map.width; x++) if (inSafeZone(next, { x, y })) keys.add(posKey({ x, y }));
-        ctx.setLineDash([6, 4]);
-        this.strokePerimeter(keys, 'rgba(255,190,90,0.95)', 2, 2);
-        ctx.setLineDash([]);
+        layers.push((p, key, sx, sy) => {
+          if (!keys.has(key)) return;
+          ctx.setLineDash([6, 4]);
+          this.strokeEdges(p, sx, sy, keys, 'rgba(255,190,90,0.95)', 2, 2);
+          ctx.setLineDash([]);
+        });
       }
     }
 
     // ── 可擺放的格子（部署、搶奪戰復活改選位置） ──
-    if (view.placeTiles) {
-      ctx.fillStyle = `rgba(120,230,140,${0.18 + 0.06 * Math.sin(t * 3)})`;
-      for (const key of view.placeTiles) {
-        const { x: sx, y: sy } = this.tilePx(parseKey(key));
-        ctx.fillRect(sx, sy, ts, ts);
-      }
-      this.strokePerimeter(view.placeTiles, 'rgba(160,255,170,0.9)', 2, 1.5);
-    }
-
-    // ── 搶奪戰：地上的目標物（看不見的格子依記憶顯示，被拿走也不會知道） ──
-    const groundObjective = objectiveShownTo(state, viewer);
-    if (groundObjective) {
-      const { x: sx, y: sy } = this.tilePx(groundObjective);
-      this.drawObjective(sx + ts / 2, sy + ts * 0.55, ts * 0.22, t, isVisible(groundObjective) ? 1 : 0.55);
+    const placeTiles = view.placeTiles;
+    if (placeTiles) {
+      const fill = `rgba(120,230,140,${0.18 + 0.06 * Math.sin(t * 3)})`;
+      layers.push((p, key, sx, sy) => {
+        if (!placeTiles.has(key)) return;
+        ctx.fillStyle = fill;
+        square(sx, sy);
+        this.strokeEdges(p, sx, sy, placeTiles, 'rgba(160,255,170,0.9)', 2, 1.5);
+      });
     }
 
     // ── 持續區域：偵查視野只給施放方看；其餘只畫看得見的格子 ──
     for (const zone of state.zones) {
       if (zone.def.reveal && viewer && zone.owner !== viewer) continue;
       const keys = new Set(zone.tiles.filter(isVisible).map(posKey));
-      if (zone.def.reveal) {
-        ctx.setLineDash([4, 4]);
-        this.strokePerimeter(keys, 'rgba(255,224,130,0.9)', 1.5, 3);
-        ctx.setLineDash([]);
-        continue;
-      }
-      ctx.fillStyle = 'rgba(190,225,255,0.16)';
-      for (const key of keys) {
-        const p = parseKey(key);
-        const { x: sx, y: sy } = this.tilePx(p);
-        ctx.fillRect(sx, sy, ts, ts);
+      const reveal = zone.def.reveal;
+      layers.push((p, key, sx, sy) => {
+        if (!keys.has(key)) return;
+        if (reveal) {
+          ctx.setLineDash([4, 4]);
+          this.strokeEdges(p, sx, sy, keys, 'rgba(255,224,130,0.9)', 1.5, 3);
+          ctx.setLineDash([]);
+          return;
+        }
+        ctx.fillStyle = 'rgba(190,225,255,0.16)';
+        square(sx, sy);
         // 飄落的雪花
         ctx.fillStyle = 'rgba(240,248,255,0.85)';
         for (let i = 0; i < 3; i++) {
@@ -231,46 +280,48 @@ export class CanvasRenderer {
           const fx = (h * 13.1 + 0.08 * Math.sin(t * 2 + i + h * 6)) % 1;
           ctx.fillRect(sx + fx * ts, sy + fy * ts, 2, 2);
         }
-        ctx.fillStyle = 'rgba(190,225,255,0.16)';
-      }
-      this.strokePerimeter(keys, 'rgba(170,215,255,0.8)', 1.5, 2);
+        this.strokeEdges(p, sx, sy, keys, 'rgba(170,215,255,0.8)', 1.5, 2);
+      });
     }
 
     // ── 移動範圍（瞄準技能時隱藏，避免兩種範圍混淆） ──
     const reachable = view.skillRange ? null : view.reachable;
     if (reachable) {
       const keys = new Set<string>();
-      const pulse = 0.18 + 0.06 * Math.sin(t * 3);
-      for (const node of reachable.values()) {
-        if (node.cost === 0) continue;
-        keys.add(posKey(node.pos));
-        const { x: sx, y: sy } = this.tilePx(node.pos);
-        ctx.fillStyle = `rgba(110,190,255,${pulse})`;
-        ctx.fillRect(sx, sy, ts, ts);
-      }
-      this.strokePerimeter(keys, 'rgba(170,220,255,0.95)', 2, 1.5);
+      for (const node of reachable.values()) if (node.cost !== 0) keys.add(posKey(node.pos));
+      const fill = `rgba(110,190,255,${0.18 + 0.06 * Math.sin(t * 3)})`;
+      layers.push((p, key, sx, sy) => {
+        if (!keys.has(key)) return;
+        ctx.fillStyle = fill;
+        square(sx, sy);
+        this.strokeEdges(p, sx, sy, keys, 'rgba(170,220,255,0.95)', 2, 1.5);
+      });
     }
 
     // ── 技能施放範圍 ──
-    if (view.skillRange) {
-      const pulse = 0.2 + 0.08 * Math.sin(t * 4);
-      ctx.fillStyle = `rgba(255,140,60,${pulse})`;
-      for (const key of view.skillRange) {
-        const { x: sx, y: sy } = this.tilePx(parseKey(key));
-        ctx.fillRect(sx, sy, ts, ts);
-      }
-      this.strokePerimeter(view.skillRange, 'rgba(255,180,110,0.95)', 2, 1.5);
+    const skillRange = view.skillRange;
+    if (skillRange) {
+      const fill = `rgba(255,140,60,${0.2 + 0.08 * Math.sin(t * 4)})`;
+      layers.push((p, key, sx, sy) => {
+        if (!skillRange.has(key)) return;
+        ctx.fillStyle = fill;
+        square(sx, sy);
+        this.strokeEdges(p, sx, sy, skillRange, 'rgba(255,180,110,0.95)', 2, 1.5);
+      });
     }
 
-    // ── 技能影響範圍 ──
-    if (view.skillArea) {
-      ctx.fillStyle = `rgba(255,70,50,${0.3 + 0.1 * Math.sin(t * 6)})`;
-      for (const key of view.skillArea.tiles) {
-        const { x: sx, y: sy } = this.tilePx(parseKey(key));
-        ctx.fillRect(sx, sy, ts, ts);
-      }
-      this.strokePerimeter(view.skillArea.tiles, '#ffe0a0', 2.5, 2);
-      for (const pos of view.skillArea.targets) this.drawReticle(pos, '#ffe066', true);
+    // ── 技能影響範圍與其中的目標 ──
+    const reticles = new Map<string, { color: string; strong: boolean }>();
+    const skillArea = view.skillArea;
+    if (skillArea) {
+      const fill = `rgba(255,70,50,${0.3 + 0.1 * Math.sin(t * 6)})`;
+      layers.push((p, key, sx, sy) => {
+        if (!skillArea.tiles.has(key)) return;
+        ctx.fillStyle = fill;
+        square(sx, sy);
+        this.strokeEdges(p, sx, sy, skillArea.tiles, '#ffe0a0', 2.5, 2);
+      });
+      for (const pos of skillArea.targets) reticles.set(posKey(pos), { color: '#ffe066', strong: true });
     }
 
     // ── 可攻擊目標準星 ──
@@ -281,19 +332,25 @@ export class CanvasRenderer {
         if (u.owner === current.owner || !inRange(u.pos) || !seesUnit(perspective, u)) continue;
         const isHover = !!view.hover && view.hover.x === u.pos.x && view.hover.y === u.pos.y;
         hoverAttackable ||= isHover;
-        this.drawReticle(u.pos, isHover ? '#ff4a3a' : 'rgba(255,90,70,0.85)', isHover);
+        reticles.set(posKey(u.pos), { color: isHover ? '#ff4a3a' : 'rgba(255,90,70,0.85)', strong: isHover });
       }
       const hoverTile = view.hover ? tileAt(state, view.hover) : undefined;
       const attackableTile = hoverTile?.terrainId === 'obstacle' || (hoverTile?.fortress?.wall && hoverTile.fortress.owner !== current.owner);
       if (view.hover && inRange(view.hover) && isVisible(view.hover) && attackableTile) {
         hoverAttackable = true;
-        this.drawReticle(view.hover, '#ffb04a', true);
+        reticles.set(posKey(view.hover), { color: '#ffb04a', strong: true });
       }
+    }
+    if (reticles.size > 0) {
+      layers.push((_p, key, sx, sy) => {
+        const r = reticles.get(key);
+        if (r) this.drawReticle(sx, sy, r.color, r.strong);
+      });
     }
     this.canvas.style.cursor = hoverAttackable ? 'crosshair' : 'pointer';
 
-    // ── 路徑預覽（標籤延後到單位之後繪製） ──
-    let pathLabel: { pos: Pos; remaining: number; warns: string[] } | null = null;
+    // ── 路徑預覽：每格畫自己那一段，高度不同的格子各自貼在自己的高度上 ──
+    let pathInfo: { path: Pos[]; label: { pos: Pos; remaining: number; warns: string[] } } | null = null;
     if (reachable && view.hover && current) {
       const path = tracePath(reachable, view.hover);
       if (path && path.length > 1) {
@@ -302,75 +359,105 @@ export class CanvasRenderer {
         const warns: string[] = [];
         if (isWater(end) && end.flow) warns.push('沖走');
         else if ((effectiveWindAt(state, view.hover, { ignoreUnitId: current.id, perspective })?.level ?? 0) >= STRONG_WIND) warns.push('吹動');
-        this.drawPath(path);
-        this.drawStepCosts(path, reachable);
-        pathLabel = { pos: view.hover, remaining: reachable.get(posKey(view.hover))!.remaining, warns };
+        const node = reachable.get(posKey(view.hover));
+        if (node) pathInfo = { path, label: { pos: view.hover, remaining: node.remaining, warns } };
+        const index = new Map(path.map((p, i) => [posKey(p), i]));
+        layers.push((_p, key, sx, sy) => {
+          const i = index.get(key);
+          if (i !== undefined) this.drawPathPiece(path, i, sx, sy);
+        });
       }
     }
 
-    // ── hover 游標（四角括號） ──
-    if (view.hover) this.drawBrackets(view.hover, 'rgba(255,255,255,0.9)', 0.22, 2);
+    // ── hover 游標（四角括號）與選取中的非行動者 ──
+    const hoverKey = view.hover ? posKey(view.hover) : null;
+    const selected = view.selectedUnitId && view.selectedUnitId !== currentId ? unitById(state, view.selectedUnitId) : undefined;
+    const selectedKey = selected ? posKey(selected.pos) : null;
+    layers.push((_p, key, sx, sy) => {
+      if (key === hoverKey) this.drawBrackets(sx, sy, 'rgba(255,255,255,0.9)', 0.22, 2);
+      if (key === selectedKey) this.drawBrackets(sx, sy, '#ffffff', 0.18, 2.5);
+    });
 
-    // ── 單位（依顯示 y 排序，下方的蓋住上方的） ──
+    // ── 弱點方位（敵方棋子所在格的邊緣） ──
+    if (current) {
+      const weak = new Map<string, Dir[]>();
+      for (const u of aliveUnits(state)) {
+        if (u.owner === current.owner || !seesUnit(perspective, u)) continue;
+        const dirs = weakSidesKnown(state, playerOwner(current), u);
+        if (dirs.length) weak.set(posKey(u.pos), dirs);
+      }
+      if (weak.size > 0) {
+        layers.push((_p, key, sx, sy) => {
+          const dirs = weak.get(key);
+          if (dirs) this.drawWeakSides(sx + ts / 2, sy + ts / 2, dirs);
+        });
+      }
+    }
+
+    // ── 單位：依顯示位置歸到最近的格子，和該格一起依深度繪製 ──
     const remaining = new Set(state.turnQueue.toArray(state));
-    const drawList = aliveUnits(state)
+    const unitsByTile = new Map<string, PlacedUnit[]>();
+    for (const u of aliveUnits(state)) {
       // 部署時對方還在秘密擺放，就算在視野內也不畫
-      .filter((u) => (view.deploySide ? u.owner === view.deploySide : seesUnit(perspective, u)))
-      .map((u) => ({ u, d: this.fx.displayPos(u) }))
-      .sort((a, b) => a.d.y - b.d.y);
-    for (const { u, d } of drawList) {
-      const cx = (d.x + 0.5) * ts;
-      const baseY = (d.y + 0.5) * ts;
+      if (view.deploySide ? u.owner !== view.deploySide : !seesUnit(perspective, u)) continue;
+      const d = this.fx.displayPos(u);
+      const tx = Math.max(0, Math.min(state.map.width - 1, Math.round(d.x)));
+      const ty = Math.max(0, Math.min(state.map.height - 1, Math.round(d.y)));
+      const c = cam.project(d.x + 0.5, d.y + 0.5, cam.heightAt(tx, ty));
       const r = ts * 0.34;
-      const isCurrent = u.id === currentId;
       const seed = (parseInt(u.id.replace(/\D/g, ''), 10) || 0) * 1.7;
-      const bob = d.moving ? Math.abs(Math.sin(t * 18)) * ts * 0.08 : Math.sin(t * 2.2 + seed) * ts * 0.02 + (isCurrent ? ts * 0.03 : 0);
-      const cy = baseY - ts * 0.06 - bob;
+      const bob = d.moving ? Math.abs(Math.sin(t * 18)) * ts * 0.08 : Math.sin(t * 2.2 + seed) * ts * 0.02 + (u.id === currentId ? ts * 0.03 : 0);
+      const placed: PlacedUnit = { u, d, cx: c.x, baseY: c.y, cy: c.y - r * 0.9 - bob, r };
+      const key = posKey({ x: tx, y: ty });
+      const list = unitsByTile.get(key);
+      if (list) list.push(placed);
+      else unitsByTile.set(key, [placed]);
+    }
+    const groundObjective = objectiveShownTo(state, viewer);
+    const objectiveKey = groundObjective ? posKey(groundObjective) : null;
 
-      if (isCurrent) this.drawActiveRing(cx, baseY + r * 0.55, r, t);
-      drawTokenShadow(ctx, cx, baseY - ts * 0.06, r, bob);
-      drawToken(ctx, cx, cy, r, {
-        owner: u.owner,
-        classId: u.classId,
-        fallbackChar: u.name.charAt(0),
-        flash: this.fx.flashOf(u.id),
-        alpha: isStealthed(u) ? 0.45 : 1,
-        dimmed: !remaining.has(u.id) && !view.winner && !view.deploySide,
-      });
-      drawStatusPips(ctx, cx, cy - r * 0.95, r, u.statuses.map((s) => statusDef(s.id).kind));
-      const stats = effectiveStats(u, state);
-      const shieldMax = stats.pDef + stats.mDef;
-      drawUnitBars(
-        ctx,
-        cx,
-        baseY + r * 0.78,
-        ts * 0.7,
-        u.hp / stats.maxHp,
-        stats.maxEnergy > 0 ? u.energy / stats.maxEnergy : 0,
-        shieldMax > 0 ? (u.pShield + u.mShield) / shieldMax : 0,
-      );
-      if (objectiveCarrier(state)?.id === u.id) this.drawObjective(cx + r * 0.85, cy - r * 0.75, ts * 0.13, t, 1);
-      if (current && u.owner !== current.owner) this.drawWeakSides(cx, baseY, weakSidesKnown(state, playerOwner(current), u));
-      if (isCurrent) {
-        // 頭頂跳動箭頭
-        const ay = cy - r - ts * 0.1 - Math.abs(Math.sin(t * 4)) * ts * 0.06;
-        ctx.fillStyle = '#ffd966';
-        ctx.strokeStyle = 'rgba(60,40,0,0.8)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(cx, ay + ts * 0.08);
-        ctx.lineTo(cx - ts * 0.08, ay - ts * 0.02);
-        ctx.lineTo(cx + ts * 0.08, ay - ts * 0.02);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      }
-      if (u.id === view.selectedUnitId && !isCurrent) {
-        this.drawBrackets(u.pos, '#ffffff', 0.18, 2.5);
+    // ── 逐格由後往前 ──
+    const vd = cam.viewDims();
+    const drawn: PlacedUnit[] = [];
+    for (let diag = 0; diag <= vd.w + vd.h - 2; diag++) {
+      for (let vx = Math.max(0, diag - vd.h + 1); vx < vd.w && vx <= diag; vx++) {
+        const p = cam.tileAtView(vx, diag - vx);
+        const key = posKey(p);
+        const shown = shownTile(p.x, p.y);
+        const h = tileHeight(shown);
+        const sx = p.x * ts;
+        const sy = p.y * ts;
+
+        this.upright();
+        this.drawSides(p, h, this.sideColor(shown, key, visible, explored));
+
+        this.ground(h);
+        // 多貼半像素，避免相鄰格子仿射後出現細縫
+        const k = this.cacheScale;
+        ctx.drawImage(cache, sx * k, sy * k, ts * k, ts * k, sx - 0.5, sy - 0.5, ts + 1, ts + 1);
+        for (const layer of layers) layer(p, key, sx, sy);
+        const units = unitsByTile.get(key);
+        for (const pu of units ?? []) if (pu.u.id === currentId) this.drawActiveRing((pu.d.x + 0.5) * ts, (pu.d.y + 0.5) * ts, pu.r, t);
+
+        this.upright();
+        if (key === objectiveKey) {
+          const c = cam.tileCenter(p);
+          this.drawObjective(c.x, c.y - ts * 0.15, ts * 0.22, t, isVisible(p) ? 1 : 0.55);
+        }
+        for (const pu of units ?? []) {
+          this.drawUnitBody(state, pu, remaining, view);
+          drawn.push(pu);
+        }
       }
     }
 
-    if (pathLabel) this.drawPathLabel(pathLabel.pos, pathLabel.remaining, pathLabel.warns);
+    // ── 最上層：行動者箭頭與標籤（不被前方的棋子或高地擋住） ──
+    this.upright();
+    for (const pu of drawn) this.drawUnitMarks(state, pu, currentId, t);
+    if (pathInfo) {
+      this.drawStepCosts(pathInfo.path, reachable);
+      this.drawPathLabel(pathInfo.label.pos, pathInfo.label.remaining, pathInfo.label.warns);
+    }
     for (const f of state.fortresses) {
       for (const w of f.walls) if (w.hp < f.wallHp && isVisible(w.pos)) this.drawWallHp(w, f.wallHp);
       if (isVisible(f.center)) this.drawFortressLabel(f);
@@ -379,17 +466,15 @@ export class CanvasRenderer {
     // ── 陣亡殘影 ──
     for (const g of this.fx.ghosts) {
       if (!isVisible(g.pos)) continue;
+      const c = cam.tileCenter(g.pos);
+      const r = ts * 0.34;
       if (g.age < g.delay) {
         // 尚未命中：保持原樣
-        const cx = (g.pos.x + 0.5) * ts;
-        const cy = (g.pos.y + 0.5) * ts - ts * 0.06;
-        drawToken(ctx, cx, cy, ts * 0.34, { owner: g.owner, classId: g.classId, fallbackChar: g.name.charAt(0) });
+        drawToken(ctx, c.x, c.y - r * 0.9, r, { owner: g.owner, classId: g.classId, fallbackChar: g.name.charAt(0) });
         continue;
       }
       const k = (g.age - g.delay) / g.life;
-      const cx = (g.pos.x + 0.5) * ts;
-      const cy = (g.pos.y + 0.5) * ts - ts * 0.06 - k * ts * 0.35;
-      drawToken(ctx, cx, cy, ts * 0.34 * (1 + k * 0.3), {
+      drawToken(ctx, c.x, c.y - r * 0.9 - k * ts * 0.35, r * (1 + k * 0.3), {
         owner: g.owner,
         classId: g.classId,
         fallbackChar: g.name.charAt(0),
@@ -402,41 +487,47 @@ export class CanvasRenderer {
     // 射向迷霧中目標的不畫，否則飛行終點會洩漏敵人位置
     for (const p of this.fx.projectiles) if (isVisible(p.to)) this.drawProjectile(p.from, p.to, p.age / p.life, p.kind, p.color);
 
-    // ── 粒子 ──
+    // ── 粒子（座標是格座標，投影到所在格的高度） ──
+    const heightUnder = (x: number, y: number) => {
+      const tx = Math.floor(x);
+      const ty = Math.floor(y);
+      return tx >= 0 && ty >= 0 && tx < state.map.width && ty < state.map.height ? cam.heightAt(tx, ty) : 0;
+    };
     for (const p of this.fx.particles) {
       if (p.age < p.delay || !isVisibleAt(p.x, p.y)) continue;
       const k = (p.age - p.delay) / p.life;
+      const c = cam.project(p.x, p.y, heightUnder(p.x, p.y));
       ctx.globalAlpha = Math.max(0, 1 - k);
       ctx.fillStyle = p.color;
       ctx.beginPath();
-      ctx.arc(p.x * ts, p.y * ts, p.size * ts * (1 - k * 0.5), 0, Math.PI * 2);
+      ctx.arc(c.x, c.y - ts * 0.3, p.size * ts * (1 - k * 0.5), 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
 
-    // ── 飄字 ──
+    // ── 飄字：從格子上方往上飄 ──
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (const f of this.fx.floats) {
       if (f.age < f.delay || !isVisibleAt(f.x, f.y)) continue;
       const k = (f.age - f.delay) / f.life;
       const pop = k < 0.12 ? 1 + (1 - k / 0.12) * 0.5 : 1;
-      const y = (f.y - easeOut(k) * 0.55) * ts;
+      const c = cam.project(f.x, f.y, heightUnder(f.x, f.y));
+      const y = c.y - ts * 0.7 - easeOut(k) * 0.55 * ts;
       ctx.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1;
       ctx.font = `900 ${Math.round(f.size * ts * pop)}px 'Segoe UI', 'Microsoft JhengHei', sans-serif`;
       ctx.lineWidth = 3.5;
       ctx.strokeStyle = 'rgba(20,10,10,0.9)';
-      ctx.strokeText(f.text, f.x * ts, y);
+      ctx.strokeText(f.text, c.x, y);
       ctx.fillStyle = f.color;
-      ctx.fillText(f.text, f.x * ts, y);
+      ctx.fillText(f.text, c.x, y);
     }
     ctx.globalAlpha = 1;
-    ctx.restore(); // shake
 
-    // ── 輪次橫幅 ──
+    // ── 螢幕層：輪次橫幅、勝利畫面、暗角 ──
+    this.shake = { x: 0, y: 0 };
+    this.screen();
     if (this.fx.banner && !view.winner) this.drawBanner(this.fx.banner.text, this.fx.banner.sub, this.fx.banner.color, this.fx.banner.age / this.fx.banner.life, 0.42);
-
-    // ── 勝利畫面 ──
     if (view.winner) {
       ctx.fillStyle = 'rgba(5,8,14,0.55)';
       ctx.fillRect(0, 0, this.width, this.height);
@@ -444,8 +535,6 @@ export class CanvasRenderer {
       if (w === 'draw') this.drawBanner('平手！', view.winner.reason, '#e8e8e8', 0.5, 0.6);
       else this.drawBanner(`${TEAM_NAMES[w]}獲勝！`, view.winner.reason, TEAM_PALETTES[w].light, 0.5, 0.6);
     }
-
-    // 邊緣暗角
     const vg = ctx.createRadialGradient(this.width / 2, this.height / 2, Math.min(this.width, this.height) * 0.45, this.width / 2, this.height / 2, Math.max(this.width, this.height) * 0.75);
     vg.addColorStop(0, 'rgba(0,0,0,0)');
     vg.addColorStop(1, 'rgba(0,0,0,0.28)');
@@ -453,37 +542,336 @@ export class CanvasRenderer {
     ctx.fillRect(0, 0, this.width, this.height);
   }
 
-  // ── 繪製輔助 ────────────────────────────────────
+  // ── 棋子 ────────────────────────────────────────
 
-  /** 格子左上角在地圖層的座標（地圖層已平移過捲動量） */
-  private tilePx(pos: Pos): { x: number; y: number } {
-    const ts = this.camera.tileSize;
-    return { x: pos.x * ts, y: pos.y * ts };
-  }
-
-  /** 標籤不要超出畫布左右邊（地圖層座標） */
-  private clampLabelX(x: number, w: number): number {
-    const left = -this.camera.offsetX + 2;
-    return Math.max(left, Math.min(left + this.width - w - 4, x));
-  }
-
-  /** 沿格子集合的外緣描邊（只畫與集合外相鄰的邊） */
-  private strokePerimeter(keys: Set<string>, color: string, width: number, inset: number): void {
+  /** 棋子、狀態燈與血條：和格子一起依深度繪製，前方的棋子會蓋住後方的血條 */
+  private drawUnitBody(state: GameState, pu: PlacedUnit, remaining: Set<string>, view: ViewState): void {
     const { ctx } = this;
-    const ts = this.camera.tileSize;
+    const ts = TS;
+    const { u, cx, cy, baseY, r } = pu;
+    drawTokenShadow(ctx, cx, baseY - r * 0.9, r, baseY - r * 0.9 - cy);
+    drawToken(ctx, cx, cy, r, {
+      owner: u.owner,
+      classId: u.classId,
+      fallbackChar: u.name.charAt(0),
+      flash: this.fx.flashOf(u.id),
+      alpha: isStealthed(u) ? 0.45 : 1,
+      dimmed: !remaining.has(u.id) && !view.winner && !view.deploySide,
+    });
+    drawStatusPips(ctx, cx, cy - r * 0.95, r, u.statuses.map((s) => statusDef(s.id).kind));
+    const stats = effectiveStats(u, state);
+    const shieldMax = stats.pDef + stats.mDef;
+    drawUnitBars(
+      ctx,
+      cx,
+      cy + r * 1.05,
+      ts * 0.7,
+      u.hp / stats.maxHp,
+      stats.maxEnergy > 0 ? u.energy / stats.maxEnergy : 0,
+      shieldMax > 0 ? (u.pShield + u.mShield) / shieldMax : 0,
+    );
+  }
+
+  /** 搬運中的目標物與行動者頭頂箭頭 */
+  private drawUnitMarks(state: GameState, pu: PlacedUnit, currentId: string | null, t: number): void {
+    const { ctx } = this;
+    const ts = TS;
+    const { u, cx, cy, r } = pu;
+    if (objectiveCarrier(state)?.id === u.id) this.drawObjective(cx + r * 0.85, cy - r * 0.75, ts * 0.13, t, 1);
+    if (u.id === currentId) {
+      // 頭頂跳動箭頭
+      const ay = cy - r - ts * 0.1 - Math.abs(Math.sin(t * 4)) * ts * 0.06;
+      ctx.fillStyle = '#ffd966';
+      ctx.strokeStyle = 'rgba(60,40,0,0.8)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx, ay + ts * 0.08);
+      ctx.lineTo(cx - ts * 0.08, ay - ts * 0.02);
+      ctx.lineTo(cx + ts * 0.08, ay - ts * 0.02);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  // ── 地塊 ────────────────────────────────────────
+
+  /** 地塊的左右兩個側面（U 座標）：從頂面菱形的下緣往下延伸到底座 */
+  private drawSides(p: Pos, h: number, color: string): void {
+    const { ctx } = this;
+    const cam = this.camera;
+    const corners = [
+      cam.project(p.x, p.y, h),
+      cam.project(p.x + 1, p.y, h),
+      cam.project(p.x + 1, p.y + 1, h),
+      cam.project(p.x, p.y + 1, h),
+    ];
+    // 旋轉後哪兩個角在下方不固定：取 y 最大的角為底，左右相鄰兩角構成看得到的兩面
+    let bi = 0;
+    for (let i = 1; i < 4; i++) if (corners[i].y > corners[bi].y) bi = i;
+    const bottom = corners[bi];
+    const a = corners[(bi + 1) % 4];
+    const b = corners[(bi + 3) % 4];
+    const [left, right] = a.x < b.x ? [a, b] : [b, a];
+    const depth = h * LEVEL_H + BASE_H;
+    const face = (from: { x: number; y: number }, fill: string) => {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(bottom.x, bottom.y);
+      ctx.lineTo(bottom.x, bottom.y + depth);
+      ctx.lineTo(from.x, from.y + depth);
+      ctx.closePath();
+      ctx.fill();
+    };
+    face(left, shadeHex(color, -30));
+    face(right, shadeHex(color, -55));
+  }
+
+  private sideColor(tile: TileState, key: string, visible: Set<string> | null, explored: Map<string, TileState> | null): string {
+    if (visible && explored && !visible.has(key)) return explored.has(key) ? '#4a4d52' : '#0c111b';
+    if (tile.fortress?.wall) return '#8a8f98';
+    return TERRAIN_BASE_COLORS[tile.terrainId] ?? '#6b6f72';
+  }
+
+  // ── 地面疊加層（地圖像素座標，已套用該格的地面矩陣） ──
+
+  /** 沿格子集合的外緣描邊：只畫這一格與集合外相鄰的邊 */
+  private strokeEdges(p: Pos, sx: number, sy: number, keys: Set<string>, color: string, width: number, inset: number): void {
+    const { ctx } = this;
+    const ts = TS;
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
     ctx.beginPath();
-    for (const key of keys) {
-      const p = parseKey(key);
-      const { x: sx, y: sy } = this.tilePx(p);
-      const l = sx + inset, r = sx + ts - inset, tp = sy + inset, b = sy + ts - inset;
-      if (!keys.has(posKey({ x: p.x, y: p.y - 1 }))) { ctx.moveTo(sx, tp); ctx.lineTo(sx + ts, tp); }
-      if (!keys.has(posKey({ x: p.x, y: p.y + 1 }))) { ctx.moveTo(sx, b); ctx.lineTo(sx + ts, b); }
-      if (!keys.has(posKey({ x: p.x - 1, y: p.y }))) { ctx.moveTo(l, sy); ctx.lineTo(l, sy + ts); }
-      if (!keys.has(posKey({ x: p.x + 1, y: p.y }))) { ctx.moveTo(r, sy); ctx.lineTo(r, sy + ts); }
-    }
+    const l = sx + inset, r = sx + ts - inset, tp = sy + inset, b = sy + ts - inset;
+    if (!keys.has(posKey({ x: p.x, y: p.y - 1 }))) { ctx.moveTo(sx, tp); ctx.lineTo(sx + ts, tp); }
+    if (!keys.has(posKey({ x: p.x, y: p.y + 1 }))) { ctx.moveTo(sx, b); ctx.lineTo(sx + ts, b); }
+    if (!keys.has(posKey({ x: p.x - 1, y: p.y }))) { ctx.moveTo(l, sy); ctx.lineTo(l, sy + ts); }
+    if (!keys.has(posKey({ x: p.x + 1, y: p.y }))) { ctx.moveTo(r, sy); ctx.lineTo(r, sy + ts); }
     ctx.stroke();
+  }
+
+  private drawBrackets(sx: number, sy: number, color: string, len: number, width: number): void {
+    const { ctx } = this;
+    const ts = TS;
+    const l = ts * len;
+    const i = 2;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sx + i, sy + i + l); ctx.lineTo(sx + i, sy + i); ctx.lineTo(sx + i + l, sy + i);
+    ctx.moveTo(sx + ts - i - l, sy + i); ctx.lineTo(sx + ts - i, sy + i); ctx.lineTo(sx + ts - i, sy + i + l);
+    ctx.moveTo(sx + ts - i, sy + ts - i - l); ctx.lineTo(sx + ts - i, sy + ts - i); ctx.lineTo(sx + ts - i - l, sy + ts - i);
+    ctx.moveTo(sx + i + l, sy + ts - i); ctx.lineTo(sx + i, sy + ts - i); ctx.lineTo(sx + i, sy + ts - i - l);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+  }
+
+  /**
+   * 戰爭迷霧（單格）：未探索的格子以厚重雲霧完全遮住；探索過但目前看不見的格子
+   * 依記憶快照畫出當時的地形，再去飽和並壓暗，單位與動態效果都不顯示。
+   * 看得見的格子在與看不見的格子相鄰的邊內側畫一圈柔和暗邊，讓視野範圍一眼可辨。
+   */
+  private drawFogTile(
+    state: GameState,
+    p: Pos,
+    key: string,
+    sx: number,
+    sy: number,
+    visible: Set<string>,
+    explored: Map<string, TileState>,
+    t: number,
+  ): void {
+    const { ctx } = this;
+    const ts = TS;
+    if (visible.has(key)) {
+      const edge = ts * 0.22;
+      const dark = (dx: number, dy: number) => {
+        const n = { x: p.x + dx, y: p.y + dy };
+        return n.x >= 0 && n.y >= 0 && n.x < state.map.width && n.y < state.map.height && !visible.has(posKey(n));
+      };
+      const sides: [number, number, number, number, number, number][] = [
+        [0, -1, sx, sy, sx, sy + edge],
+        [0, 1, sx, sy + ts, sx, sy + ts - edge],
+        [-1, 0, sx, sy, sx + edge, sy],
+        [1, 0, sx + ts, sy, sx + ts - edge, sy],
+      ];
+      for (const [dx, dy, x0, y0, x1, y1] of sides) {
+        if (!dark(dx, dy)) continue;
+        const g = ctx.createLinearGradient(x0, y0, x1, y1);
+        g.addColorStop(0, 'rgba(10,16,30,0.45)');
+        g.addColorStop(1, 'rgba(10,16,30,0)');
+        ctx.fillStyle = g;
+        if (dy !== 0) ctx.fillRect(sx, Math.min(y0, y1), ts, edge);
+        else ctx.fillRect(Math.min(x0, x1), sy, edge, ts);
+      }
+      return;
+    }
+
+    const snap = explored.get(key);
+    if (snap) {
+      // 地形快取畫的是現在的地形；看不見期間有變化的格子改畫成記憶中的樣子
+      const now = state.map.tiles[p.y][p.x];
+      if (!(snap.terrainId === now.terrainId && snap.snowLevel === now.snowLevel && snap.height === now.height && snap.fortress?.id === now.fortress?.id)) {
+        const remembered = (dx: number, dy: number): TileState | undefined => {
+          const n = { x: p.x + dx, y: p.y + dy };
+          const k = posKey(n);
+          return visible.has(k) ? state.map.tiles[n.y]?.[n.x] : (explored.get(k) ?? state.map.tiles[n.y]?.[n.x]);
+        };
+        drawTerrainBase(ctx, snap, p.x, p.y, ts, sx, sy, remembered);
+      }
+      // 記憶：先去飽和，再壓暗
+      ctx.save();
+      ctx.globalCompositeOperation = 'saturation';
+      ctx.fillStyle = 'rgba(128,128,128,0.85)';
+      ctx.fillRect(sx, sy, ts, ts);
+      ctx.restore();
+      ctx.fillStyle = 'rgba(10,16,30,0.5)';
+      ctx.fillRect(sx, sy, ts, ts);
+      return;
+    }
+
+    // 未探索：深色底＋緩慢飄動的雲團
+    ctx.fillStyle = '#0c111b';
+    ctx.fillRect(sx - 0.5, sy - 0.5, ts + 1, ts + 1);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(sx, sy, ts, ts);
+    ctx.clip();
+    for (let i = 0; i < 2; i++) {
+      const r = hash2(p.x, p.y, 31 + i);
+      const cx = sx + ts * (0.25 + 0.5 * hash2(p.x, p.y, 7 + i)) + Math.sin(t * 0.25 + r * 6) * ts * 0.12;
+      const cy = sy + ts * (0.25 + 0.5 * hash2(p.x, p.y, 13 + i)) + Math.cos(t * 0.2 + r * 6) * ts * 0.08;
+      const rad = ts * (0.55 + 0.35 * r);
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+      g.addColorStop(0, 'rgba(60,72,96,0.32)');
+      g.addColorStop(1, 'rgba(60,72,96,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
+    }
+    ctx.restore();
+  }
+
+  private drawReticle(sx: number, sy: number, color: string, strong: boolean): void {
+    const { ctx } = this;
+    const ts = TS;
+    const t = this.fx.time;
+    const r = ts * (0.4 + (strong ? 0.03 * Math.sin(t * 8) : 0));
+    if (strong) {
+      ctx.fillStyle = color.startsWith('#') ? color + '22' : 'rgba(255,90,70,0.13)';
+      ctx.fillRect(sx, sy, ts, ts);
+    }
+    ctx.save();
+    ctx.translate(sx + ts / 2, sy + ts / 2);
+    ctx.rotate(t * 0.8);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = strong ? 2.5 : 1.75;
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.arc(0, 0, r, i * (Math.PI / 2) + 0.25, (i + 1) * (Math.PI / 2) - 0.25);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** 弱點方位：在格子該側邊緣畫朝內的紅色三角 */
+  private drawWeakSides(cx: number, cy: number, dirs: Dir[]): void {
+    const { ctx } = this;
+    const ts = TS;
+    const half = ts * 0.5;
+    const w = ts * 0.12;
+    ctx.save();
+    ctx.fillStyle = '#ff5a3a';
+    ctx.strokeStyle = 'rgba(60,0,0,0.8)';
+    ctx.lineWidth = 1;
+    for (const d of dirs) {
+      const v = DIR_VECTORS[d];
+      // 邊緣中點往內縮一點，三角尖端朝向格子中心
+      const ex = cx + v.x * (half - 2);
+      const ey = cy + v.y * (half - 2);
+      ctx.beginPath();
+      ctx.moveTo(ex - v.x * w * 1.2, ey - v.y * w * 1.2);
+      ctx.lineTo(ex + v.y * w, ey + v.x * w);
+      ctx.lineTo(ex - v.y * w, ey - v.x * w);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** 行動者腳下的光圈（地面層畫圓，投影後自然成為橢圓） */
+  private drawActiveRing(cx: number, cy: number, r: number, t: number): void {
+    const { ctx } = this;
+    const pulse = 0.5 + 0.5 * Math.sin(t * 4);
+    const g = ctx.createRadialGradient(cx, cy, r * 0.3, cx, cy, r * 1.5);
+    g.addColorStop(0, `rgba(255,217,102,${0.35 + pulse * 0.25})`);
+    g.addColorStop(1, 'rgba(255,217,102,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(255,224,130,${0.7 + pulse * 0.3})`;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 4]);
+    ctx.lineDashOffset = -t * 12;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 1.15, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  /** 路徑在第 i 格的一段：從格心往前後兩格的邊界畫，終點格加箭頭 */
+  private drawPathPiece(path: Pos[], i: number, sx: number, sy: number): void {
+    const { ctx } = this;
+    const ts = TS;
+    const c = { x: sx + ts / 2, y: sy + ts / 2 };
+    const toward = (q: Pos) => ({ x: c.x + (q.x - path[i].x) * ts * 0.5, y: c.y + (q.y - path[i].y) * ts * 0.5 });
+    const ends: { x: number; y: number }[] = [];
+    if (i > 0) ends.push(toward(path[i - 1]));
+    if (i < path.length - 1) ends.push(toward(path[i + 1]));
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const stroke = () => {
+      ctx.beginPath();
+      for (const e of ends) {
+        ctx.moveTo(c.x, c.y);
+        ctx.lineTo(e.x, e.y);
+      }
+      ctx.stroke();
+    };
+    ctx.strokeStyle = 'rgba(10,30,60,0.55)';
+    ctx.lineWidth = 7;
+    stroke();
+    ctx.strokeStyle = '#e8f4ff';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([2, 7]);
+    ctx.lineDashOffset = -this.fx.time * 20;
+    stroke();
+    ctx.setLineDash([]);
+    if (i !== path.length - 1) return;
+    const prev = path[i - 1];
+    const a = Math.atan2(path[i].y - prev.y, path[i].x - prev.x);
+    ctx.fillStyle = '#e8f4ff';
+    ctx.strokeStyle = 'rgba(10,30,60,0.8)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(c.x + Math.cos(a) * 11, c.y + Math.sin(a) * 11);
+    ctx.lineTo(c.x + Math.cos(a + 2.4) * 11, c.y + Math.sin(a + 2.4) * 11);
+    ctx.lineTo(c.x + Math.cos(a - 2.4) * 11, c.y + Math.sin(a - 2.4) * 11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // ── 立起來的東西（U 座標） ──────────────────────────
+
+  /** 標籤不要超出畫布左右邊（U 座標） */
+  private clampLabelX(x: number, w: number): number {
+    const cam = this.camera;
+    const left = -cam.offsetX / cam.zoom + 2;
+    return Math.max(left, Math.min(left + cam.viewW / cam.zoom - w - 4, x));
   }
 
   /** 目標物：發光的金色晶石 */
@@ -515,197 +903,14 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  private drawBrackets(pos: Pos, color: string, len: number, width: number): void {
-    const { ctx } = this;
-    const ts = this.camera.tileSize;
-    const { x: sx, y: sy } = this.tilePx(pos);
-    const l = ts * len;
-    const i = 2;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(sx + i, sy + i + l); ctx.lineTo(sx + i, sy + i); ctx.lineTo(sx + i + l, sy + i);
-    ctx.moveTo(sx + ts - i - l, sy + i); ctx.lineTo(sx + ts - i, sy + i); ctx.lineTo(sx + ts - i, sy + i + l);
-    ctx.moveTo(sx + ts - i, sy + ts - i - l); ctx.lineTo(sx + ts - i, sy + ts - i); ctx.lineTo(sx + ts - i - l, sy + ts - i);
-    ctx.moveTo(sx + i + l, sy + ts - i); ctx.lineTo(sx + i, sy + ts - i); ctx.lineTo(sx + i, sy + ts - i - l);
-    ctx.stroke();
-    ctx.lineCap = 'butt';
-  }
-
-  /**
-   * 戰爭迷霧：未探索的格子以厚重雲霧完全遮住；探索過但目前看不見的格子
-   * 依記憶快照畫出當時的地形，再去飽和並壓暗，單位與動態效果都不顯示。
-   */
-  private drawFogOfWar(state: GameState, visible: Set<string>, explored: Map<string, TileState>, t: number): void {
-    const { ctx } = this;
-    const ts = this.camera.tileSize;
-    const hidden: { x: number; y: number; sx: number; sy: number; known: boolean }[] = [];
-    for (let y = 0; y < state.map.height; y++) {
-      for (let x = 0; x < state.map.width; x++) {
-        const key = posKey({ x, y });
-        if (visible.has(key)) continue;
-        const { x: sx, y: sy } = this.tilePx({ x, y });
-        hidden.push({ x, y, sx, sy, known: explored.has(key) });
-      }
-    }
-
-    // 記憶：地形快取畫的是現在的地形；看不見期間有變化的格子改畫成記憶中的樣子
-    const remembered = (x: number, y: number): TileState | undefined => {
-      const key = posKey({ x, y });
-      return visible.has(key) ? state.map.tiles[y]?.[x] : (explored.get(key) ?? state.map.tiles[y]?.[x]);
-    };
-    for (const h of hidden) {
-      const snap = explored.get(posKey(h));
-      const now = state.map.tiles[h.y][h.x];
-      if (!snap || (snap.terrainId === now.terrainId && snap.snowLevel === now.snowLevel && snap.height === now.height && snap.fortress?.id === now.fortress?.id)) continue;
-      drawTerrainBase(ctx, snap, h.x, h.y, ts, h.sx, h.sy, (dx, dy) => remembered(h.x + dx, h.y + dy));
-    }
-
-    // 記憶：先去飽和，再壓暗
-    ctx.save();
-    ctx.globalCompositeOperation = 'saturation';
-    ctx.fillStyle = 'rgba(128,128,128,0.85)';
-    for (const h of hidden) if (h.known) ctx.fillRect(h.sx, h.sy, ts, ts);
-    ctx.restore();
-    ctx.fillStyle = 'rgba(10,16,30,0.5)';
-    for (const h of hidden) if (h.known) ctx.fillRect(h.sx, h.sy, ts, ts);
-
-    // 未探索：深色底＋緩慢飄動的雲團
-    for (const h of hidden) {
-      if (h.known) continue;
-      ctx.fillStyle = '#0c111b';
-      ctx.fillRect(h.sx, h.sy, ts, ts);
-    }
-    ctx.save();
-    ctx.beginPath();
-    for (const h of hidden) if (!h.known) ctx.rect(h.sx, h.sy, ts, ts);
-    ctx.clip();
-    for (const h of hidden) {
-      if (h.known) continue;
-      for (let i = 0; i < 2; i++) {
-        const r = hash2(h.x, h.y, 31 + i);
-        const cx = h.sx + ts * (0.25 + 0.5 * hash2(h.x, h.y, 7 + i)) + Math.sin(t * 0.25 + r * 6) * ts * 0.12;
-        const cy = h.sy + ts * (0.25 + 0.5 * hash2(h.x, h.y, 13 + i)) + Math.cos(t * 0.2 + r * 6) * ts * 0.08;
-        const rad = ts * (0.55 + 0.35 * r);
-        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
-        g.addColorStop(0, 'rgba(60,72,96,0.32)');
-        g.addColorStop(1, 'rgba(60,72,96,0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
-      }
-    }
-    ctx.restore();
-
-    // 視野邊界：在看得見的格子內側畫一圈柔和暗邊，讓視野範圍一眼可辨
-    const edge = ts * 0.22;
-    for (let y = 0; y < state.map.height; y++) {
-      for (let x = 0; x < state.map.width; x++) {
-        if (!visible.has(posKey({ x, y }))) continue;
-        const { x: sx, y: sy } = this.tilePx({ x, y });
-        const dark = (dx: number, dy: number) => {
-          const n = { x: x + dx, y: y + dy };
-          return n.x >= 0 && n.y >= 0 && n.x < state.map.width && n.y < state.map.height && !visible.has(posKey(n));
-        };
-        const sides: [number, number, number, number, number, number][] = [
-          [0, -1, sx, sy, sx, sy + edge],
-          [0, 1, sx, sy + ts, sx, sy + ts - edge],
-          [-1, 0, sx, sy, sx + edge, sy],
-          [1, 0, sx + ts, sy, sx + ts - edge, sy],
-        ];
-        for (const [dx, dy, x0, y0, x1, y1] of sides) {
-          if (!dark(dx, dy)) continue;
-          const g = ctx.createLinearGradient(x0, y0, x1, y1);
-          g.addColorStop(0, 'rgba(10,16,30,0.45)');
-          g.addColorStop(1, 'rgba(10,16,30,0)');
-          ctx.fillStyle = g;
-          if (dy !== 0) ctx.fillRect(sx, Math.min(y0, y1), ts, edge);
-          else ctx.fillRect(Math.min(x0, x1), sy, edge, ts);
-        }
-      }
-    }
-  }
-
-  private drawReticle(pos: Pos, color: string, strong: boolean): void {
-    const { ctx } = this;
-    const ts = this.camera.tileSize;
-    const t = this.fx.time;
-    const cx = (pos.x + 0.5) * ts;
-    const cy = (pos.y + 0.5) * ts;
-    const r = ts * (0.4 + (strong ? 0.03 * Math.sin(t * 8) : 0));
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(t * 0.8);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = strong ? 2.5 : 1.75;
-    for (let i = 0; i < 4; i++) {
-      ctx.beginPath();
-      ctx.arc(0, 0, r, i * (Math.PI / 2) + 0.25, (i + 1) * (Math.PI / 2) - 0.25);
-      ctx.stroke();
-    }
-    ctx.restore();
-    if (strong) {
-      ctx.fillStyle = color.startsWith('#') ? color + '22' : 'rgba(255,90,70,0.13)';
-      ctx.fillRect(pos.x * ts, pos.y * ts, ts, ts);
-    }
-  }
-
-  /** 弱點方位：在格子該側邊緣畫朝內的紅色三角 */
-  private drawWeakSides(cx: number, cy: number, dirs: Dir[]): void {
-    if (dirs.length === 0) return;
-    const { ctx } = this;
-    const ts = this.camera.tileSize;
-    const half = ts * 0.5;
-    const w = ts * 0.12;
-    ctx.save();
-    ctx.fillStyle = '#ff5a3a';
-    ctx.strokeStyle = 'rgba(60,0,0,0.8)';
-    ctx.lineWidth = 1;
-    for (const d of dirs) {
-      const v = DIR_VECTORS[d];
-      // 邊緣中點往內縮一點，三角尖端朝向格子中心
-      const ex = cx + v.x * (half - 2);
-      const ey = cy + v.y * (half - 2);
-      ctx.beginPath();
-      ctx.moveTo(ex - v.x * w * 1.2, ey - v.y * w * 1.2);
-      ctx.lineTo(ex + v.y * w, ey + v.x * w);
-      ctx.lineTo(ex - v.y * w, ey - v.x * w);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  private drawActiveRing(cx: number, cy: number, r: number, t: number): void {
-    const { ctx } = this;
-    const pulse = 0.5 + 0.5 * Math.sin(t * 4);
-    const g = ctx.createRadialGradient(cx, cy, r * 0.3, cx, cy, r * 1.5);
-    g.addColorStop(0, `rgba(255,217,102,${0.35 + pulse * 0.25})`);
-    g.addColorStop(1, 'rgba(255,217,102,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, r * 1.5, r * 0.6, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = `rgba(255,224,130,${0.7 + pulse * 0.3})`;
-    ctx.lineWidth = 2;
-    ctx.setLineDash([5, 4]);
-    ctx.lineDashOffset = -t * 12;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, r * 1.15, r * 0.45, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-
-  /** 路徑標籤畫在單位之上，避免被行動者頭頂箭頭蓋住 */
   /** 受損城牆的生命條（滿血的不畫，免得整圈城牆都是血條） */
   private drawWallHp(w: FortressWall, max: number): void {
     const { ctx } = this;
-    const ts = this.camera.tileSize;
-    const { x, y } = this.tilePx(w.pos);
+    const ts = TS;
+    const c = this.camera.tileCenter(w.pos);
     const bw = ts * 0.7;
-    const bx = x + (ts - bw) / 2;
-    const by = y + ts * 0.08;
+    const bx = c.x - bw / 2;
+    const by = c.y - ts * 0.35;
     ctx.fillStyle = 'rgba(10,12,16,0.8)';
     ctx.fillRect(bx - 1, by - 1, bw + 2, ts * 0.08 + 2);
     ctx.fillStyle = '#e8c070';
@@ -715,16 +920,16 @@ export class CanvasRenderer {
   /** 堡壘狀態標籤（畫在中心格上方）：剩餘城牆、加固量、無敵剩餘回合 */
   private drawFortressLabel(f: Fortress): void {
     const { ctx } = this;
-    const ts = this.camera.tileSize;
+    const ts = TS;
     const total = fortificationTotal(f);
     const shield = total > 0 ? `　加固 ${total}` : '';
     const invuln = f.invulnerableTurns > 0 ? `　無敵 ${f.invulnerableTurns}` : '';
     const label = `${f.name} 城牆 ${f.walls.length}/${f.wallCount}${shield}${invuln}`;
     ctx.font = `bold ${Math.round(ts * 0.2)}px 'Segoe UI', 'Microsoft JhengHei', sans-serif`;
     const w = ctx.measureText(label).width + 10;
-    const cx = (f.center.x + 0.5) * ts;
-    const lx = this.clampLabelX(cx - w / 2, w);
-    const ly = Math.max(2, f.center.y * ts - ts * 0.32);
+    const c = this.camera.tileCenter(f.center);
+    const lx = this.clampLabelX(c.x - w / 2, w);
+    const ly = c.y - ts * 1.25;
     ctx.fillStyle = 'rgba(40,32,10,0.85)';
     roundRect(ctx, lx, ly, w, ts * 0.28, 4);
     ctx.fill();
@@ -734,16 +939,16 @@ export class CanvasRenderer {
     ctx.fillText(label, lx + w / 2, ly + ts * 0.14 + 0.5);
   }
 
+  /** 路徑終點的剩餘移動點標籤 */
   private drawPathLabel(endPos: Pos, remaining: number, warns: string[]): void {
     const { ctx } = this;
-    const ts = this.camera.tileSize;
-    const end = { x: (endPos.x + 0.5) * ts, y: (endPos.y + 0.5) * ts };
-    // 剩餘移動點標籤
+    const ts = TS;
+    const end = this.camera.tileCenter(endPos);
     const label = `剩 ${remaining.toFixed(1)}${warns.length ? `　⚠ ${warns.join('・')}` : ''}`;
     ctx.font = `bold ${Math.round(ts * 0.22)}px 'Segoe UI', 'Microsoft JhengHei', sans-serif`;
     const w = ctx.measureText(label).width + 10;
     const lx = this.clampLabelX(end.x - w / 2, w);
-    const ly = Math.max(2, end.y - ts * 0.5 - 2);
+    const ly = end.y - ts * 0.75;
     ctx.fillStyle = 'rgba(12,24,40,0.88)';
     roundRect(ctx, lx, ly, w, ts * 0.3, 4);
     ctx.fill();
@@ -757,17 +962,22 @@ export class CanvasRenderer {
    * 路徑上每一步的花費（走進該格耗的移動點）：1 為白、較省為綠、較貴為橘，
    * 風、水流、爬坡、搬運造成的增減一眼看得出來
    */
-  private drawStepCosts(path: Pos[], reachable: Map<string, ReachNode>): void {
+  private drawStepCosts(path: Pos[], reachable: Map<string, ReachNode> | null): void {
+    if (!reachable) return;
     const { ctx } = this;
-    const ts = this.camera.tileSize;
+    const ts = TS;
     ctx.font = `bold ${Math.round(ts * 0.2)}px 'Segoe UI', 'Microsoft JhengHei', sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (let i = 1; i < path.length; i++) {
-      const cost = reachable.get(posKey(path[i]))!.cost - reachable.get(posKey(path[i - 1]))!.cost;
+      const a = reachable.get(posKey(path[i]));
+      const b = reachable.get(posKey(path[i - 1]));
+      if (!a || !b) continue;
+      const cost = a.cost - b.cost;
       const text = Number.isInteger(cost) ? `${cost}` : cost.toFixed(1);
-      const x = (path[i].x + 0.82) * ts;
-      const y = (path[i].y + 0.2) * ts;
+      const c = this.camera.tileCenter(path[i]);
+      const x = c.x + ts * 0.42;
+      const y = c.y - ts * 0.12;
       const r = ts * 0.15;
       ctx.fillStyle = 'rgba(12,24,40,0.85)';
       ctx.beginPath();
@@ -778,53 +988,24 @@ export class CanvasRenderer {
     }
   }
 
-  private drawPath(path: Pos[]): void {
-    const { ctx } = this;
-    const ts = this.camera.tileSize;
-    const pts = path.map((p) => ({ x: (p.x + 0.5) * ts, y: (p.y + 0.5) * ts }));
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(10,30,60,0.55)';
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-    ctx.stroke();
-    ctx.strokeStyle = '#e8f4ff';
-    ctx.lineWidth = 3;
-    ctx.setLineDash([2, 7]);
-    ctx.lineDashOffset = -this.fx.time * 20;
-    ctx.stroke();
-    ctx.setLineDash([]);
-    // 終點
-    const end = pts[pts.length - 1];
-    const prev = pts[pts.length - 2];
-    const a = Math.atan2(end.y - prev.y, end.x - prev.x);
-    ctx.fillStyle = '#e8f4ff';
-    ctx.strokeStyle = 'rgba(10,30,60,0.8)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(end.x + Math.cos(a) * 9, end.y + Math.sin(a) * 9);
-    ctx.lineTo(end.x + Math.cos(a + 2.4) * 9, end.y + Math.sin(a + 2.4) * 9);
-    ctx.lineTo(end.x + Math.cos(a - 2.4) * 9, end.y + Math.sin(a - 2.4) * 9);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-
   private drawProjectile(from: Pos, to: Pos, k: number, kind: string, color: string): void {
     const { ctx } = this;
-    const ts = this.camera.tileSize;
-    const fx = (from.x + 0.5) * ts, fy = (from.y + 0.5) * ts;
-    const tx = (to.x + 0.5) * ts, ty = (to.y + 0.5) * ts;
+    const ts = TS;
+    // 從棋子身體高度射出、打到目標身體高度
+    const lift = ts * 0.35;
+    const f = this.camera.tileCenter(from);
+    const g = this.camera.tileCenter(to);
+    const fx = f.x, fy = f.y - lift;
+    const tx = g.x, ty = g.y - lift;
     const x = fx + (tx - fx) * k;
     const arc = kind === 'arrow' ? Math.sin(k * Math.PI) * ts * 0.35 : 0;
     const y = fy + (ty - fy) * k - arc;
     if (kind === 'orb') {
-      const g = ctx.createRadialGradient(x, y, 0, x, y, ts * 0.2);
-      g.addColorStop(0, '#ffffff');
-      g.addColorStop(0.35, color);
-      g.addColorStop(1, 'rgba(160,90,255,0)');
-      ctx.fillStyle = g;
+      const grad = ctx.createRadialGradient(x, y, 0, x, y, ts * 0.2);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.35, color);
+      grad.addColorStop(1, 'rgba(160,90,255,0)');
+      ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(x, y, ts * 0.2, 0, Math.PI * 2);
       ctx.fill();
@@ -860,6 +1041,8 @@ export class CanvasRenderer {
     ctx.fill();
     ctx.restore();
   }
+
+  // ── 螢幕層 ──────────────────────────────────────
 
   private drawBanner(text: string, sub: string | undefined, color: string, k: number, yFrac: number): void {
     const { ctx } = this;
@@ -903,7 +1086,8 @@ function tracePath(reach: Map<string, ReachNode>, target: Pos): Pos[] | null {
   if (!reach.has(key)) return null;
   const out: Pos[] = [];
   while (key !== null) {
-    const n: ReachNode = reach.get(key)!;
+    const n: ReachNode | undefined = reach.get(key);
+    if (!n) break;
     out.push(n.pos);
     key = n.prevKey;
   }
@@ -919,4 +1103,13 @@ function weakSidesKnown(state: GameState, owner: PlayerId, enemy: Unit): Dir[] {
 
 function easeOut(t: number): number {
   return 1 - Math.pow(1 - t, 3);
+}
+
+function shadeHex(hex: string, amt: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  const r = clamp(((n >> 16) & 255) + amt);
+  const g = clamp(((n >> 8) & 255) + amt);
+  const b = clamp((n & 255) + amt);
+  return `rgb(${r},${g},${b})`;
 }

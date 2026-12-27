@@ -1,8 +1,7 @@
-// 滑鼠/鍵盤 → 格座標事件，以及捲動／縮放相機（拖曳、滾輪、方向鍵或 WASD）。
+// 滑鼠/鍵盤 → 格座標事件，以及捲動／縮放／旋轉相機（拖曳、滾輪、方向鍵或 WASD、Q／E）。
 // 只做座標轉換與視角操作，指令組裝在 main.ts 的控制器。
 
 import type { Pos } from '../core/grid';
-import { inBounds } from '../core/grid';
 import type { Camera } from '../render/camera';
 
 export interface InputHandlers {
@@ -15,13 +14,11 @@ export interface InputHandlers {
 export function attachInput(
   canvas: HTMLCanvasElement,
   camera: Camera,
-  mapSize: { width: number; height: number },
   handlers: InputHandlers,
 ): () => void {
   const toTile = (e: MouseEvent): Pos | null => {
     const rect = canvas.getBoundingClientRect();
-    const pos = camera.screenToTile(e.clientX - rect.left, e.clientY - rect.top);
-    return inBounds(pos, mapSize.width, mapSize.height) ? pos : null;
+    return camera.screenToTile(e.clientX - rect.left, e.clientY - rect.top);
   };
 
   // 左鍵或中鍵按住拖超過幾像素就算捲動地圖，放開時不當成點擊
@@ -79,7 +76,11 @@ export function attachInput(
     const pan = PAN_KEYS[e.key];
     if (pan) {
       e.preventDefault(); // 方向鍵預設會捲動整個頁面
-      camera.panBy(pan[0] * camera.tileSize * 2, pan[1] * camera.tileSize * 2);
+      camera.panBy(pan[0] * camera.panStep * 2, pan[1] * camera.panStep);
+      return;
+    }
+    if (e.key === 'q' || e.key === 'Q' || e.key === 'e' || e.key === 'E') {
+      camera.rotate(e.key.toLowerCase() === 'e' ? 1 : -1);
       return;
     }
     handlers.onKey?.(e.key);

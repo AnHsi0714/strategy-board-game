@@ -49,6 +49,35 @@ body {
   margin: 11px;
 }
 
+/* 視角旋轉按鈕：疊在棋盤右上角 */
+#board-wrap {
+  position: relative;
+}
+
+#rotate-ctl {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  display: flex;
+  gap: 6px;
+}
+
+#rotate-ctl button {
+  width: 36px;
+  height: 36px;
+  font-size: 20px;
+  line-height: 1;
+  color: #f0e2c0;
+  background: rgba(30, 22, 14, 0.8);
+  border: 1px solid #8a6a3e;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+#rotate-ctl button:hover {
+  background: rgba(70, 50, 28, 0.9);
+}
+
 #board-col {
   display: flex;
   flex-direction: column;

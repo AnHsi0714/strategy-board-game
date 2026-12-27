@@ -136,7 +136,7 @@ export function runDeployPhase(opts: DeployOptions): Promise<void> {
     };
     panel.addEventListener('click', onPanelClick);
 
-    const detach = attachInput(opts.canvas, opts.camera, state.map, {
+    const detach = attachInput(opts.canvas, opts.camera, {
       onHover(pos) {
         view.hover = pos;
       },
