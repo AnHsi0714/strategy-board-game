@@ -10,6 +10,7 @@ import { PIXEL_UNITS, UNIT_H, UNIT_W } from '../src/render/pixelArt/units';
 import { encodePng } from '../src/render/pixelArt/png';
 import { PIXEL_GROUNDS, PIXEL_PROPS } from '../src/render/pixelArt/terrain';
 import { pixelIcons } from '../src/render/pixelArt/icons';
+import { BLOCK_TEXELS, PIXEL_BLOCKS, WALL_SIDE_W, WALL_TEXEL_H } from '../src/render/pixelArt/sewer';
 
 describe('素材層：圖片檔對到格位', () => {
   it('依路徑對到地面、道具、角色格位，只認自己這組風格的檔案', () => {
@@ -66,14 +67,28 @@ describe('素材層：圖片檔對到格位', () => {
     }
   });
 
-  it('像素風：素材層的每個地面、道具與圖示格位都有像素圖', () => {
+  it('像素風：素材層的每個地面、道具、立體物件貼圖與圖示格位都有像素圖', () => {
     const icons = pixelIcons(skills);
     for (const slot of SLOTS) {
       const rel = slot.path.slice(slot.path.indexOf('/') + 1);
       if (slot.kind === 'ground') expect(PIXEL_GROUNDS[slot.id], slot.path).toBeDefined();
       if (slot.kind === 'prop') expect(PIXEL_PROPS[slot.id], slot.path).toBeDefined();
+      if (slot.kind === 'block') expect(PIXEL_BLOCKS[slot.id], slot.path).toBeDefined();
       if (slot.kind === 'icon') expect(icons[rel], slot.path).toBeDefined();
     }
+  });
+
+  it('像素風：磚牆側面貼圖是三面份寬、高度依牆高換算成方形像素，鐵梯貼齊牆腳且伸出牆頂', () => {
+    // 牆高 2 層（32 U）、一格邊長直立起來約 49 U：32 像素寬的牆面約 21 像素高
+    expect(WALL_TEXEL_H).toBe(21);
+    const side = PIXEL_BLOCKS['brickWall/side']();
+    expect([side.w, side.h]).toEqual([WALL_SIDE_W, WALL_TEXEL_H]);
+    expect(side.px.every((c) => c !== null)).toBe(true);
+    const top = PIXEL_BLOCKS['brickWall/top']();
+    expect([top.w, top.h]).toEqual([BLOCK_TEXELS, BLOCK_TEXELS]);
+    const ladder = PIXEL_BLOCKS['brickWall/ladder']();
+    expect(ladder.h).toBeGreaterThan(WALL_TEXEL_H);
+    expect(ladder.w).toBeLessThan(BLOCK_TEXELS);
   });
 
   it('像素風：PNG 檔頭與尺寸正確', () => {

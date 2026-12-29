@@ -29,7 +29,7 @@ import { inSafeZone, nextShrinkRound, safeZone } from '../core/modes/annihilatio
 import { objectiveCarrier, objectiveShownTo } from '../core/modes/ctf';
 import { STANDEE_H, TEAM_NAMES, TEAM_PALETTES, type TokenOptions, drawStandee, drawStatusPips, drawToken, drawTokenShadow, drawUnitBars, roundRect } from './unitArt';
 import { BLOCK_SPECS, PROP_SPECS, type PropSprite, type Skin, type SkinImage, imageSize } from './skin';
-import { drawBridgeSides, drawBrickBlock, drawFence, drawPipe, type WallFace } from './sewerArt';
+import { brickTextures, drawBridgeSides, drawBrickBlock, drawFence, drawPipe, pipeTextures, type WallFace } from './sewerArt';
 
 /** 依鏡頭角度程式繪製的地下水道物件（管道、鐵柵欄）底下的地面 */
 const SEWER_UNDERLAY: Record<string, string> = { pipe: 'concrete', fence: 'concrete' };
@@ -478,6 +478,9 @@ export class CanvasRenderer {
     const groundObjective = objectiveShownTo(state, viewer);
     const objectiveKey = groundObjective ? posKey(groundObjective) : null;
 
+    const wallTex = brickTextures(this.skin.texture);
+    const pipeTex = pipeTextures(this.skin.texture);
+
     // ── 逐格由後往前 ──
     const drawn: PlacedUnit[] = [];
     const damagedObstacles: { p: Pos; damage: number }[] = [];
@@ -528,7 +531,7 @@ export class CanvasRenderer {
             if (isWater(n)) return k < 0.45 ? 'outlet' : 'plain';
             return !terrainDef(n.terrainId).blocksMove && !isPipe(n) && k < 0.08 ? 'ladder' : 'plain';
           });
-          drawBrickBlock(ctx, corners, this.propTop(shown), !isVisible(p), { rand: (salt) => hash2(p.x, p.y, salt), faces, tileUp: cam.tileUp, t });
+          drawBrickBlock(ctx, corners, this.propTop(shown), !isVisible(p), { rand: (salt) => hash2(p.x, p.y, salt), faces, tileUp: cam.tileUp, t, textures: wallTex });
         }
         if (shown.terrainId === 'fence') {
           const blocked = (dx: number, dy: number) => cam.inMap(p.x + dx, p.y + dy) && terrainDef(shownTile(p.x + dx, p.y + dy).terrainId).blocksMove;
@@ -562,7 +565,7 @@ export class CanvasRenderer {
           return { dx: DIR_VECTORS[d].x, dy: DIR_VECTORS[d].y, mouth: !inMap || !isPipe(tileAt(state, q)) };
         });
         if (units?.length) ctx.globalAlpha = 0.55;
-        drawPipe(ctx, this.lift(h), p.x, p.y, ends, !isVisible(p));
+        drawPipe(ctx, this.lift(h), p.x, p.y, ends, !isVisible(p), pipeTex);
         ctx.globalAlpha = 1;
       }
     }

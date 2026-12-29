@@ -11,7 +11,7 @@ import skills from '../data/skills.json';
 import items from '../data/items.json';
 import fieldSkills from '../data/fieldSkills.json';
 
-export type SlotKind = 'ground' | 'prop' | 'unit' | 'icon';
+export type SlotKind = 'ground' | 'prop' | 'block' | 'unit' | 'icon';
 
 /** 可選的美術風格；pixelated＝像素圖，放大時不平滑，保持顆粒感 */
 export const SKINS = {
@@ -58,9 +58,24 @@ export const BLOCK_SPECS: Record<string, { underlay: string }> = {
   brickWall: { underlay: 'concrete' },
 };
 
+/**
+ * 立體物件（磚牆方塊、管道）各個面的貼圖：形狀仍依鏡頭角度由程式組出，貼圖依面的方向仿射貼上去。
+ * 一組（例如磚牆的四張）要全部到位才會使用，缺任何一張就整組改用程式繪製。
+ */
+const BLOCK_TEXTURES: Record<string, string> = {
+  'brickWall/side': '磚牆側面',
+  'brickWall/top': '磚牆頂面',
+  'brickWall/ladder': '磚牆上的鐵梯',
+  'brickWall/outlet': '磚牆上的排水口',
+  'pipe/body': '管道管身',
+  'pipe/flange': '管道法蘭',
+  'pipe/joint': '管道球形接頭',
+};
+
 export const SLOTS: SlotSpec[] = [
   ...Object.entries(GROUND_TERRAINS).map(([id, name]) => ({ kind: 'ground' as const, id, path: `ground/${id}`, name })),
   ...Object.entries(PROP_SPECS).map(([id, s]) => ({ kind: 'prop' as const, id, path: `props/${id}`, name: s.name })),
+  ...Object.entries(BLOCK_TEXTURES).map(([id, name]) => ({ kind: 'block' as const, id, path: `blocks/${id}`, name })),
   ...units.map((u) => ({ kind: 'unit' as const, id: u.id, path: `units/${u.id}`, name: u.name })),
   ...creeps.map((c) => ({ kind: 'unit' as const, id: c.id, path: `units/${c.id}`, name: c.name })),
   ...skills.map((k) => ({ kind: 'icon' as const, id: k.id, path: `icons/skill/${k.id}`, name: k.name })),
@@ -123,6 +138,8 @@ export interface Skin {
   ground(terrainId: string): HTMLImageElement | null;
   /** 立起來的道具；沒有外部圖片時是暫代圖，不是道具的地形回傳 null */
   prop(terrainId: string): PropSprite | null;
+  /** 立體物件的貼圖（例如 brickWall/side）；沒有圖片回傳 null，由程式繪製 */
+  texture(id: string): HTMLImageElement | null;
   /** 立牌上的立繪；沒有外部圖片時是暫代圖，沒有外觀設定的角色回傳 null（改畫圓形棋子） */
   portrait(classId: string | undefined): SkinImage | null;
   /** HUD 圖示的網址（外部圖片或暫代圖的 data URL） */
@@ -163,6 +180,7 @@ export async function loadSkin(skinId: SkinId): Promise<Skin> {
       }
       return props.get(terrainId) ?? null;
     },
+    texture: (id) => images.get(`blocks/${id}`) ?? null,
     portrait: (classId) => {
       if (!classId) return null;
       if (!portraits.has(classId)) portraits.set(classId, images.get(`units/${classId}`) ?? placeholderPortrait(classId));

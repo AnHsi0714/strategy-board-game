@@ -1,6 +1,6 @@
-// 產生像素風素材：把 src/render/pixelArt 畫的立繪、地面貼圖、岩石與 HUD 圖示寫成 PNG，放進 src/assets/skins/pixel/。
+// 產生像素風素材：把 src/render/pixelArt 畫的立繪、地面貼圖、岩石、磚牆與管道的貼圖、HUD 圖示寫成 PNG，放進 src/assets/skins/pixel/。
 // 用法：npm run art:pixel -- [預覽圖資料夾]
-// 給了預覽圖資料夾時，另外輸出放大的總覽圖（units.png、terrain.png、icons.png），方便檢查。
+// 給了預覽圖資料夾時，另外輸出放大的總覽圖（units.png、terrain.png、blocks.png、icons.png），方便檢查。
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -10,6 +10,7 @@ import type { PixelGrid } from '../src/render/pixelArt/grid';
 import { PIXEL_UNITS } from '../src/render/pixelArt/units';
 import { PIXEL_GROUNDS, PIXEL_PROPS } from '../src/render/pixelArt/terrain';
 import { pixelIcons } from '../src/render/pixelArt/icons';
+import { PIXEL_BLOCKS } from '../src/render/pixelArt/sewer';
 import { encodePng } from '../src/render/pixelArt/png';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -19,6 +20,7 @@ const files: [string, PixelGrid][] = [
   ...Object.entries(PIXEL_UNITS).map(([id, draw]): [string, PixelGrid] => [`units/${id}`, draw()]),
   ...Object.entries(PIXEL_GROUNDS).map(([id, draw]): [string, PixelGrid] => [`ground/${id}`, draw()]),
   ...Object.entries(PIXEL_PROPS).map(([id, draw]): [string, PixelGrid] => [`props/${id}`, draw()]),
+  ...Object.entries(PIXEL_BLOCKS).map(([id, draw]): [string, PixelGrid] => [`blocks/${id}`, draw()]),
   ...Object.entries(pixelIcons(skills)).map(([path, grid]): [string, PixelGrid] => [`icons/${path}`, grid]),
 ];
 for (const [path, grid] of files) {
@@ -61,6 +63,7 @@ if (previewDir) {
   const groups: [string, PixelGrid[], number, number][] = [
     ['units', pick('units/'), 6, 12],
     ['terrain', [...pick('ground/'), ...pick('props/')], 5, 9],
+    ['blocks', pick('blocks/'), 6, 4],
     ['icons', pick('icons/'), 4, 15],
   ];
   for (const [name, grids, k, perRow] of groups) {

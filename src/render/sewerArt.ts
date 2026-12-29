@@ -1,7 +1,9 @@
 // 地下水道的立體物件：磚牆方塊、管道、鐵柵欄、木橋的橋邊與橋柱。
-// 這些東西方正或有方向，圖片轉不了角度，所以依鏡頭角度直接用程式畫（兩種美術風格共用），沒有圖片格位。
+// 這些東西方正或有方向，圖片轉不了角度，所以形狀依鏡頭角度用程式組出來。磚牆與管道的各個面，
+// 素材層有貼圖（例如像素風）就依面的方向仿射貼上去，沒有就整個用程式畫；鐵柵欄與木橋只有程式畫的版本。
 // 造型是老舊的城市下水道：發黑的舊磚、青苔與水漬、牆上的排水口往渠道流水、生鏽的鐵梯。
 
+import { imageSize, type SkinImage } from './skin';
 import type { BridgeDeck } from './terrainArt';
 
 type Pt = { x: number; y: number };
@@ -24,6 +26,68 @@ function fillPoly(ctx: CanvasRenderingContext2D, pts: Pt[], fill: string | Canva
   ctx.fill();
 }
 
+/** 貼圖整張變暗（迷霧中的記憶），每張圖只做一次 */
+const dimmed = new WeakMap<SkinImage, HTMLCanvasElement>();
+function dim(img: SkinImage): HTMLCanvasElement {
+  let c = dimmed.get(img);
+  if (!c) {
+    const { w, h } = imageSize(img);
+    c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const x = c.getContext('2d');
+    if (!x) throw new Error('瀏覽器不支援 Canvas 2D');
+    x.drawImage(img, 0, 0);
+    x.globalCompositeOperation = 'source-atop';
+    x.fillStyle = 'rgba(8,10,14,0.5)';
+    x.fillRect(0, 0, w, h);
+    dimmed.set(img, c);
+  }
+  return c;
+}
+
+/**
+ * 在貼圖的像素座標裡畫東西：o 是貼圖左上角、ux／uy 是貼圖往右／往下一像素的 U 向量。
+ * 平行四邊形的面（正投影下的牆面、頂面、管身）都能這樣仿射貼上。
+ */
+function inTexels(ctx: CanvasRenderingContext2D, o: Pt, ux: Pt, uy: Pt, draw: () => void): void {
+  ctx.save();
+  ctx.transform(ux.x, ux.y, uy.x, uy.y, o.x, o.y);
+  draw();
+  ctx.restore();
+}
+
+/** 磚牆的貼圖：側面橫向放三面份（每面依格子取一段）、頂面方形、鐵梯底部貼齊牆腳、排水口中心在牆高 0.42 處 */
+export interface BrickTextures {
+  side: SkinImage;
+  top: SkinImage;
+  ladder: SkinImage;
+  outlet: SkinImage;
+}
+
+/** 管道的貼圖：管身與法蘭的橫切面由上（亮面）到下貼滿管徑、寬度是沿管子方向；接頭是面向鏡頭的球，圖片四周留 1 像素外框 */
+export interface PipeTextures {
+  body: SkinImage;
+  flange: SkinImage;
+  joint: SkinImage;
+}
+
+/** 從素材層取一整組貼圖；缺任何一張就回傳 null（整組改用程式繪製） */
+export function brickTextures(get: (id: string) => SkinImage | null): BrickTextures | null {
+  const side = get('brickWall/side');
+  const top = get('brickWall/top');
+  const ladder = get('brickWall/ladder');
+  const outlet = get('brickWall/outlet');
+  return side && top && ladder && outlet ? { side, top, ladder, outlet } : null;
+}
+
+export function pipeTextures(get: (id: string) => SkinImage | null): PipeTextures | null {
+  const body = get('pipe/body');
+  const flange = get('pipe/flange');
+  const joint = get('pipe/joint');
+  return body && flange && joint ? { body, flange, joint } : null;
+}
+
 /** 牆面的裝飾：outlet＝排水口往外流水（面向渠道）、ladder＝鐵梯（面向走道） */
 export type WallFace = 'plain' | 'outlet' | 'ladder';
 
@@ -36,6 +100,8 @@ export interface BrickBlockOpts {
   tileUp: number;
   /** 動畫時間（秒） */
   t: number;
+  /** 素材層的貼圖；null＝整個用程式畫 */
+  textures: BrickTextures | null;
 }
 
 /**
@@ -43,6 +109,10 @@ export interface BrickBlockOpts {
  * 看得到的是最下方那個角的兩個側面與頂面；remembered＝迷霧中的記憶，畫成灰暗、不動。
  */
 export function drawBrickBlock(ctx: CanvasRenderingContext2D, base: Pt[], height: number, remembered: boolean, opts: BrickBlockOpts): void {
+  if (opts.textures) {
+    drawTexturedBrickBlock(ctx, base, height, remembered, opts, opts.textures);
+    return;
+  }
   const tone = (hex: string) => (remembered ? shade(hex, -55) : hex);
   const { rand } = opts;
   let bi = 0;
@@ -135,6 +205,78 @@ export function drawBrickBlock(ctx: CanvasRenderingContext2D, base: Pt[], height
   ctx.lineTo(top[bi].x, top[bi].y);
   ctx.lineTo(top[(bi + 1) % 4].x, top[(bi + 1) % 4].y);
   ctx.stroke();
+}
+
+/** 貼圖版的磚牆方塊：兩個側面與頂面各貼一張，裝飾與流水在側面的貼圖像素座標裡畫，和牆面像素對齊 */
+function drawTexturedBrickBlock(ctx: CanvasRenderingContext2D, base: Pt[], height: number, remembered: boolean, opts: BrickBlockOpts, tex: BrickTextures): void {
+  const pick = (img: SkinImage) => (remembered ? dim(img) : img);
+  let bi = 0;
+  for (let i = 1; i < 4; i++) if (base[i].y > base[bi].y) bi = i;
+  const bottom = base[bi];
+  const up = (p: Pt): Pt => ({ x: p.x, y: p.y - height });
+  // 貼圖反鋸齒的邊會透出背景，先墊一層深色
+  const backing = '#1c120e';
+  const side = imageSize(tex.side);
+  const faceW = side.w / 3;
+
+  // 邊 i 連接 base[i] 與 base[i+1]；貼圖一律從畫面左邊往右貼，才不會左右顛倒
+  const faces = [
+    { from: base[(bi + 1) % 4], edge: bi },
+    { from: base[(bi + 3) % 4], edge: (bi + 3) % 4 },
+  ]
+    .sort((p, q) => p.from.x - q.from.x)
+    .map(({ from, edge }, i) => {
+      const [l, r] = from.x < bottom.x ? [from, bottom] : [bottom, from];
+      return { l, r, edge, o: up(l), ux: { x: (r.x - l.x) / faceW, y: (r.y - l.y) / faceW }, uy: { x: 0, y: height / side.h }, shaded: i === 1 };
+    });
+  for (const f of faces) {
+    fillPoly(ctx, [f.l, f.r, up(f.r), up(f.l)], backing);
+    const ox = Math.floor(opts.rand(f.edge * 31 + 1) * (side.w - faceW + 1));
+    inTexels(ctx, f.o, f.ux, f.uy, () => ctx.drawImage(pick(tex.side), ox, 0, faceW, side.h, 0, 0, faceW, side.h));
+  }
+
+  const top = base.map(up);
+  const ts = imageSize(tex.top);
+  fillPoly(ctx, top, backing);
+  inTexels(
+    ctx,
+    top[0],
+    { x: (top[1].x - top[0].x) / ts.w, y: (top[1].y - top[0].y) / ts.w },
+    { x: (top[3].x - top[0].x) / ts.h, y: (top[3].y - top[0].y) / ts.h },
+    () => ctx.drawImage(pick(tex.top), 0, 0),
+  );
+
+  // 裝飾畫在頂面之後：鐵梯伸出牆頂的部分才不會被頂面蓋住
+  for (const f of faces) {
+    const decor = opts.faces[f.edge];
+    inTexels(ctx, f.o, f.ux, f.uy, () => {
+      if (decor === 'ladder') {
+        const s = imageSize(tex.ladder);
+        ctx.drawImage(pick(tex.ladder), Math.round((faceW - s.w) / 2), side.h - s.h);
+      }
+      if (decor === 'outlet') {
+        const s = imageSize(tex.outlet);
+        const dy = Math.round(side.h * 0.58 - s.h / 2);
+        ctx.drawImage(pick(tex.outlet), Math.round((faceW - s.w) / 2), dy);
+        if (!remembered) outletFlow(ctx, faceW / 2, dy + s.h - 1, side.h, opts.t, opts.rand(f.edge + 500));
+      }
+    });
+    if (f.shaded) fillPoly(ctx, [f.l, f.r, up(f.r), up(f.l)], 'rgba(10,6,14,0.24)');
+  }
+}
+
+/** 排水口流出的汙水（貼圖像素座標）：一像素一像素往下移的亮紋，牆腳的水花一閃一閃 */
+function outletFlow(ctx: CanvasRenderingContext2D, cx: number, lip: number, footY: number, t: number, phase: number): void {
+  const len = footY - lip;
+  const shift = Math.floor(t * 14 + phase * 8);
+  for (let y = lip; y < footY; y++) {
+    const half = 2 + Math.floor(((y - lip) / len) * 1.6);
+    ctx.fillStyle = (y - shift) % 4 === 0 ? 'rgba(200,222,140,0.8)' : 'rgba(111,138,54,0.72)';
+    ctx.fillRect(Math.round(cx - half), y, half * 2, 1);
+  }
+  ctx.fillStyle = 'rgba(200,222,140,0.7)';
+  const k = Math.floor(t * 8 + phase * 5) % 2;
+  for (const dx of [-5 - k, -4 + k, 3 - k, 4 + k]) ctx.fillRect(Math.round(cx + dx), footY - 2 + (dx < 0 ? k : 1 - k), 1, 1);
 }
 
 type FacePoint = (u: number, v: number) => Pt;
@@ -365,8 +507,17 @@ export interface PipeEnd {
  * 管道：以格子 (x, y) 中心為接頭，往每個開口伸出一段平躺的圓管（依鏡頭角度正投影）。
  * proj 把格座標與離地高度 z（格邊長單位）換成 U 座標；remembered＝迷霧中的記憶，畫成灰暗。
  */
-export function drawPipe(ctx: CanvasRenderingContext2D, proj: (x: number, y: number, z: number) => Pt, x: number, y: number, ends: PipeEnd[], remembered: boolean): void {
+export function drawPipe(
+  ctx: CanvasRenderingContext2D,
+  proj: (x: number, y: number, z: number) => Pt,
+  x: number,
+  y: number,
+  ends: PipeEnd[],
+  remembered: boolean,
+  tex: PipeTextures | null,
+): void {
   const tone = (hex: string) => (remembered ? shade(hex, -70) : hex);
+  const pick = (img: SkinImage) => (remembered ? dim(img) : img);
   const cx = x + 0.5;
   const cy = y + 0.5;
   const o = proj(0, 0, 0);
@@ -400,8 +551,11 @@ export function drawPipe(ctx: CanvasRenderingContext2D, proj: (x: number, y: num
     ctx.fill();
   };
 
-  /** 從 a 到 b 的一段圓管（a、b 是格座標）：輪廓是兩端截面圓的凸包，依輪廓法線打亮面到暗面的漸層 */
-  const tube = (ax: number, ay: number, bx: number, by: number, r: number, metal: string) => {
+  /**
+   * 從 a 到 b 的一段圓管（a、b 是格座標）：輪廓是兩端截面圓的凸包，依輪廓法線打亮面到暗面的漸層。
+   * 有貼圖時把貼圖的橫切面貼滿管徑；法蘭（flange）另外補上兩端的截面，管口（mouth）的外緣再描一圈外框
+   */
+  const tube = (ax: number, ay: number, bx: number, by: number, r: number, metal: string, img?: SkinImage, flange?: 'seam' | 'mouth') => {
     const dx = bx - ax;
     const dy = by - ay;
     const len = Math.hypot(dx, dy);
@@ -424,6 +578,32 @@ export function drawPipe(ctx: CanvasRenderingContext2D, proj: (x: number, y: num
       ny = -ny;
     }
     const w = r * Math.hypot(side.x * nx + side.y * ny, up.x * nx + up.y * ny);
+    if (img) {
+      const s = imageSize(img);
+      const o = { x: A.x + nx * w, y: A.y + ny * w };
+      const ux = { x: (B.x - A.x) / s.w, y: (B.y - A.y) / s.w };
+      const uy = { x: (-2 * nx * w) / s.h, y: (-2 * ny * w) / s.h };
+      inTexels(ctx, o, ux, uy, () => ctx.drawImage(pick(img), 0, 0));
+      if (!flange) return;
+      // 截面圓裡貼同一張圖拉長的一欄，明暗才和管身接得上；截面比管身長很多時也蓋得滿
+      const reach = Math.ceil((r * scale) / Math.max(1e-3, Math.hypot(B.x - A.x, B.y - A.y))) * s.w;
+      for (const c of [A, B]) {
+        if (c === B && flange === 'mouth') {
+          ctx.fillStyle = tone('#140c1c');
+          fillPts(ring(c, dx / len, dy / len, r * (1 + 2 / s.h)));
+        }
+        ctx.save();
+        const edge = ring(c, dx / len, dy / len, r);
+        ctx.beginPath();
+        ctx.moveTo(edge[0].x, edge[0].y);
+        for (const p of edge.slice(1)) ctx.lineTo(p.x, p.y);
+        ctx.closePath();
+        ctx.clip();
+        inTexels(ctx, o, ux, uy, () => ctx.drawImage(pick(img), 1, 0, 1, s.h, -reach, 0, reach * 2 + s.w, s.h));
+        ctx.restore();
+      }
+      return;
+    }
     const g = ctx.createLinearGradient(A.x + nx * w, A.y + ny * w, A.x - nx * w, A.y - ny * w);
     g.addColorStop(0, tone(shade(metal, 45)));
     g.addColorStop(0.3, tone(metal));
@@ -469,12 +649,12 @@ export function drawPipe(ctx: CanvasRenderingContext2D, proj: (x: number, y: num
   const arm = (e: PipeEnd) => {
     const ex2 = cx + e.dx * 0.5;
     const ey2 = cy + e.dy * 0.5;
-    tube(cx, cy, ex2, ey2, PIPE_R, metal);
+    tube(cx, cy, ex2, ey2, PIPE_R, metal, tex?.body);
     if (!e.mouth) {
-      tube(ex2 - e.dx * 0.07, ey2 - e.dy * 0.07, ex2, ey2, PIPE_R * 1.12, '#6b7c7f');
+      tube(ex2 - e.dx * 0.07, ey2 - e.dy * 0.07, ex2, ey2, PIPE_R * 1.12, '#6b7c7f', tex?.flange, 'seam');
       return;
     }
-    tube(ex2 - e.dx * 0.1, ey2 - e.dy * 0.1, ex2, ey2, PIPE_R * 1.14, '#6b7c7f');
+    tube(ex2 - e.dx * 0.1, ey2 - e.dy * 0.1, ex2, ey2, PIPE_R * 1.14, '#6b7c7f', tex?.flange, 'mouth');
     // 管口朝鏡頭才看得到洞
     if (depth(e) <= 0) return;
     const c = proj(ex2, ey2, PIPE_Z);
@@ -489,14 +669,21 @@ export function drawPipe(ctx: CanvasRenderingContext2D, proj: (x: number, y: num
     // 轉角、三通、死路：中心是一顆球形接頭
     const c = proj(cx, cy, PIPE_Z);
     const R = PIPE_R * 1.08 * scale;
-    const g = ctx.createRadialGradient(c.x - R * 0.35, c.y - R * 0.4, R * 0.1, c.x, c.y, R);
-    g.addColorStop(0, tone(shade(metal, 55)));
-    g.addColorStop(0.55, tone(shade(metal, -10)));
-    g.addColorStop(1, tone(shade(metal, -70)));
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(c.x, c.y, R, 0, Math.PI * 2);
-    ctx.fill();
+    if (tex) {
+      // 球佔滿圖片、四周留 1 像素外框
+      const s = imageSize(tex.joint);
+      const half = (R * s.w) / (s.w - 2);
+      ctx.drawImage(pick(tex.joint), c.x - half, c.y - half, half * 2, half * 2);
+    } else {
+      const g = ctx.createRadialGradient(c.x - R * 0.35, c.y - R * 0.4, R * 0.1, c.x, c.y, R);
+      g.addColorStop(0, tone(shade(metal, 55)));
+      g.addColorStop(0.55, tone(shade(metal, -10)));
+      g.addColorStop(1, tone(shade(metal, -70)));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, R, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   for (const e of front) arm(e);
 }
