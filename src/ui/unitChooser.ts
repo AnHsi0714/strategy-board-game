@@ -2,6 +2,7 @@
 // 「我的回合」可在對方回合發動，所以不經由點地圖選取（換手後地圖仍是對方視角）。
 
 import type { PlayerId } from '../core/unit';
+import type { Skin } from '../render/skin';
 import { unitPortrait } from '../render/unitArt';
 
 export interface ChooserOption {
@@ -16,7 +17,7 @@ export interface UnitChooser {
   isOpen(): boolean;
 }
 
-export function createUnitChooser(root: HTMLElement): UnitChooser {
+export function createUnitChooser(root: HTMLElement, skin: Skin): UnitChooser {
   const el = document.createElement('div');
   el.id = 'chooser';
   el.hidden = true;
@@ -43,7 +44,7 @@ export function createUnitChooser(root: HTMLElement): UnitChooser {
     show(player, title, options, message, cb) {
       onPick = cb;
       const buttons = options
-        .map((o) => `<button class="chooser-unit" data-unit="${o.id}"><img src="${unitPortrait(player, o.classId, o.name.charAt(0), 40)}" alt="" />${o.name}</button>`)
+        .map((o) => `<button class="chooser-unit" data-unit="${o.id}"><img src="${unitPortrait(skin, player, o.classId, o.name.charAt(0), 40)}" alt="" />${o.name}</button>`)
         .join('');
       el.className = `team-${player}`;
       el.innerHTML = `

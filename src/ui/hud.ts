@@ -157,10 +157,10 @@ function tipChip(cls: string, label: string, tipId: string, tipHtml: string): st
   return `<span class="chip ${cls}" tabindex="0" aria-describedby="${tipId}">${label}</span>${tipSource(tipId, tipHtml)}`;
 }
 
-function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
+function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame, skin: Skin): string {
   const s = effectiveStats(unit, state);
   const shieldMax = s.pDef + s.mDef;
-  const portrait = unitPortrait(unit.owner, unit.classId, unit.name.charAt(0), 56);
+  const portrait = unitPortrait(skin, unit.owner, unit.classId, unit.name.charAt(0), 56);
   const move =
     frame.movePointsLeft !== null
       ? tipChip(
@@ -506,7 +506,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
           .filter((u): u is Unit => u !== undefined && isAlive(u) && (!hideEnemies || u.owner === viewer));
       const turnChip = (u: Unit, cls: string) => {
         const speed = effectiveStats(u, state).speed;
-        const img = unitPortrait(u.owner, u.classId, u.name.charAt(0), 40);
+        const img = unitPortrait(skin, u.owner, u.classId, u.name.charAt(0), 40);
         const stateText = cls === 'done' ? '，已行動' : cls === 'active' ? '，行動中' : '';
         return `<li class="turn-chip team-${u.owner} ${cls}" ${tipAttr(`${TEAM_NAMES[u.owner]}・${u.name}（速度 ${speed}）`)}>
             <img src="${img}" alt="" /><span class="turn-name">${u.name}</span><span class="turn-speed" aria-hidden="true">${speed}</span>
@@ -549,7 +549,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
         setPanel(skillsEl, 'skills', '');
         setPanel(itemsEl, 'items', '');
       } else {
-        setHtml(unitEl, 'unit', unitCardHtml(state, unit, frame));
+        setHtml(unitEl, 'unit', unitCardHtml(state, unit, frame, skin));
         setPanel(skillsEl, 'skills', skillListHtml(state, unit, frame, skin));
         setPanel(itemsEl, 'items', itemsPanelHtml(state, unit, frame.movePointsLeft !== null && !frame.winner, skin, shopOpen));
       }

@@ -2,7 +2,7 @@
 // 職業圖示以向量路徑繪製，新職業只要在 ICONS 加一個繪製函式。
 
 import type { Side } from '../core/unit';
-import { type SkinImage, imageSize } from './skin';
+import { type Skin, type SkinImage, imageSize } from './skin';
 
 export interface TeamPalette {
   light: string;
@@ -427,17 +427,58 @@ export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w
 
 const portraitCache = new Map<string, string>();
 
-export function unitPortrait(owner: Side, classId: string | undefined, fallbackChar: string, size = 40): string {
-  const key = `${owner}|${classId}|${fallbackChar}|${size}`;
+/**
+ * HUD、選角等處的頭像（data URL，size 為顯示大小）：風格有頭像圖時放進隊伍色的方框；
+ * 沒有就畫棋子圓盤（陣營底盤加角色圖示）
+ */
+export function unitPortrait(skin: Skin, owner: Side, classId: string | undefined, fallbackChar: string, size = 40): string {
+  const key = `${skin.id}|${owner}|${classId}|${fallbackChar}|${size}`;
   const hit = portraitCache.get(key);
   if (hit) return hit;
+  const avatar = skin.avatar(classId);
+  const url = avatar ? framedAvatar(avatar, owner, size, skin.pixelated) : tokenPortrait(owner, classId, fallbackChar, size);
+  portraitCache.set(key, url);
+  return url;
+}
+
+function tokenPortrait(owner: Side, classId: string | undefined, fallbackChar: string, size: number): string {
   const scale = 2;
   const c = document.createElement('canvas');
   c.width = c.height = size * scale;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d');
+  if (!ctx) throw new Error('瀏覽器不支援 Canvas 2D');
   ctx.scale(scale, scale);
   drawToken(ctx, size / 2, size / 2, size / 2 - 1, { owner, classId, fallbackChar });
-  const url = c.toDataURL();
-  portraitCache.set(key, url);
-  return url;
+  return c.toDataURL();
+}
+
+/** 頭像圖外圍一圈深色外框與隊伍色邊，以頭像的像素為單位畫，像素風放大後框和圖的顆粒一樣大 */
+function framedAvatar(img: SkinImage, owner: Side, size: number, pixelated: boolean): string {
+  const pal = TEAM_PALETTES[owner];
+  const { w, h } = imageSize(img);
+  const border = 2;
+  const W = w + border * 2;
+  const H = h + border * 2;
+  // 放大成整數倍，至少到顯示大小的兩倍（高解析度螢幕）
+  const k = Math.max(1, Math.ceil((size * 2) / Math.max(W, H)));
+  const c = document.createElement('canvas');
+  c.width = W * k;
+  c.height = H * k;
+  const ctx = c.getContext('2d');
+  if (!ctx) throw new Error('瀏覽器不支援 Canvas 2D');
+  ctx.imageSmoothingEnabled = !pixelated;
+  ctx.scale(k, k);
+  ctx.fillStyle = '#1b120a';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = pal.mid;
+  ctx.fillRect(1, 1, W - 2, H - 2);
+  ctx.fillStyle = pal.dark;
+  ctx.fillRect(border, border, w, h);
+  // 底色上半亮一點，頭像才不會悶在一片深色裡
+  ctx.fillStyle = pal.mid;
+  ctx.globalAlpha = 0.45;
+  ctx.fillRect(border, border, w, Math.round(h / 2));
+  ctx.globalAlpha = 1;
+  ctx.drawImage(img, border, border);
+  return c.toDataURL();
 }

@@ -6,7 +6,7 @@ import skills from '../src/data/skills.json';
 import items from '../src/data/items.json';
 import fieldSkills from '../src/data/fieldSkills.json';
 import readme from '../src/assets/skins/token/README.md?raw';
-import { PIXEL_UNITS, UNIT_H, UNIT_W } from '../src/render/pixelArt/units';
+import { AVATAR_SIZE, PIXEL_AVATARS, PIXEL_UNITS, UNIT_H, UNIT_W } from '../src/render/pixelArt/units';
 import { encodePng } from '../src/render/pixelArt/png';
 import { PIXEL_GROUNDS, PIXEL_PROPS } from '../src/render/pixelArt/terrain';
 import { pixelIcons } from '../src/render/pixelArt/icons';
@@ -74,6 +74,7 @@ describe('素材層：圖片檔對到格位', () => {
       if (slot.kind === 'ground') expect(PIXEL_GROUNDS[slot.id], slot.path).toBeDefined();
       if (slot.kind === 'prop') expect(PIXEL_PROPS[slot.id], slot.path).toBeDefined();
       if (slot.kind === 'block') expect(PIXEL_BLOCKS[slot.id], slot.path).toBeDefined();
+      if (slot.kind === 'avatar') expect(PIXEL_AVATARS[slot.id], slot.path).toBeDefined();
       if (slot.kind === 'icon') expect(icons[rel], slot.path).toBeDefined();
     }
   });
@@ -97,6 +98,15 @@ describe('素材層：圖片檔對到格位', () => {
     const deck = PIXEL_BLOCKS['bridge/deck']();
     expect([deck.w, deck.h]).toEqual([BLOCK_TEXELS, BLOCK_TEXELS]);
     expect(PIXEL_BLOCKS['bridge/beam']().w).toBe(BLOCK_TEXELS);
+  });
+
+  it('像素風：每個角色與野怪都有方形頭像，取自立繪且看得到臉（中間一帶不透明）', () => {
+    for (const u of [...units, ...creeps]) {
+      const g = PIXEL_AVATARS[u.id]();
+      expect([g.w, g.h], u.id).toEqual([AVATAR_SIZE, AVATAR_SIZE]);
+      const opaque = g.px.filter((c) => c !== null).length;
+      expect(opaque, `${u.id} 頭像`).toBeGreaterThan((AVATAR_SIZE * AVATAR_SIZE) / 4);
+    }
   });
 
   it('像素風：PNG 檔頭與尺寸正確', () => {

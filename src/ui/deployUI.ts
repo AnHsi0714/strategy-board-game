@@ -12,6 +12,7 @@ import { executeCommand } from '../core/commands';
 import { attachInput } from '../input/input';
 import type { Camera } from '../render/camera';
 import type { CanvasRenderer, ViewState } from '../render/canvasRenderer';
+import type { Skin } from '../render/skin';
 import { TEAM_NAMES, unitPortrait } from '../render/unitArt';
 import type { Handoff } from './handoff';
 
@@ -23,6 +24,7 @@ export interface DeployOptions {
   handoff: Handoff;
   /** 部署面板放在這裡（對戰開始後由 HUD 取代） */
   panel: HTMLElement;
+  skin: Skin;
 }
 
 export function runDeployPhase(opts: DeployOptions): Promise<void> {
@@ -51,7 +53,7 @@ export function runDeployPhase(opts: DeployOptions): Promise<void> {
       .map(
         (u) => `
         <button class="deploy-unit${u.id === view.selectedUnitId ? ' selected' : ''}" data-unit="${u.id}">
-          <img src="${unitPortrait(side, u.classId, u.name.charAt(0), 32)}" alt="" />${u.name}
+          <img src="${unitPortrait(opts.skin, side, u.classId, u.name.charAt(0), 32)}" alt="" />${u.name}
           <small>(${u.pos.x},${u.pos.y})</small>
         </button>`,
       )

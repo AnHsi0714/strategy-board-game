@@ -39,6 +39,10 @@ import { canSeeUnit, perspectiveOf } from './core/vision';
 // 地圖選單的縮圖要用到地形資料，先全部載入（格式錯誤會在這裡就丟出）
 const maps = MAPS.map(loadMap);
 const { start: startKind, skin: skinId } = await runMainMenu(document.body);
+// 選完風格就載入：選角、部署畫面的頭像也要用同一套風格
+const skin = await loadSkin(skinId);
+// HUD 的圖示也依風格決定放大方式（像素風不平滑）
+document.body.classList.toggle('pixelated', skin.pixelated);
 let modeId: GameState['modeId'];
 let map: MapData | null = null;
 do {
@@ -61,6 +65,7 @@ const roster =
         teamSize: map.teamSize,
         bansPerSide: map.bansPerSide,
         handoff,
+        skin,
       });
 // 先依選角順序自動擺進部署區，部署階段再由雙方自由調整
 const units: Unit[] = [];
@@ -80,9 +85,6 @@ const state: GameState = createGameState(map, units, { seed: 42, leaders, modeId
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
 const camera = new Camera();
 const fx = new FxLayer();
-const skin = await loadSkin(skinId);
-// HUD 的圖示也依風格決定放大方式（像素風不平滑）
-document.body.classList.toggle('pixelated', skin.pixelated);
 const renderer = new CanvasRenderer(canvas, camera, fx, skin);
 renderer.attach(state);
 
@@ -98,7 +100,7 @@ new ResizeObserver(fitView).observe(boardWrap);
 
 // 規則要在部署完才掛上：開局觸發、地形記憶與野怪都以部署後的位置為準
 if (startKind === 'normal') {
-  await runDeployPhase({ state, renderer, camera, canvas, handoff, panel: document.querySelector<HTMLElement>('#hud')! });
+  await runDeployPhase({ state, renderer, camera, canvas, handoff, panel: document.querySelector<HTMLElement>('#hud')!, skin });
 }
 
 registerRules(state);
@@ -232,7 +234,7 @@ function inputLocked(): boolean {
 
 // ── 戰場技能 ──────────────────────────────────────
 
-const chooser = createUnitChooser(document.body);
+const chooser = createUnitChooser(document.body, skin);
 
 function runFieldSkill(casterId: string, target: { targetId?: string; pos?: Pos }): void {
   const result = executeCommand(state, { kind: 'fieldSkill', unitId: casterId, ...target }, ctx);

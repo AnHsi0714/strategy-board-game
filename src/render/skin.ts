@@ -1,6 +1,7 @@
 // 素材層：一組風格（skin）的圖片清單、規格與載入。
 // 圖片放在 src/assets/skins/<skinId>/ 底下（規格見該資料夾的 README.md），建置時由 import.meta.glob 列出實際存在的檔案；
 // 沒有圖的格位：立繪、道具與 HUD 圖示改用程式畫的暫代圖（placeholderArt），地面貼圖回傳 null 由渲染器程式繪製，
+// 頭像回傳 null 改用棋子圓盤，
 // 所以圖片可以一張一張補上。
 // 之後換風格（例如像素風）＝新增一個 skin 資料夾並切換 skinId，渲染器不需改動。
 
@@ -11,7 +12,7 @@ import skills from '../data/skills.json';
 import items from '../data/items.json';
 import fieldSkills from '../data/fieldSkills.json';
 
-export type SlotKind = 'ground' | 'prop' | 'block' | 'unit' | 'icon';
+export type SlotKind = 'ground' | 'prop' | 'block' | 'unit' | 'avatar' | 'icon';
 
 /** 可選的美術風格；pixelated＝像素圖，放大時不平滑，保持顆粒感 */
 export const SKINS = {
@@ -82,6 +83,8 @@ export const SLOTS: SlotSpec[] = [
   ...Object.entries(BLOCK_TEXTURES).map(([id, name]) => ({ kind: 'block' as const, id, path: `blocks/${id}`, name })),
   ...units.map((u) => ({ kind: 'unit' as const, id: u.id, path: `units/${u.id}`, name: u.name })),
   ...creeps.map((c) => ({ kind: 'unit' as const, id: c.id, path: `units/${c.id}`, name: c.name })),
+  ...units.map((u) => ({ kind: 'avatar' as const, id: u.id, path: `avatars/${u.id}`, name: `${u.name}（頭像）` })),
+  ...creeps.map((c) => ({ kind: 'avatar' as const, id: c.id, path: `avatars/${c.id}`, name: `${c.name}（頭像）` })),
   ...skills.map((k) => ({ kind: 'icon' as const, id: k.id, path: `icons/skill/${k.id}`, name: k.name })),
   ...items.map((k) => ({ kind: 'icon' as const, id: k.id, path: `icons/item/${k.id}`, name: k.name })),
   ...fieldSkills.map((k) => ({ kind: 'icon' as const, id: k.id, path: `icons/field/${k.id}`, name: k.name })),
@@ -146,6 +149,8 @@ export interface Skin {
   texture(id: string): HTMLImageElement | null;
   /** 立牌上的立繪；沒有外部圖片時是暫代圖，沒有外觀設定的角色回傳 null（改畫圓形棋子） */
   portrait(classId: string | undefined): SkinImage | null;
+  /** HUD、選角等處的方形頭像；沒有圖片回傳 null（改用棋子圓盤當頭像） */
+  avatar(classId: string | undefined): HTMLImageElement | null;
   /** HUD 圖示的網址（外部圖片或暫代圖的 data URL） */
   icon(kind: IconKind, id: string): string;
 }
@@ -190,6 +195,7 @@ export async function loadSkin(skinId: SkinId): Promise<Skin> {
       if (!portraits.has(classId)) portraits.set(classId, images.get(`units/${classId}`) ?? placeholderPortrait(classId));
       return portraits.get(classId) ?? null;
     },
+    avatar: (classId) => (classId ? (images.get(`avatars/${classId}`) ?? null) : null),
     icon: (kind, id) => {
       const path = `icons/${kind}/${id}`;
       let url = icons.get(path) ?? urls.get(path);

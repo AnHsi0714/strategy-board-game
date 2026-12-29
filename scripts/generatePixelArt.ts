@@ -1,13 +1,13 @@
-// 產生像素風素材：把 src/render/pixelArt 畫的立繪、地面貼圖、岩石、磚牆與管道的貼圖、HUD 圖示寫成 PNG，放進 src/assets/skins/pixel/。
+// 產生像素風素材：把 src/render/pixelArt 畫的立繪、HUD 頭像、地面貼圖、岩石、磚牆與管道的貼圖、HUD 圖示寫成 PNG，放進 src/assets/skins/pixel/。
 // 用法：npm run art:pixel -- [預覽圖資料夾]
-// 給了預覽圖資料夾時，另外輸出放大的總覽圖（units.png、terrain.png、blocks.png、icons.png），方便檢查。
+// 給了預覽圖資料夾時，另外輸出放大的總覽圖（units.png、avatars.png、terrain.png、blocks.png、icons.png），方便檢查。
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import skills from '../src/data/skills.json';
 import type { PixelGrid } from '../src/render/pixelArt/grid';
-import { PIXEL_UNITS } from '../src/render/pixelArt/units';
+import { PIXEL_AVATARS, PIXEL_UNITS } from '../src/render/pixelArt/units';
 import { PIXEL_GROUNDS, PIXEL_PROPS } from '../src/render/pixelArt/terrain';
 import { pixelIcons } from '../src/render/pixelArt/icons';
 import { PIXEL_BLOCKS } from '../src/render/pixelArt/sewer';
@@ -18,6 +18,7 @@ const skinDir = join(root, 'src/assets/skins/pixel');
 
 const files: [string, PixelGrid][] = [
   ...Object.entries(PIXEL_UNITS).map(([id, draw]): [string, PixelGrid] => [`units/${id}`, draw()]),
+  ...Object.entries(PIXEL_AVATARS).map(([id, draw]): [string, PixelGrid] => [`avatars/${id}`, draw()]),
   ...Object.entries(PIXEL_GROUNDS).map(([id, draw]): [string, PixelGrid] => [`ground/${id}`, draw()]),
   ...Object.entries(PIXEL_PROPS).map(([id, draw]): [string, PixelGrid] => [`props/${id}`, draw()]),
   ...Object.entries(PIXEL_BLOCKS).map(([id, draw]): [string, PixelGrid] => [`blocks/${id}`, draw()]),
@@ -62,6 +63,7 @@ if (previewDir) {
   const pick = (prefix: string) => files.filter(([p]) => p.startsWith(prefix)).map(([, g]) => g);
   const groups: [string, PixelGrid[], number, number][] = [
     ['units', pick('units/'), 6, 12],
+    ['avatars', pick('avatars/'), 6, 12],
     ['terrain', [...pick('ground/'), ...pick('props/')], 5, 9],
     ['blocks', pick('blocks/'), 6, 4],
     ['icons', pick('icons/'), 4, 15],

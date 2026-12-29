@@ -348,3 +348,20 @@ export const PIXEL_UNITS: Record<string, () => PixelGrid> = {
   boar,
   sewerRat,
 };
+
+/** HUD 頭像（方形）：從立繪裁出頭到肩膀，和立繪是同一張圖、同樣的像素密度 */
+export const AVATAR_SIZE = 24;
+
+/** 裁切範圍的左上角（立繪像素座標）；人形角色的頭都在同一處，野怪是橫著的，改取頭部那一側 */
+const AVATAR_ORIGIN: Record<string, [number, number]> = {
+  boar: [0, 13],
+  sewerRat: [0, 16],
+};
+const HUMANOID_ORIGIN: [number, number] = [4, 1];
+
+export const PIXEL_AVATARS: Record<string, () => PixelGrid> = Object.fromEntries(
+  Object.entries(PIXEL_UNITS).map(([id, draw]) => {
+    const [x, y] = AVATAR_ORIGIN[id] ?? HUMANOID_ORIGIN;
+    return [id, () => new PixelGrid(AVATAR_SIZE, AVATAR_SIZE).paste(draw(), -x, -y)];
+  }),
+);

@@ -11,7 +11,7 @@ import type { Handoff } from './handoff';
 import type { GameState, MapData } from '../core/state';
 import type { GameConfig } from '../data/config';
 import { mapPreview } from '../render/mapPreview';
-import { SKINS, type SkinId, isSkinId } from '../render/skin';
+import { SKINS, type Skin, type SkinId, isSkinId } from '../render/skin';
 
 const SKIN_KEY = 'strategyBoardGame.skin';
 
@@ -197,15 +197,16 @@ export interface DraftOptions {
   teamSize: number;
   bansPerSide: number;
   handoff: Handoff;
+  skin: Skin;
 }
 
 const raceNames = (c: DraftCharacter) => c.races.map((r) => raceDef(r)?.name ?? r).join('・');
 
-function cardHtml(c: DraftCharacter, cls: string, owner: PlayerId | 'neutral'): string {
+function cardHtml(c: DraftCharacter, cls: string, owner: PlayerId | 'neutral', skin: Skin): string {
   const s = c.stats;
   return `
     <button class="draft-card ${cls}" data-id="${c.id}">
-      <img src="${unitPortrait(owner, c.id, c.name.charAt(0), 56)}" alt="" />
+      <img src="${unitPortrait(skin, owner, c.id, c.name.charAt(0), 56)}" alt="" />
       <span class="draft-name">${c.name}</span>
       <span class="draft-race">${raceNames(c)}</span>
       <span class="draft-stats">生命 ${s.maxHp}・速度 ${s.speed}・射程 ${s.atkRange}</span>
@@ -256,7 +257,7 @@ export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<D
         const id = draft.picks[side][i];
         if (!id) return '<div class="draft-slot empty">待選</div>';
         const c = charOf(id);
-        return `<div class="draft-slot"><img src="${unitPortrait(side, c.id, c.name.charAt(0), 32)}" alt="" />${c.name}</div>`;
+        return `<div class="draft-slot"><img src="${unitPortrait(opts.skin, side, c.id, c.name.charAt(0), 32)}" alt="" />${c.name}</div>`;
       }).join('');
       return `
         <aside class="draft-team team-${side}">
@@ -274,7 +275,7 @@ export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<D
       if (leaderSide) {
         const side = leaderSide;
         banner = `<span class="team-${side}">${TEAM_NAMES[side]}</span>秘密指定隊長與戰場技能`;
-        cards = draft.picks[side].map((id) => cardHtml(charOf(id), id === selected ? 'selected' : '', side)).join('');
+        cards = draft.picks[side].map((id) => cardHtml(charOf(id), id === selected ? 'selected' : '', side, opts.skin)).join('');
         const rows = draft.picks[side]
           .map((id) => {
             const options = opts.fieldSkills
@@ -298,7 +299,7 @@ export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<D
             const taken = isTaken(draft, c.id);
             const banned = draft.bans.A.includes(c.id) || draft.bans.B.includes(c.id);
             const cls = [taken ? (banned ? 'banned' : 'taken') : '', c.id === selected ? 'selected' : ''].join(' ');
-            return cardHtml(c, cls, 'neutral');
+            return cardHtml(c, cls, 'neutral', opts.skin);
           })
           .join('');
         if (selected) confirm = `<button class="draft-confirm ${step.action}" data-confirm>${verb}${charOf(selected).name}</button>`;
