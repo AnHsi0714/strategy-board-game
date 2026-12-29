@@ -65,7 +65,6 @@ export const BLOCK_SPECS: Record<string, { underlay: string }> = {
 const BLOCK_TEXTURES: Record<string, string> = {
   'brickWall/side': '磚牆側面',
   'brickWall/top': '磚牆頂面',
-  'brickWall/ladder': '磚牆上的鐵梯',
   'brickWall/outlet': '磚牆上的排水口',
   'pipe/body': '管道管身',
   'pipe/flange': '管道法蘭',

@@ -1,4 +1,4 @@
-// 像素風的地下水道立體物件貼圖：磚牆的側面、頂面、鐵梯、排水口，管道的管身、法蘭與球形接頭。
+// 像素風的地下水道立體物件貼圖：磚牆的側面、頂面、排水口，管道的管身、法蘭與球形接頭。
 // 方塊與管子依鏡頭角度由程式組出立體形狀（sewerArt），這裡只畫貼在各個面上的貼圖，
 // 所以側面貼圖只帶「光從上方來」的明暗（不管怎麼轉，上方永遠是上方），頂面貼圖不帶方向。
 // 貼圖密度和地面貼圖一致：一格邊長 32 像素。
@@ -110,19 +110,6 @@ function wallTop(): PixelGrid {
   return g;
 }
 
-/** 生鏽的鐵梯：伸出牆頂 3 像素（通往地面的人孔）；貼在牆面中間 */
-export const LADDER_OVERHANG = 3;
-function ladder(): PixelGrid {
-  const w = 9;
-  const h = WALL_TEXEL_H + LADDER_OVERHANG - 1;
-  const g = new PixelGrid(w + 2, h + 2);
-  const rust = ramp('#9a5a30', 0.25, 0.35);
-  for (let y = 1; y <= h; y++) g.dot(1, y, rust.hi).dot(w, y, rust.lo);
-  for (let y = 4; y <= h - 2; y += 4) for (let x = 2; x < w; x++) g.dot(x, y, x === 2 ? rust.hi : rust.base);
-  // 鏽斑
-  for (const [x, y] of [[1, 9], [w, 14], [5, 8]] as const) g.dot(x, y, '#5a3420');
-  return g.outline('#3a2418');
-}
 
 /** 排水口：圓形管口與鐵柵條；中心貼在牆面高度 0.42 處，汙水從下緣流出由程式畫 */
 export const OUTLET_SIZE = 13;
@@ -203,7 +190,6 @@ function pipeJoint(): PixelGrid {
 export const PIXEL_BLOCKS: Record<string, () => PixelGrid> = {
   'brickWall/side': wallSide,
   'brickWall/top': wallTop,
-  'brickWall/ladder': ladder,
   'brickWall/outlet': outlet,
   'pipe/body': pipeBody,
   'pipe/flange': pipeFlange,

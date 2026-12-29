@@ -1,7 +1,7 @@
 // 地下水道的立體物件：磚牆方塊、管道、鐵柵欄、木橋的橋邊與橋柱。
 // 這些東西方正或有方向，圖片轉不了角度，所以形狀依鏡頭角度用程式組出來。磚牆與管道的各個面，
 // 素材層有貼圖（例如像素風）就依面的方向仿射貼上去，沒有就整個用程式畫；鐵柵欄與木橋只有程式畫的版本。
-// 造型是老舊的城市下水道：發黑的舊磚、青苔與水漬、牆上的排水口往渠道流水、生鏽的鐵梯。
+// 造型是老舊的城市下水道：發黑的舊磚、青苔與水漬、牆上的排水口往渠道流水。
 
 import { imageSize, type SkinImage } from './skin';
 import type { BridgeDeck } from './terrainArt';
@@ -57,11 +57,10 @@ function inTexels(ctx: CanvasRenderingContext2D, o: Pt, ux: Pt, uy: Pt, draw: ()
   ctx.restore();
 }
 
-/** 磚牆的貼圖：側面橫向放三面份（每面依格子取一段）、頂面方形、鐵梯底部貼齊牆腳、排水口中心在牆高 0.42 處 */
+/** 磚牆的貼圖：側面橫向放三面份（每面依格子取一段）、頂面方形、排水口中心在牆高 0.42 處 */
 export interface BrickTextures {
   side: SkinImage;
   top: SkinImage;
-  ladder: SkinImage;
   outlet: SkinImage;
 }
 
@@ -76,9 +75,8 @@ export interface PipeTextures {
 export function brickTextures(get: (id: string) => SkinImage | null): BrickTextures | null {
   const side = get('brickWall/side');
   const top = get('brickWall/top');
-  const ladder = get('brickWall/ladder');
   const outlet = get('brickWall/outlet');
-  return side && top && ladder && outlet ? { side, top, ladder, outlet } : null;
+  return side && top && outlet ? { side, top, outlet } : null;
 }
 
 export function pipeTextures(get: (id: string) => SkinImage | null): PipeTextures | null {
@@ -88,8 +86,8 @@ export function pipeTextures(get: (id: string) => SkinImage | null): PipeTexture
   return body && flange && joint ? { body, flange, joint } : null;
 }
 
-/** 牆面的裝飾：outlet＝排水口往外流水（面向渠道）、ladder＝鐵梯（面向走道） */
-export type WallFace = 'plain' | 'outlet' | 'ladder';
+/** 牆面的裝飾：outlet＝排水口往外流水（面向渠道）。不畫鐵梯：棋子不能爬牆，畫了會讓人以為爬得上去 */
+export type WallFace = 'plain' | 'outlet';
 
 export interface BrickBlockOpts {
   /** 依格子固定的亂數（同一格每一幀畫出一樣的磚色與髒汙） */
@@ -163,7 +161,6 @@ export function drawBrickBlock(ctx: CanvasRenderingContext2D, base: Pt[], height
       fillPoly(ctx, quad(Math.max(0, u - 0.06), 1 - drop, Math.min(1, u + 0.06), 1), tone('#435a26'));
     }
     const decor = opts.faces[edge];
-    if (decor === 'ladder') ladder(ctx, fp, tone, height, opts.tileUp);
     if (decor === 'outlet') outlet(ctx, fp, tone, height, opts.tileUp, remembered ? null : opts.t, rand(edge + 500));
   };
 
@@ -246,14 +243,10 @@ function drawTexturedBrickBlock(ctx: CanvasRenderingContext2D, base: Pt[], heigh
     () => ctx.drawImage(pick(tex.top), 0, 0),
   );
 
-  // 裝飾畫在頂面之後：鐵梯伸出牆頂的部分才不會被頂面蓋住
+  // 排水口與流水畫在側面上；壓暗的那一面最後一起壓暗
   for (const f of faces) {
     const decor = opts.faces[f.edge];
     inTexels(ctx, f.o, f.ux, f.uy, () => {
-      if (decor === 'ladder') {
-        const s = imageSize(tex.ladder);
-        ctx.drawImage(pick(tex.ladder), Math.round((faceW - s.w) / 2), side.h - s.h);
-      }
       if (decor === 'outlet') {
         const s = imageSize(tex.outlet);
         const dy = Math.round(side.h * 0.58 - s.h / 2);
@@ -280,27 +273,6 @@ function outletFlow(ctx: CanvasRenderingContext2D, cx: number, lip: number, foot
 }
 
 type FacePoint = (u: number, v: number) => Pt;
-
-/** 生鏽的鐵梯：兩根直桿加橫檔，伸出牆頂一點（通往地面的人孔） */
-function ladder(ctx: CanvasRenderingContext2D, fp: FacePoint, tone: (hex: string) => string, height: number, tileUp: number): void {
-  const rung = (0.14 * tileUp) / height;
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = tone('#3a2418');
-  ctx.lineWidth = 2.6;
-  const line = (a: Pt, b: Pt) => {
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
-  };
-  for (const u of [0.36, 0.64]) line(fp(u, 0), fp(u, 1.08));
-  for (let v = rung; v < 1.05; v += rung) line(fp(0.36, v), fp(0.64, v));
-  ctx.strokeStyle = tone('#9a5a30');
-  ctx.lineWidth = 1.2;
-  for (const u of [0.36, 0.64]) line(fp(u, 0), fp(u, 1.08));
-  for (let v = rung; v < 1.05; v += rung) line(fp(0.36, v), fp(0.64, v));
-  ctx.lineCap = 'butt';
-}
 
 /** 排水口：牆上的圓形管口，汙水不停往下流到渠道裡；t 為 null＝記憶畫面，不畫流動 */
 function outlet(ctx: CanvasRenderingContext2D, fp: FacePoint, tone: (hex: string) => string, height: number, tileUp: number, t: number | null, phase: number): void {

@@ -78,7 +78,7 @@ describe('素材層：圖片檔對到格位', () => {
     }
   });
 
-  it('像素風：磚牆側面貼圖是三面份寬、高度依牆高換算成方形像素，鐵梯貼齊牆腳且伸出牆頂', () => {
+  it('像素風：磚牆側面貼圖是三面份寬、高度依牆高換算成方形像素，牆面只有排水口、不畫鐵梯（棋子不能爬牆）', () => {
     // 牆高 2 層（32 U）、一格邊長直立起來約 49 U：32 像素寬的牆面約 21 像素高
     expect(WALL_TEXEL_H).toBe(21);
     const side = PIXEL_BLOCKS['brickWall/side']();
@@ -86,9 +86,7 @@ describe('素材層：圖片檔對到格位', () => {
     expect(side.px.every((c) => c !== null)).toBe(true);
     const top = PIXEL_BLOCKS['brickWall/top']();
     expect([top.w, top.h]).toEqual([BLOCK_TEXELS, BLOCK_TEXELS]);
-    const ladder = PIXEL_BLOCKS['brickWall/ladder']();
-    expect(ladder.h).toBeGreaterThan(WALL_TEXEL_H);
-    expect(ladder.w).toBeLessThan(BLOCK_TEXELS);
+    expect(Object.keys(PIXEL_BLOCKS).filter((id) => id.startsWith('brickWall/')).sort()).toEqual(['brickWall/outlet', 'brickWall/side', 'brickWall/top']);
   });
 
   it('像素風：PNG 檔頭與尺寸正確', () => {

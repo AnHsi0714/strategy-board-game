@@ -528,8 +528,7 @@ export class CanvasRenderer {
             if (!cam.inMap(nx, ny)) return 'plain';
             const n = shownTile(nx, ny);
             const k = hash2(p.x * 4 + ALL_DIRS.indexOf(d), p.y, 77);
-            if (isWater(n)) return k < 0.45 ? 'outlet' : 'plain';
-            return !terrainDef(n.terrainId).blocksMove && !isPipe(n) && k < 0.08 ? 'ladder' : 'plain';
+            return isWater(n) && k < 0.45 ? 'outlet' : 'plain';
           });
           drawBrickBlock(ctx, corners, this.propTop(shown), !isVisible(p), { rand: (salt) => hash2(p.x, p.y, salt), faces, tileUp: cam.tileUp, t, textures: wallTex });
         }
