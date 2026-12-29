@@ -4,6 +4,7 @@ import { computeReachable } from '../src/core/movement';
 import type { GameState } from '../src/core/state';
 import { applyEffect } from '../src/core/skills/effects';
 import { visibleTiles } from '../src/core/vision';
+import { describeTile } from '../src/ui/hud';
 import { makeState, makeUnit } from './helpers';
 
 const OPEN = Array<string>(5).fill('.......');
@@ -109,5 +110,23 @@ describe('高度：視線與射程', () => {
     const seen = visibleTiles(state, viewer);
     expect(seen.has('4,2')).toBe(true);
     expect(seen.has('5,2')).toBe(false);
+  });
+});
+
+describe('高度：格子資訊', () => {
+  it('指向格子時一律顯示高度，平地也顯示 0', () => {
+    const state = makeState(OPEN, []);
+    setHeight(state, 1, 0, 2);
+    expect(describeTile(state, { x: 0, y: 0 })).toContain('高度 0');
+    expect(describeTile(state, { x: 1, y: 0 })).toContain('高度 2');
+  });
+
+  it('岩石、磚牆顯示頂端的高度；地下地圖頂到天花板的磚牆與鐵柵欄越不過，顯示 ∞', () => {
+    const state = makeState(['#%H..'], []);
+    expect(describeTile(state, { x: 0, y: 0 })).toContain('高度 1');
+    expect(describeTile(state, { x: 1, y: 0 })).toContain('高度 2');
+    expect(describeTile(state, { x: 2, y: 0 })).toContain('高度 ∞');
+    state.map.ceiling = 2;
+    expect(describeTile(state, { x: 1, y: 0 })).toContain('高度 ∞');
   });
 });

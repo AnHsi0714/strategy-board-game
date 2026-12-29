@@ -647,7 +647,7 @@ button.icon-tile:hover:not([aria-disabled='true']) { transform: translateY(-1px)
 }
 .text-btn:hover { border-color: var(--gold-dark); }
 
-/* 面板標題列與收合按鈕（商店、更多資訊） */
+/* 面板標題列與收合按鈕（商店） */
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .panel-head h3 { margin-bottom: 0; }
 .panel-toggle {
@@ -664,10 +664,6 @@ button.icon-tile:hover:not([aria-disabled='true']) { transform: translateY(-1px)
 .panel-toggle::after { content: ' ▾'; }
 .panel-toggle[aria-expanded='true']::after { content: ' ▴'; }
 .panel-toggle:hover { border-color: var(--gold-dark); }
-.more-toggle { width: 100%; text-align: left; }
-#hud-more { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
-#hud-more[hidden] { display: none; }
-#hud-more h3 { margin-bottom: 0; }
 
 /* 裝備 */
 #hud-items { display: flex; flex-direction: column; gap: 6px; }
@@ -719,18 +715,6 @@ button.icon-tile:hover:not([aria-disabled='true']) { transform: translateY(-1px)
   margin-right: 4px;
 }
 
-.legend {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 4px 10px;
-  font-size: 12px;
-  color: var(--ink);
-}
-.legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
 .legend-swatch {
   width: 18px;
   height: 18px;
@@ -739,7 +723,7 @@ button.icon-tile:hover:not([aria-disabled='true']) { transform: translateY(-1px)
   flex: none;
 }
 
-.hint {
+.hint p {
   font-size: 12px;
   color: var(--muted);
   line-height: 1.8;
@@ -842,7 +826,7 @@ button.icon-tile:hover:not([aria-disabled='true']) { transform: translateY(-1px)
   box-shadow: 0 4px 0 #1b120a, 0 6px 12px rgba(0, 0, 0, 0.3);
   cursor: pointer;
 }
-.handoff-card button /* 鍵盤焦點：所有可操作元素都有明顯的框（滑鼠點擊不顯示） */
+/* 鍵盤焦點：所有可操作元素都有明顯的框（滑鼠點擊不顯示） */
 :focus-visible {
   outline: 3px solid #1f5fa8;
   outline-offset: 2px;
@@ -867,7 +851,7 @@ button.icon-tile:hover:not([aria-disabled='true']) { transform: translateY(-1px)
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 
-kbd { color: #fff; border-color: rgba(255, 255, 255, 0.5); background: rgba(255, 255, 255, 0.15); }
+.handoff-card button kbd { color: #fff; border-color: rgba(255, 255, 255, 0.5); background: rgba(255, 255, 255, 0.15); }
 .handoff-card button:hover { filter: brightness(1.08); }
 .handoff-card button:active { transform: translateY(3px); box-shadow: 0 1px 0 #1b120a; }
 .handoff-note { margin-top: 16px; font-size: 12px; color: var(--muted); }
@@ -1114,7 +1098,6 @@ kbd { color: #fff; border-color: rgba(255, 255, 255, 0.5); background: rgba(255,
   /* HUD 成為底部面板：最多佔四成高，可收合到只剩輪次與結束回合 */
   #hud { max-height: 42dvh; padding: 8px 10px; gap: 8px; }
   .hud-header h2 { font-size: 16px; }
-  .legend { grid-template-columns: repeat(3, 1fr); }
 
   #draft { padding: 14px 12px; }
   .draft-body { flex-wrap: wrap; }

@@ -1,5 +1,5 @@
 // HUD（HTML 疊層）：棋盤上方的行動順序條、輪次、目前/選取單位卡（血量·護盾·能量條、屬性）、
-// 技能與戰場技能的圖示格（主動技可點擊）、裝備與可收合的商店、hover 格子資訊、收在「更多資訊」裡的地形圖例與操作說明。
+// 技能與戰場技能的圖示格（主動技可點擊）、裝備與可收合的商店、hover 格子資訊（地形、高度等）與操作說明。
 // 版面只放圖示與數字，名稱、說明與不能用的原因放進提示框（tooltip.ts）。
 
 import type { Pos } from '../core/grid';
@@ -11,7 +11,7 @@ import type { PlayerId, Unit, moveBreakdown } from '../core/unit';
 import { skillDef, statusDef } from '../core/skills/defs';
 import { castBlockReason, skillCost } from '../core/skills/skillSystem';
 import { isStealthed, raceCombosOf } from '../core/skills/traits';
-import { terrainDef, allTerrains, isPipe, isWater, pipeOpenings } from '../core/terrain/terrain';
+import { terrainDef, isPipe, isWater, pipeOpenings, sealsToCeiling, standHeight } from '../core/terrain/terrain';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isAquatic } from '../core/terrain/water';
 import { perspectiveOf } from '../core/vision';
@@ -86,12 +86,21 @@ function moveCalcHtml(unit: Unit, info: ReturnType<typeof moveBreakdown>): strin
   );
 }
 
+/**
+ * 格子的高度：岩石、磚牆這類有高度的阻擋地形算到頂端；從地面封到頂的（地下水道頂到天花板的磚牆、
+ * 沒有高度的鐵柵欄）站得再高也越不過，顯示成 ∞
+ */
+function heightText(state: GameState, tile: TileState): string {
+  return sealsToCeiling(state, tile) ? '高度 ∞' : `高度 ${standHeight(tile)}`;
+}
+
 /** 格子資訊描述，例如「平地　三級北風」「雪地（2 級）」「障礙物（生命 50）」 */
+
 export function describeTile(state: GameState, pos: Pos, view: TileView = {}): string {
   const tile = view.memory ?? tileAt(state, pos);
   const parts: string[] = [terrainDef(tile.terrainId).name];
   if (tile.fortress) parts.push(`${TEAM_NAMES[tile.fortress.owner]}堡壘${tile.fortress.wall ? '城牆' : ''}`);
-  if (tile.height) parts.push(`高度 ${tile.height}`);
+  parts.push(heightText(state, tile));
   // 管道走向由地圖固定的相鄰管道決定，記憶中的格子也照樣顯示
   if (isPipe(tile)) {
     const openings = pipeOpenings((d) => {
@@ -324,18 +333,10 @@ function skillListHtml(state: GameState, unit: Unit, frame: HudFrame, skin: Skin
 
 export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks: HudCallbacks, initialFogOn: boolean, skin: Skin): Hud {
   const tooltips = initTooltips();
-  const legendHtml = allTerrains()
-    .map(
-      (t) => `
-      <span class="legend-item">
-        <img class="legend-swatch" src="${terrainThumb(t.id)}" alt="" />${t.name}
-      </span>`,
-    )
-    .join('');
-
   container.innerHTML = `
     <header class="hud-header">
       <h2>戰棋遊戲</h2>
+      <span class="version">v${version}</span>
       <button type="button" class="hud-collapse" id="hud-collapse" aria-expanded="true" aria-controls="hud-body">收合</button>
     </header>
     <div class="round-row">
@@ -364,21 +365,15 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
         </div>
         <div id="hud-items"></div>
       </section>
-      <section class="panel more">
-        <button type="button" class="panel-toggle more-toggle" id="hud-more-toggle" aria-expanded="false" aria-controls="hud-more">更多資訊</button>
-        <div id="hud-more" hidden>
-          <h3>地形</h3>
-          <div class="legend">${legendHtml}</div>
-          <h3>操作</h3>
-          <p class="hint">
+      <section class="panel hint" aria-labelledby="hud-h-help">
+        <h3 id="hud-h-help">操作</h3>
+        <p>
             <kbd>左鍵</kbd> 選取／移動　<kbd>右鍵</kbd> 攻擊（含障礙物）<br>
             點技能後 <kbd>左鍵</kbd> 目標施放，<kbd>右鍵</kbd>/<kbd>Esc</kbd> 取消<br>
             <kbd>左鍵</kbd>左右拖曳旋轉、上下拖曳調俯角（鍵盤 <kbd>Q</kbd>/<kbd>E</kbd> 轉 90°、<kbd>R</kbd>/<kbd>F</kbd> 調俯角）<br>
             <kbd>中鍵</kbd>拖曳或方向鍵捲動　滾輪縮放<br>
             <kbd>Space</kbd> 結束回合　移到圖示上看說明，<kbd>Esc</kbd> 關閉說明
-          </p>
-          <p class="version">v${version}</p>
-        </div>
+        </p>
       </section>
     </div>
     <div id="hud-tile" class="tile-info" aria-live="polite"></div>
@@ -398,10 +393,6 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
   toggle(collapseBtn, (open) => {
     container.classList.toggle('collapsed', !open);
     collapseBtn.textContent = open ? '收合' : '展開';
-  });
-  const moreEl = container.querySelector<HTMLElement>('#hud-more')!;
-  toggle(container.querySelector<HTMLButtonElement>('#hud-more-toggle')!, (open) => {
-    moreEl.hidden = !open;
   });
   let shopOpen = false;
   toggle(container.querySelector<HTMLButtonElement>('#hud-shop-toggle')!, (open) => {
