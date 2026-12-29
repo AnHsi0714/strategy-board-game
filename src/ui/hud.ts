@@ -1,5 +1,5 @@
 // HUD（HTML 疊層）：棋盤上方的行動順序條、輪次、目前/選取單位卡（血量·護盾·能量條、屬性）、
-// 技能與戰場技能的圖示格（主動技可點擊）、裝備與可收合的商店、hover 格子資訊（地形、高度等）與操作說明。
+// 技能與戰場技能的圖示格（主動技可點擊）、裝備與可收合的商店、hover 格子資訊（地形、高度等）與收在「?」裡的操作說明。沒東西可顯示的面板整個不列。
 // 版面只放圖示與數字，名稱、說明與不能用的原因放進提示框（tooltip.ts）。
 
 import type { Pos } from '../core/grid';
@@ -22,7 +22,7 @@ import type { Perspective } from '../core/knowledge';
 import { raceDef } from '../data/races';
 import { terrainThumb } from '../render/terrainArt';
 import { TEAM_NAMES, unitPortrait } from '../render/unitArt';
-import { itemsPanelHtml } from './shop';
+import { creepInfoHtml, itemsPanelHtml } from './shop';
 import { modeStatusHtml } from './modeStatus';
 import type { Victory } from '../core/modes/mode';
 import type { Skin } from '../render/skin';
@@ -210,7 +210,7 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame): string {
     <div class="stat-grid">
       ${stat('patk', '物理攻擊', s.pAtk)}${stat('matk', '魔法攻擊', s.mAtk)}${stat('range', '攻擊射程', s.atkRange)}${stat('pdef', '物理防禦', s.pDef)}
       ${stat('mdef', '魔法防禦', s.mDef)}${stat('speed', '速度', s.speed)}${stat('vision', '視野', s.vision)}${stat('gold', '金幣', unit.gold)}
-    </div>`;
+    </div>${unit.creep ? creepInfoHtml(state, unit.creep.defId) : ''}`;
 }
 
 /** 方形圖示按鈕或格子：圖示上疊消耗、冷卻與剩餘次數，名稱與說明放進提示框 */
@@ -250,24 +250,31 @@ function tipBody(name: string, meta: string, desc: string, blocked?: string | nu
   return `<strong>${name}</strong>${meta ? `<small>${meta}</small>` : ''}<p>${desc}</p>${blocked ? `<p class="tip-warn">${blocked}</p>` : ''}`;
 }
 
-/** 目前行動角色配備的戰場技能；雙方都有「插入我的回合」按鈕（另一方按下後先換手，配備與否不洩漏） */
-function fieldPanelHtml(state: GameState, current: Unit, pending: boolean, skin: Skin): string {
+/**
+ * 點選中單位的戰場技能（沒點選就是行動中的角色），和上方的角色資訊、技能一致：只有行動中的角色能按；
+ * 己方其他角色只顯示配備；點到野怪、沒配備的角色與敵方（配備對另一方保密，計畫書 3.6）時沒東西可顯示，回傳空字串整個面板不列。
+ * 看行動中的角色（含沒點選時）一定有雙方的「插入我的回合」按鈕（另一方按下後先換手，配備與否不洩漏）
+ */
+export function fieldPanelHtml(state: GameState, current: Unit, selected: Unit | undefined, pending: boolean, skin: Skin): string {
   const interrupt = `<div class="interrupt-row">${(['A', 'B'] satisfies PlayerId[])
     .map((p) => `<button type="button" class="field-interrupt" data-interrupt="${p}" aria-describedby="tip-interrupt">${TEAM_NAMES[p]}：我的回合</button>`)
     .join('')}</div>${tipSource('tip-interrupt', tipBody('插入「我的回合」', '任一方隨時可按，按下後先換手', fieldSkillText(state.config, 'interrupt')))}`;
-  const fs = current.fieldSkill;
-  if (!fs) return `<div class="empty">${current.name}沒有配備戰場技能</div>${interrupt}`;
+  const subject = selected ?? current;
+  const acting = subject.id === current.id;
+  const fs = subject.owner === current.owner ? subject.fieldSkill : undefined;
+  if (!fs) return acting ? interrupt : '';
   const def = fieldSkillDef(fs.id);
-  const blocked = fieldSkillBlockReason(state, current);
+  const blocked = acting ? fieldSkillBlockReason(state, subject) : fs.id === 'interrupt' ? '用下方的「我的回合」按鈕發動' : '輪到它行動時才能發動';
   const limit = fieldSkillLimitText(state, fs);
   const tile = iconTileHtml({
     img: skin.icon('field', fs.id),
     label: def.name,
     tipId: 'tip-field',
     tipHtml: tipBody(def.name, limit, fieldSkillText(state.config, fs.id), blocked),
-    data: 'data-field',
+    // 不是行動中的角色就只是顯示配備，不能按（按下去發動的是行動中角色的戰場技能）
+    data: acting ? 'data-field' : undefined,
     blocked,
-    pending,
+    pending: acting && pending,
     cd: fs.charges === undefined ? fs.cd : 0,
     charges: fs.charges,
   });
@@ -281,9 +288,7 @@ function fieldSkillLimitText(state: GameState, fs: FieldSkillState): string {
 }
 
 function skillListHtml(state: GameState, unit: Unit, frame: HudFrame, skin: Skin): string {
-  if (unit.skills.length === 0 && unit.passiveIds.length === 0) {
-    return `<div class="empty">${unit.creep ? '野怪沒有技能' : '此角色尚無技能'}</div>`;
-  }
+  if (unit.skills.length === 0 && unit.passiveIds.length === 0) return '';
   const passiveTile = (id: string, key: string, cd = 0) => {
     const def = skillDef(id);
     const maxCd = def.kind === 'passive' ? def.cd : undefined;
@@ -337,6 +342,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
     <header class="hud-header">
       <h2>戰棋遊戲</h2>
       <span class="version">v${version}</span>
+      <button type="button" class="help-toggle hint" id="hud-help-toggle" aria-expanded="false" aria-controls="hud-help" aria-label="操作說明">?</button>
       <button type="button" class="hud-collapse" id="hud-collapse" aria-expanded="true" aria-controls="hud-body">收合</button>
     </header>
     <div class="round-row">
@@ -348,6 +354,16 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
       </label>
     </div>
     <div class="hud-body" id="hud-body">
+      <section class="panel hint" id="hud-help" aria-labelledby="hud-h-help" hidden>
+        <h3 id="hud-h-help">操作</h3>
+        <p>
+            <kbd>左鍵</kbd> 選取／移動　<kbd>右鍵</kbd> 攻擊（含障礙物）<br>
+            點技能後 <kbd>左鍵</kbd> 目標施放，<kbd>右鍵</kbd>/<kbd>Esc</kbd> 取消<br>
+            <kbd>左鍵</kbd>左右拖曳旋轉、上下拖曳調俯角（鍵盤 <kbd>Q</kbd>/<kbd>E</kbd> 轉 90°、<kbd>R</kbd>/<kbd>F</kbd> 調俯角）<br>
+            <kbd>中鍵</kbd>拖曳或方向鍵捲動　滾輪縮放<br>
+            <kbd>Space</kbd> 結束回合　移到圖示上看說明，<kbd>Esc</kbd> 關閉說明
+        </p>
+      </section>
       <div id="hud-mode" class="mode-status"></div>
       <section class="panel" id="hud-unit" aria-label="角色資訊"></section>
       <section class="panel" aria-labelledby="hud-h-skills">
@@ -364,16 +380,6 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
           <button type="button" class="panel-toggle" id="hud-shop-toggle" aria-expanded="false" aria-controls="hud-items">商店</button>
         </div>
         <div id="hud-items"></div>
-      </section>
-      <section class="panel hint" aria-labelledby="hud-h-help">
-        <h3 id="hud-h-help">操作</h3>
-        <p>
-            <kbd>左鍵</kbd> 選取／移動　<kbd>右鍵</kbd> 攻擊（含障礙物）<br>
-            點技能後 <kbd>左鍵</kbd> 目標施放，<kbd>右鍵</kbd>/<kbd>Esc</kbd> 取消<br>
-            <kbd>左鍵</kbd>左右拖曳旋轉、上下拖曳調俯角（鍵盤 <kbd>Q</kbd>/<kbd>E</kbd> 轉 90°、<kbd>R</kbd>/<kbd>F</kbd> 調俯角）<br>
-            <kbd>中鍵</kbd>拖曳或方向鍵捲動　滾輪縮放<br>
-            <kbd>Space</kbd> 結束回合　移到圖示上看說明，<kbd>Esc</kbd> 關閉說明
-        </p>
       </section>
     </div>
     <div id="hud-tile" class="tile-info" aria-live="polite"></div>
@@ -393,6 +399,12 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
   toggle(collapseBtn, (open) => {
     container.classList.toggle('collapsed', !open);
     collapseBtn.textContent = open ? '收合' : '展開';
+  });
+  // 操作說明預設收起，要看再點標題旁的「?」，平常少一塊要讀的字
+  const helpEl = container.querySelector<HTMLElement>('#hud-help')!;
+  toggle(container.querySelector<HTMLButtonElement>('#hud-help-toggle')!, (open) => {
+    helpEl.hidden = !open;
+    if (open) helpEl.scrollIntoView({ block: 'nearest' });
   });
   let shopOpen = false;
   toggle(container.querySelector<HTMLButtonElement>('#hud-shop-toggle')!, (open) => {
@@ -459,6 +471,12 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
       if (focused) el.querySelector<HTMLElement>(focused)?.focus();
     }
   };
+  // 沒東西可顯示的面板（野怪的技能、沒選單位時的裝備等）整個拿掉，不留空標題
+  const setPanel = (el: HTMLElement, key: keyof typeof last, html: string) => {
+    setHtml(el, key, html);
+    const panel = el.closest('section');
+    if (panel) panel.hidden = html === '';
+  };
 
   return {
     update(state, frame) {
@@ -474,7 +492,8 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
           }`;
       setHtml(roundEl, 'round', roundHtml);
       endBtn.disabled = !!frame.winner;
-      setHtml(fieldEl, 'field', current && !frame.winner ? fieldPanelHtml(state, current, frame.pendingField, skin) : '');
+      const selected = frame.selectedUnitId ? unitById(state, frame.selectedUnitId) : undefined;
+      setPanel(fieldEl, 'field', current && !frame.winner ? fieldPanelHtml(state, current, selected, frame.pendingField, skin) : '');
 
       // 頂部行動順序條：已行動（淡化）→ 目前 → 未行動（依目前速度即時排序）。
       // 迷霧開啟時以目前行動方的視角只列我方，避免熱座時洩漏敵方速度與順位。
@@ -527,12 +546,12 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
       const unit = frame.selectedUnitId ? unitById(state, frame.selectedUnitId) : undefined;
       if (!unit) {
         setHtml(unitEl, 'unit', '<div class="empty">未選取單位</div>');
-        setHtml(skillsEl, 'skills', '');
-        setHtml(itemsEl, 'items', '');
+        setPanel(skillsEl, 'skills', '');
+        setPanel(itemsEl, 'items', '');
       } else {
         setHtml(unitEl, 'unit', unitCardHtml(state, unit, frame));
-        setHtml(skillsEl, 'skills', skillListHtml(state, unit, frame, skin));
-        setHtml(itemsEl, 'items', itemsPanelHtml(state, unit, frame.movePointsLeft !== null && !frame.winner, skin, shopOpen));
+        setPanel(skillsEl, 'skills', skillListHtml(state, unit, frame, skin));
+        setPanel(itemsEl, 'items', itemsPanelHtml(state, unit, frame.movePointsLeft !== null && !frame.winner, skin, shopOpen));
       }
       if (changed) tooltips.refresh();
     },

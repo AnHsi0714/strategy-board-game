@@ -32,8 +32,8 @@ function itemEffectText(item: ItemDef): string {
   return parts.join('，');
 }
 
-/** 野怪沒有裝備，改顯示反擊與賞金規則 */
-function creepInfoHtml(state: GameState, defId: string): string {
+/** 野怪的反擊、賞金與重生規則（顯示在角色資訊；野怪沒有裝備欄） */
+export function creepInfoHtml(state: GameState, defId: string): string {
   const def = creepDef(defId);
   const bounty = def.bounty ?? state.config.creepBounty;
   const respawn = def.respawnRounds ?? state.config.creepRespawnRounds;
@@ -43,7 +43,8 @@ function creepInfoHtml(state: GameState, defId: string): string {
 
 /** isTurnOwner：選取的單位就是目前行動者（且尚未分出勝負）；shopOpen：商店清單展開 */
 export function itemsPanelHtml(state: GameState, unit: Unit, isTurnOwner: boolean, skin: Skin, shopOpen: boolean): string {
-  if (unit.creep) return creepInfoHtml(state, unit.creep.defId);
+  // 野怪沒有裝備欄，也不能買賣；它的說明放在角色資訊
+  if (unit.creep) return '';
   const blocked = isTurnOwner ? shopBlockReason(state, unit) : '只能在自己的回合買賣裝備';
   const slots = Array.from({ length: state.config.itemSlots }, (_, i) => {
     const id = unit.items[i];

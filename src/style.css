@@ -354,6 +354,23 @@ kbd {
   color: var(--muted);
 }
 
+/* 操作說明的開關：標題旁的圓形「?」（觸控裝置跟著 .hint 一起不顯示） */
+.help-toggle {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--wood-dark);
+  background: var(--paper);
+  border: 1px solid var(--edge-dark);
+  cursor: pointer;
+}
+.help-toggle:hover { border-color: var(--gold-dark); }
+.help-toggle[aria-expanded='true'] { color: var(--paper); background: var(--wood-dark); }
+
 /* 只在窄螢幕顯示（HUD 在下方時可收合，讓出棋盤空間） */
 .hud-collapse {
   display: none;
@@ -693,6 +710,7 @@ button.icon-tile:hover:not([aria-disabled='true']) { transform: translateY(-1px)
 .item-sell[aria-disabled='true'] { opacity: 0.55; cursor: not-allowed; }
 .item-shop { padding-top: 6px; border-top: 1px dashed var(--edge); }
 .item-note { font-size: 12px; line-height: 1.5; color: var(--muted); }
+#hud-unit .item-note { margin-top: 6px; }
 
 #hud-endturn { font-size: 14px; }
 
