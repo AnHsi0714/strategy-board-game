@@ -635,20 +635,41 @@ export function bridgeDeck(nb: NeighborFn): BridgeDeck {
     : { alongX, x0: merged(-1, 0) ? 0 : lo, x1: merged(1, 0) ? 1 : hi, y0: 0, y1: 1 };
 }
 
-/** 木橋：水面上的木板橋面（橫向木板加兩側縱樑）；底下畫成周圍的水（下水道是汙水，野外是清水）。立體的橋邊與橋柱另外依鏡頭角度畫 */
+/** 木橋底下的水：旁邊有清水就是清水（野外），否則是汙水（下水道） */
+export function bridgeWater(nb: NeighborFn): 'water' | 'sewage' {
+  return [nb(-1, 0), nb(1, 0), nb(0, -1), nb(0, 1)].some((n) => n?.terrainId === 'water') ? 'water' : 'sewage';
+}
+
+/**
+ * 平面的木橋（地圖縮圖用）：周圍那種水（下水道是汙水，野外是清水）、影子、橋面。
+ * 戰場上的渲染層只取水與影子鋪地面，橋面另外抬高一點貼上，影子才會從橋面底下露出來
+ */
 function bridge(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number, nb: NeighborFn) {
-  const around = [nb(-1, 0), nb(1, 0), nb(0, -1), nb(0, 1)];
-  if (around.some((n) => n?.terrainId === 'water')) water(ctx, x, y, ts, px, py, () => ({ terrainId: 'water' }));
+  if (bridgeWater(nb) === 'water') water(ctx, x, y, ts, px, py, () => ({ terrainId: 'water' }));
   else sewage(ctx, x, y, ts, px, py, () => ({ terrainId: 'sewage' }));
   const d = bridgeDeck(nb);
+  bridgeShadow(ctx, d, px, py, ts);
+  drawBridgeBoards(ctx, x, y, ts, px, py, d);
+}
+
+/** 橋面投在水上的影子；和並排的木橋接起來的那側不往外畫，否則會壓在隔壁的影子上變成一條暗線 */
+export function bridgeShadow(ctx: CanvasRenderingContext2D, d: BridgeDeck, px: number, py: number, ts: number): void {
+  const pad = ts * 0.05;
+  const x0 = px + d.x0 * ts - (d.x0 > 0 ? pad : 0);
+  const x1 = px + d.x1 * ts + (d.x1 < 1 ? pad : 0);
+  const y0 = py + d.y0 * ts - (d.y0 > 0 ? pad : 0);
+  const y1 = py + d.y1 * ts + (d.y1 < 1 ? pad : 0);
+  ctx.fillStyle = 'rgba(0,0,0,0.38)';
+  ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+}
+
+/** 程式繪製的木橋橋面（橫向木板加兩側縱樑），(px, py) 為格子左上角 */
+export function drawBridgeBoards(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number, d: BridgeDeck): void {
   const r = rng(x, y + 707);
   const X0 = px + d.x0 * ts;
   const Y0 = py + d.y0 * ts;
   const W = (d.x1 - d.x0) * ts;
   const H = (d.y1 - d.y0) * ts;
-  // 橋面底下水上的影子
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  ctx.fillRect(X0 - 2, Y0 - 2, W + 4, H + 4);
   // 一片片橫向木板（垂直於走向），深淺不一，板縫是深色
   ctx.fillStyle = '#3e2a16';
   ctx.fillRect(X0, Y0, W, H);

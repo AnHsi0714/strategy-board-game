@@ -1,4 +1,4 @@
-// 像素風的地下水道立體物件貼圖：磚牆的側面、頂面、排水口，管道的管身、法蘭與球形接頭。
+// 像素風的地下水道立體物件貼圖：磚牆的側面、頂面、排水口，管道的管身、法蘭與球形接頭，鐵柵欄，木橋的橋面、縱樑、橋邊與橋柱。
 // 方塊與管子依鏡頭角度由程式組出立體形狀（sewerArt），這裡只畫貼在各個面上的貼圖，
 // 所以側面貼圖只帶「光從上方來」的明暗（不管怎麼轉，上方永遠是上方），頂面貼圖不帶方向。
 // 貼圖密度和地面貼圖一致：一格邊長 32 像素。
@@ -186,6 +186,90 @@ function pipeJoint(): PixelGrid {
   return g.outline(INK);
 }
 
+/**
+ * 鐵柵欄：立在格子中線的一片，一格寬、像素和牆面一樣是方形；最下面一列貼地，
+ * 鐵絲網的網眼是透明的（隔著網看得到對面），頂上一圈刺網、中間掛黃色警告牌
+ */
+export const FENCE_TEXEL_H = 27;
+function fence(): PixelGrid {
+  const W = BLOCK_TEXELS;
+  const H = FENCE_TEXEL_H;
+  const g = new PixelGrid(W, H);
+  const railTop = H - 23;
+  const mesh = '#a9b3b6';
+  for (let y = railTop + 1; y < H - 2; y++) {
+    for (let x = 0; x < W; x++) if ((x + y) % 4 === 0 || (x - y + 64) % 4 === 0) g.dot(x, y, (x + y) % 8 === 0 ? tint(mesh, 0.2) : mesh);
+  }
+  // 頂上的刺網：一個個小線圈
+  for (let i = 0; i < 9; i++) {
+    const cx = 2 + i * 3.5;
+    g.flat(g.mask().ellipse(cx, 2, 1.9, 1.6).minus(g.mask().ellipse(cx, 2, 0.8, 0.6)), i % 2 ? '#8d9599' : '#a3abaf');
+  }
+  const steel = ramp('#5f676b', 0.25, 0.3);
+  for (let x = 0; x < W; x++) g.dot(x, railTop, steel.hi).dot(x, railTop + 1, steel.lo).dot(x, H - 2, steel.base);
+  for (const x of [0, 15, 30]) {
+    for (let y = railTop - 2; y < H; y++) g.dot(x, y, y === railTop - 2 ? '#9aa4a9' : '#7c868b').dot(x + 1, y, '#2b3033');
+  }
+  // 警告牌
+  g.flat(g.mask().rect(11, 9, 10, 8), INK);
+  g.fill(g.mask().rect(12, 10, 8, 6), ramp('#c9a227', 0.25, 0.3));
+  g.flat(g.mask().rect(14, 12, 4, 2), '#2a2210');
+  return g;
+}
+
+/**
+ * 木橋橋面（貼在地面上，跟著鏡頭轉）：沿著走向是一片片橫向木板；
+ * 畫成沿東西向，南北向的橋由程式轉過來貼。程式只取橋面範圍內的那幾列
+ */
+function bridgeDeck(): PixelGrid {
+  const S = BLOCK_TEXELS;
+  const g = new PixelGrid(S, S);
+  for (let i = 0; i < 4; i++) {
+    const k = hash2(i, 0, 98);
+    const wood = tint('#8a6338', (k - 0.5) * 0.25);
+    for (let y = 0; y < S; y++) {
+      for (let dx = 0; dx < 8; dx++) {
+        const x = i * 8 + dx;
+        const grain = hash2(x, y >> 2, 99) < 0.12;
+        g.dot(x, y, dx === 7 ? '#3e2a16' : dx === 0 ? tint(wood, 0.18) : dx === 6 ? tint(wood, -0.2) : grain ? tint(wood, -0.12) : wood);
+      }
+    }
+    for (const y of [9, 22]) g.dot(i * 8 + 3, y, '#2a1e12');
+  }
+  return g;
+}
+
+/** 橋面兩側沒接上別座橋時壓的縱樑（沿東西向，3 列） */
+function bridgeBeam(): PixelGrid {
+  const g = new PixelGrid(BLOCK_TEXELS, 3);
+  const r = ramp('#5a3c1e', 0.25, 0.3);
+  for (let x = 0; x < BLOCK_TEXELS; x++) g.dot(x, 0, r.hi).dot(x, 1, r.base).dot(x, 2, r.lo);
+  return g;
+}
+
+/** 橋面的厚度（朝鏡頭的那一面，5 列）：亮邊、一根根木板的板頭、底下一道深色陰影，厚到看得出橋面離水 */
+function bridgeSide(): PixelGrid {
+  const g = new PixelGrid(BLOCK_TEXELS, 5);
+  for (let x = 0; x < BLOCK_TEXELS; x++) {
+    const end = x % 8 === 7;
+    g.dot(x, 0, '#b08a58')
+      .dot(x, 1, end ? '#2e1e10' : '#6a4824')
+      .dot(x, 2, end ? '#2e1e10' : '#5a3a1c')
+      .dot(x, 3, end ? '#2e1e10' : '#4a3018')
+      .dot(x, 4, '#24170c');
+  }
+  return g;
+}
+
+/** 插進水裡的橋柱：面向鏡頭，頂端藏在橋邊後面，底下一圈水波標出水面 */
+function bridgePost(): PixelGrid {
+  const g = new PixelGrid(6, 15);
+  for (let y = 1; y < 13; y++) g.dot(2, y, '#8a6238').dot(3, y, '#5a3c1e');
+  g.outline('#2e1e10');
+  for (const x of [0, 1, 4, 5]) g.dot(x, 14, '#9fb3a8');
+  return g;
+}
+
 /** 依路徑（blocks/ 底下）列出的貼圖 */
 export const PIXEL_BLOCKS: Record<string, () => PixelGrid> = {
   'brickWall/side': wallSide,
@@ -194,4 +278,9 @@ export const PIXEL_BLOCKS: Record<string, () => PixelGrid> = {
   'pipe/body': pipeBody,
   'pipe/flange': pipeFlange,
   'pipe/joint': pipeJoint,
+  'fence/mesh': fence,
+  'bridge/deck': bridgeDeck,
+  'bridge/beam': bridgeBeam,
+  'bridge/side': bridgeSide,
+  'bridge/post': bridgePost,
 };

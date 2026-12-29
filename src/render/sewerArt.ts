@@ -1,6 +1,6 @@
 // 地下水道的立體物件：磚牆方塊、管道、鐵柵欄、木橋的橋邊與橋柱。
-// 這些東西方正或有方向，圖片轉不了角度，所以形狀依鏡頭角度用程式組出來。磚牆與管道的各個面，
-// 素材層有貼圖（例如像素風）就依面的方向仿射貼上去，沒有就整個用程式畫；鐵柵欄與木橋只有程式畫的版本。
+// 這些東西方正或有方向，圖片轉不了角度，所以形狀依鏡頭角度用程式組出來。各個面（磚牆、管道、鐵柵欄、木橋），
+// 素材層有貼圖（例如像素風）就依面的方向仿射貼上去，沒有就整個用程式畫。
 // 造型是老舊的城市下水道：發黑的舊磚、青苔與水漬、牆上的排水口往渠道流水。
 
 import { imageSize, type SkinImage } from './skin';
@@ -77,6 +77,22 @@ export function brickTextures(get: (id: string) => SkinImage | null): BrickTextu
   const top = get('brickWall/top');
   const outlet = get('brickWall/outlet');
   return side && top && outlet ? { side, top, outlet } : null;
+}
+
+/** 木橋的貼圖：橋面（沿東西向、貼在地面上）、沒接上別座橋那側的縱樑、朝鏡頭的橋邊、橋柱 */
+export interface BridgeTextures {
+  deck: SkinImage;
+  beam: SkinImage;
+  side: SkinImage;
+  post: SkinImage;
+}
+
+export function bridgeTextures(get: (id: string) => SkinImage | null): BridgeTextures | null {
+  const deck = get('bridge/deck');
+  const beam = get('bridge/beam');
+  const side = get('bridge/side');
+  const post = get('bridge/post');
+  return deck && beam && side && post ? { deck, beam, side, post } : null;
 }
 
 export function pipeTextures(get: (id: string) => SkinImage | null): PipeTextures | null {
@@ -350,9 +366,14 @@ export function drawFence(
   alongX: boolean,
   remembered: boolean,
   damage: number,
+  tex: SkinImage | null,
 ): void {
   const tone = (hex: string) => (remembered ? shade(hex, -60) : hex);
   const at = (u: number, z: number): Pt => (alongX ? proj(x + u, y + 0.5, z) : proj(x + 0.5, y + u, z));
+  if (tex) {
+    drawTexturedFence(ctx, at, remembered ? dim(tex) : tex, damage);
+    return;
+  }
   // 破損時中間往下凹
   const topZ = (u: number) => FENCE_H * (1 - damage * 0.45 * Math.sin(Math.PI * u));
   const line = (a: Pt, b: Pt, color: string, width: number) => {
@@ -420,23 +441,85 @@ export function drawFence(
   line(m0, m1, tone('#2a2210'), 1.6);
 }
 
-/** 木橋橋面厚度與橋柱露出水面的長度（格邊長單位） */
-const DECK_T = 0.1;
-const POST_L = 0.24;
+/**
+ * 貼圖版的鐵柵欄：一欄一欄貼上去，破損時每欄依凹陷的高度壓矮，凹下去的地方是階梯狀的像素。
+ * 貼圖的像素是方形：一格寬＝貼圖寬，往上一像素＝一格邊長直立起來的 1/貼圖寬
+ */
+function drawTexturedFence(ctx: CanvasRenderingContext2D, at: (u: number, z: number) => Pt, img: SkinImage, damage: number): void {
+  const { w, h } = imageSize(img);
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  const s0 = at(0, 0);
+  const s1 = at(1, 0);
+  ctx.moveTo(s0.x, s0.y);
+  ctx.lineTo(s1.x, s1.y);
+  ctx.stroke();
+  for (let i = 0; i < w; i++) {
+    const u0 = i / w;
+    const u1 = (i + 1) / w;
+    const k = 1 - damage * 0.45 * Math.sin(Math.PI * (u0 + u1) * 0.5);
+    const zTop = (h / w) * k;
+    const o = at(u0, zTop);
+    const right = at(u1, zTop);
+    const foot = at(u0, 0);
+    inTexels(ctx, o, { x: right.x - o.x, y: right.y - o.y }, { x: (foot.x - o.x) / h, y: (foot.y - o.y) / h }, () => ctx.drawImage(img, i, 0, 1, h, 0, 0, 1, h));
+  }
+}
 
 /**
- * 木橋的橋邊與橋柱：橋面本身畫在地面貼圖上（實際高度 0，範圍與移動標示照常疊在上面），
- * 這裡往下補出橋面的厚度與插進水裡的木柱，看起來像架在水面上。只畫朝向鏡頭、沒接上別座橋的那一側。
+ * 貼圖版的木橋橋面（地圖像素座標，(sx, sy) 為格子左上角、ts 為格邊長），由渲染層抬高一點貼在水面上方：
+ * 貼圖畫成沿東西向，南北向的橋把兩軸對調貼上；只取橋面範圍內的列，沒接上別座橋的那側壓一根縱樑
  */
-export function drawBridgeSides(ctx: CanvasRenderingContext2D, proj: (x: number, y: number, z: number) => Pt, x: number, y: number, deck: BridgeDeck, remembered: boolean): void {
+export function drawBridgeDeck(ctx: CanvasRenderingContext2D, deck: BridgeDeck, tex: BridgeTextures, sx: number, sy: number, ts: number): void {
+  const { w, h } = imageSize(tex.deck);
+  const beam = imageSize(tex.beam);
+  const k = ts / w;
+  // 本地座標：a 沿著走向、b 橫過橋面，單位是貼圖像素
+  const ux = deck.alongX ? { x: k, y: 0 } : { x: 0, y: k };
+  const uy = deck.alongX ? { x: 0, y: k } : { x: k, y: 0 };
+  const b0 = Math.round((deck.alongX ? deck.y0 : deck.x0) * h);
+  const b1 = Math.round((deck.alongX ? deck.y1 : deck.x1) * h);
+  inTexels(ctx, { x: sx, y: sy }, ux, uy, () => {
+    ctx.drawImage(tex.deck, 0, b0, w, b1 - b0, 0, b0, w, b1 - b0);
+    if (b0 > 0) ctx.drawImage(tex.beam, 0, b0);
+    if (b1 < h) ctx.drawImage(tex.beam, 0, b1 - beam.h);
+  });
+}
+
+/** 程式繪製時的橋面厚度（格邊長單位） */
+const DECK_T = 0.1;
+
+/**
+ * 木橋的橋邊、橋頭與橋柱：橋面在畫面上抬高了 drop（格邊長單位，實際高度仍是 0），
+ * 這裡從橋面的邊往下補出厚度，橋柱一路插到水面，橋頭往下接到岸上。
+ * proj 以橋面為 z＝0；只畫朝向鏡頭的面。bankEnds＝沿走向的兩端（往負、往正）是不是接到岸上
+ */
+export function drawBridgeSides(
+  ctx: CanvasRenderingContext2D,
+  proj: (x: number, y: number, z: number) => Pt,
+  x: number,
+  y: number,
+  deck: BridgeDeck,
+  remembered: boolean,
+  tex: BridgeTextures | null,
+  drop: number,
+  bankEnds: [boolean, boolean],
+): void {
   const tone = (hex: string) => (remembered ? shade(hex, -60) : hex);
-  const edges: { a: [number, number]; b: [number, number]; out: [number, number] }[] = [];
+  const pick = (img: SkinImage) => (remembered ? dim(img) : img);
+  type Edge = { a: [number, number]; b: [number, number]; out: [number, number]; posts: boolean };
+  const edges: Edge[] = [];
   if (deck.alongX) {
-    if (deck.y0 > 0) edges.push({ a: [x, y + deck.y0], b: [x + 1, y + deck.y0], out: [0, -1] });
-    if (deck.y1 < 1) edges.push({ a: [x, y + deck.y1], b: [x + 1, y + deck.y1], out: [0, 1] });
+    if (deck.y0 > 0) edges.push({ a: [x, y + deck.y0], b: [x + 1, y + deck.y0], out: [0, -1], posts: true });
+    if (deck.y1 < 1) edges.push({ a: [x, y + deck.y1], b: [x + 1, y + deck.y1], out: [0, 1], posts: true });
+    if (bankEnds[0]) edges.push({ a: [x, y + deck.y0], b: [x, y + deck.y1], out: [-1, 0], posts: false });
+    if (bankEnds[1]) edges.push({ a: [x + 1, y + deck.y0], b: [x + 1, y + deck.y1], out: [1, 0], posts: false });
   } else {
-    if (deck.x0 > 0) edges.push({ a: [x + deck.x0, y], b: [x + deck.x0, y + 1], out: [-1, 0] });
-    if (deck.x1 < 1) edges.push({ a: [x + deck.x1, y], b: [x + deck.x1, y + 1], out: [1, 0] });
+    if (deck.x0 > 0) edges.push({ a: [x + deck.x0, y], b: [x + deck.x0, y + 1], out: [-1, 0], posts: true });
+    if (deck.x1 < 1) edges.push({ a: [x + deck.x1, y], b: [x + deck.x1, y + 1], out: [1, 0], posts: true });
+    if (bankEnds[0]) edges.push({ a: [x + deck.x0, y], b: [x + deck.x1, y], out: [0, -1], posts: false });
+    if (bankEnds[1]) edges.push({ a: [x + deck.x0, y + 1], b: [x + deck.x1, y + 1], out: [0, 1], posts: false });
   }
   const line = (p: Pt, q: Pt, color: string, width: number) => {
     ctx.strokeStyle = color;
@@ -451,12 +534,40 @@ export function drawBridgeSides(ctx: CanvasRenderingContext2D, proj: (x: number,
     const my = (e.a[1] + e.b[1]) / 2;
     if (proj(mx + e.out[0] * 0.1, my + e.out[1] * 0.1, 0).y <= proj(mx, my, 0).y) continue;
     const at = (u: number, z: number) => proj(e.a[0] + (e.b[0] - e.a[0]) * u, e.a[1] + (e.b[1] - e.a[1]) * u, z);
-    // 水面上的影子（往外偏一點，看起來橋面離水有段距離），再畫橋柱，橋面的邊壓在最上面
-    const off = (u: number, k: number) => proj(e.a[0] + (e.b[0] - e.a[0]) * u + e.out[0] * k, e.a[1] + (e.b[1] - e.a[1]) * u + e.out[1] * k, 0);
-    fillPoly(ctx, [off(0, 0), off(1, 0), off(1, 0.14), off(0, 0.14)], 'rgba(0,0,0,0.28)');
+    if (!e.posts) {
+      // 橋頭：從橋面一路往下接到岸上的一塊木頭，上緣是橋面的板頭
+      fillPoly(ctx, [at(0, 0), at(1, 0), at(1, -drop), at(0, -drop)], tone('#3a2614'));
+      if (tex) {
+        const side = imageSize(tex.side);
+        const deckW = imageSize(tex.deck).w;
+        const o = at(0, 0);
+        const r = at(1, 0);
+        const d = at(0, -side.h / deckW);
+        inTexels(ctx, o, { x: (r.x - o.x) / side.w, y: (r.y - o.y) / side.w }, { x: (d.x - o.x) / side.h, y: (d.y - o.y) / side.h }, () => ctx.drawImage(pick(tex.side), 0, 0));
+      } else line(at(0, 0), at(1, 0), tone('#a07a4c'), 1);
+      continue;
+    }
+    if (tex) {
+      // 橋柱面向鏡頭、像素是方形（一像素＝一格邊長直立起來的 1/橋面貼圖寬），只露出橋面到水面這一段；橋邊依這一側的方向貼
+      const deckW = imageSize(tex.deck).w;
+      const post = imageSize(tex.post);
+      const side = imageSize(tex.side);
+      const rows = Math.min(post.h, Math.round(drop * deckW) + 1);
+      for (const u of [0.18, 0.82]) {
+        const top = at(u, 0);
+        const texel = (at(u, -1).y - top.y) / deckW;
+        const foot = at(u, -drop);
+        ctx.drawImage(pick(tex.post), 0, post.h - rows, post.w, rows, foot.x - (post.w * texel) / 2, foot.y - (rows - 1) * texel, post.w * texel, rows * texel);
+      }
+      const o = at(0, 0);
+      const r = at(1, 0);
+      const d = at(0, -side.h / deckW);
+      inTexels(ctx, o, { x: (r.x - o.x) / side.w, y: (r.y - o.y) / side.w }, { x: (d.x - o.x) / side.h, y: (d.y - o.y) / side.h }, () => ctx.drawImage(pick(tex.side), 0, 0));
+      continue;
+    }
     for (const u of [0.18, 0.82]) {
-      line(at(u, 0), at(u, -POST_L), tone('#2e1e10'), 5);
-      line(at(u, 0), at(u, -POST_L), tone('#6b4a28'), 1.4);
+      line(at(u, 0), at(u, -drop), tone('#2e1e10'), 5);
+      line(at(u, 0), at(u, -drop), tone('#6b4a28'), 1.4);
     }
     fillPoly(ctx, [at(0, 0), at(1, 0), at(1, -DECK_T), at(0, -DECK_T)], tone('#4a3018'));
     line(at(0, 0), at(1, 0), tone('#a07a4c'), 1);

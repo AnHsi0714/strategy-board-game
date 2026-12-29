@@ -36,7 +36,7 @@ export interface SlotSpec {
   name: string;
 }
 
-/** 有地面貼圖格位的地形。獨木橋的外觀依相鄰格決定方向、管道依鏡頭角度畫成立體圓管，都維持程式繪製 */
+/** 有地面貼圖格位的地形。獨木橋的橋面依相鄰格決定方向、管道依鏡頭角度畫成立體圓管，所以沒有地面貼圖（改用下方立體物件的貼圖或程式繪製） */
 const GROUND_TERRAINS: Record<string, string> = {
   plain: '平地（草地）',
   water: '水',
@@ -59,7 +59,7 @@ export const BLOCK_SPECS: Record<string, { underlay: string }> = {
 };
 
 /**
- * 立體物件（磚牆方塊、管道）各個面的貼圖：形狀仍依鏡頭角度由程式組出，貼圖依面的方向仿射貼上去。
+ * 立體物件（磚牆方塊、管道、鐵柵欄、木橋）各個面的貼圖：形狀仍依鏡頭角度由程式組出，貼圖依面的方向仿射貼上去。
  * 一組（例如磚牆的四張）要全部到位才會使用，缺任何一張就整組改用程式繪製。
  */
 const BLOCK_TEXTURES: Record<string, string> = {
@@ -69,6 +69,11 @@ const BLOCK_TEXTURES: Record<string, string> = {
   'pipe/body': '管道管身',
   'pipe/flange': '管道法蘭',
   'pipe/joint': '管道球形接頭',
+  'fence/mesh': '鐵柵欄',
+  'bridge/deck': '木橋橋面',
+  'bridge/beam': '木橋縱樑',
+  'bridge/side': '木橋橋邊',
+  'bridge/post': '木橋橋柱',
 };
 
 export const SLOTS: SlotSpec[] = [

@@ -21,7 +21,7 @@ import { statusDef } from '../core/skills/defs';
 import { isStealthed } from '../core/skills/traits';
 import { type Camera, type Matrix, TS } from './camera';
 import type { FxLayer } from './animations';
-import { bridgeDeck, drawTerrainAnim, drawTerrainBase, hash2 } from './terrainArt';
+import { bridgeDeck, bridgeShadow, bridgeWater, drawBridgeBoards, drawTerrainAnim, drawTerrainBase, hash2, type BridgeDeck } from './terrainArt';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isBreakable, isPipe, isWater, pipeOpeningsAt, terrainDef, tileHeight } from '../core/terrain/terrain';
 import type { Victory } from '../core/modes/mode';
@@ -29,7 +29,7 @@ import { inSafeZone, nextShrinkRound, safeZone } from '../core/modes/annihilatio
 import { objectiveCarrier, objectiveShownTo } from '../core/modes/ctf';
 import { STANDEE_H, TEAM_NAMES, TEAM_PALETTES, type TokenOptions, drawStandee, drawStatusPips, drawToken, drawTokenShadow, drawUnitBars, roundRect } from './unitArt';
 import { BLOCK_SPECS, PROP_SPECS, type PropSprite, type Skin, type SkinImage, imageSize } from './skin';
-import { brickTextures, drawBridgeSides, drawBrickBlock, drawFence, drawPipe, pipeTextures, type WallFace } from './sewerArt';
+import { brickTextures, bridgeTextures, drawBridgeDeck, drawBridgeSides, drawBrickBlock, drawFence, drawPipe, pipeTextures, type WallFace } from './sewerArt';
 
 /** 依鏡頭角度程式繪製的地下水道物件（管道、鐵柵欄）底下的地面 */
 const SEWER_UNDERLAY: Record<string, string> = { pipe: 'concrete', fence: 'concrete' };
@@ -58,6 +58,12 @@ const BOARD_GAP = '#24180e';
 const BOARD_SIDE = '#9a6a3c';
 const WATERY_SIDES = new Set(['water', 'sewage']);
 
+/**
+ * 木橋在畫面上抬高的量（高度層）：規則上的高度仍是 0，但橋面、橋上的棋子與範圍標示都畫高一點，
+ * 底下露出水面與影子，看起來才是架在水上而不是貼在水面
+ */
+const BRIDGE_LIFT = 0.8;
+
 /** 某格的地面疊加層：(sx, sy) 為該格左上角的地圖像素座標，已套用該格高度的地面矩陣 */
 type GroundLayer = (p: Pos, key: string, sx: number, sy: number) => void;
 
@@ -78,6 +84,8 @@ interface PlacedUnit {
 export class CanvasRenderer {
   private ctx: CanvasRenderingContext2D;
   private terrainCache: HTMLCanvasElement | null = null;
+  /** 木橋橋面（每格一張，和地形快取同解析度）：橋面抬高畫，不能烤進地形快取 */
+  private deckCache = new Map<string, HTMLCanvasElement>();
   private cacheScale = 1;
   private dpr = 1;
   private maxObstacleHp = 500;
@@ -106,6 +114,25 @@ export class CanvasRenderer {
 
   invalidateTerrain(): void {
     this.terrainCache = null;
+    this.deckCache.clear();
+  }
+
+  private deckImage(key: string, p: Pos, deck: BridgeDeck): HTMLCanvasElement {
+    const cached = this.deckCache.get(key);
+    if (cached) return cached;
+    const ts = TS;
+    const scale = this.cacheScale;
+    const c = document.createElement('canvas');
+    c.width = c.height = Math.ceil(ts * scale);
+    const ctx = c.getContext('2d');
+    if (!ctx) throw new Error('瀏覽器不支援 Canvas 2D');
+    ctx.imageSmoothingEnabled = !this.skin.pixelated;
+    ctx.scale(scale, scale);
+    const tex = bridgeTextures(this.skin.texture);
+    if (tex) drawBridgeDeck(ctx, deck, tex, 0, 0, ts);
+    else drawBridgeBoards(ctx, p.x, p.y, ts, 0, 0, deck);
+    this.deckCache.set(key, c);
+    return c;
   }
 
   /** 換地圖或視窗大小改變時呼叫：畫布取可用空間與地圖兩者較小者，超出的部分靠相機捲動 */
@@ -146,7 +173,8 @@ export class CanvasRenderer {
 
   /**
    * 一格的地面：有地面貼圖就用貼圖，否則程式繪製。立起來的道具（岩石、磚牆）有圖片時，
-   * 地面改畫它底下的地形，道具另外立著畫。堡壘格的城牆與高地外觀維持程式繪製。
+   * 地面改畫它底下的地形，道具另外立著畫。木橋的地面只畫底下的水與橋面的影子，橋面另外抬高畫。
+   * 堡壘格的城牆與高地外觀維持程式繪製。
    */
   private drawGround(
     ctx: CanvasRenderingContext2D,
@@ -158,9 +186,11 @@ export class CanvasRenderer {
     nb: (dx: number, dy: number) => TileState | undefined,
   ): void {
     const ts = TS;
+    const isBridge = tile.terrainId === 'bridge' && !tile.fortress;
     const underlay = tile.fortress
       ? undefined
-      : (this.pipeOverWater(tile, nb) ??
+      : ((isBridge ? bridgeWater(nb) : undefined) ??
+        this.pipeOverWater(tile, nb) ??
         SEWER_UNDERLAY[tile.terrainId] ??
         (BLOCK_SPECS[tile.terrainId] ?? (this.skin.prop(tile.terrainId) ? PROP_SPECS[tile.terrainId] : undefined))?.underlay);
     const groundTile = underlay ? { ...tile, terrainId: underlay } : tile;
@@ -173,6 +203,7 @@ export class CanvasRenderer {
     };
     if (img) ctx.drawImage(img, sx, sy, ts, ts);
     else drawTerrainBase(ctx, groundTile, x, y, ts, sx, sy, groundNb);
+    if (isBridge) bridgeShadow(ctx, bridgeDeck(nb), sx, sy, ts);
   }
 
   /** 橫越渠道的管子：兩側都是水時底下畫成那種水，渠道才不會被一條水泥切斷 */
@@ -241,7 +272,11 @@ export class CanvasRenderer {
       if (visible.has(key)) return now;
       return explored.get(key) ?? (now.fortress ? { ...now, height: undefined } : now);
     };
-    cam.heightAt = (x, y) => tileHeight(shownTile(x, y));
+    // 未探索的木橋不抬高，否則從畫面就看得出那裡有橋
+    const known = (key: string) => !visible || !explored || visible.has(key) || explored.has(key);
+    const shownHeight = (x: number, y: number, tile: TileState) =>
+      tileHeight(tile) + (tile.terrainId === 'bridge' && !tile.fortress && known(posKey({ x, y })) ? BRIDGE_LIFT : 0);
+    cam.heightAt = (x, y) => shownHeight(x, y, shownTile(x, y));
     const shownNb = (p: Pos) => (dx: number, dy: number) => (cam.inMap(p.x + dx, p.y + dy) ? shownTile(p.x + dx, p.y + dy) : undefined);
 
     if (!this.terrainCache) this.terrainCache = this.buildTerrainCache(state);
@@ -480,21 +515,28 @@ export class CanvasRenderer {
 
     const wallTex = brickTextures(this.skin.texture);
     const pipeTex = pipeTextures(this.skin.texture);
+    const bridgeTex = bridgeTextures(this.skin.texture);
+    const fenceTex = this.skin.texture('fence/mesh');
 
     // ── 逐格由後往前 ──
     const drawn: PlacedUnit[] = [];
     const damagedObstacles: { p: Pos; damage: number }[] = [];
-    for (const p of cam.drawOrder()) {
+    const order = cam.drawOrder();
+    const orderIndex = new Map(order.map((p, i) => [posKey(p), i]));
+    // 橋邊與橋柱往下伸進前面那格水面，要等那格的地面畫完再畫，才不會被蓋掉
+    const afterGround = new Map<string, (() => void)[]>();
+    for (const p of order) {
       const key = posKey(p);
       const shown = shownTile(p.x, p.y);
-      const h = tileHeight(shown);
+      const base = tileHeight(shown);
+      const h = shownHeight(p.x, p.y, shown);
       const sx = p.x * ts;
       const sy = p.y * ts;
 
       this.upright();
-      this.drawSides(p, h, this.sideColor(shown, key, visible, explored));
+      this.drawSides(p, base, this.sideColor(shown, key, visible, explored));
 
-      this.ground(h);
+      this.ground(base);
       // 桌遊風：每格是一塊地形板，板與板之間露出深色的棋盤縫
       const k = this.cacheScale;
       ctx.fillStyle = BOARD_GAP;
@@ -503,21 +545,48 @@ export class CanvasRenderer {
       ctx.strokeStyle = 'rgba(0,0,0,0.16)';
       ctx.lineWidth = 2;
       ctx.strokeRect(sx + TILE_GAP + 1, sy + TILE_GAP + 1, ts - TILE_GAP * 2 - 2, ts - TILE_GAP * 2 - 2);
-      const deck = shown.terrainId === 'bridge' ? bridgeDeck(shownNb(p)) : null;
-      if (deck) {
-        // 橋面蓋過地形板之間的縫：相連的木橋接成一整座，橋頭搭到岸上
-        const bx = sx + deck.x0 * ts;
-        const by = sy + deck.y0 * ts;
-        const bw = (deck.x1 - deck.x0) * ts;
-        const bh = (deck.y1 - deck.y0) * ts;
-        ctx.drawImage(cache, bx * k, by * k, bw * k, bh * k, bx, by, bw, bh);
-      }
+      const deck = shown.terrainId === 'bridge' && !shown.fortress && known(key) ? bridgeDeck(shownNb(p)) : null;
       for (const layer of layers) layer(p, key, sx, sy);
+      if (deck) {
+        // 抬高的橋面蓋過地形板之間的縫：相連的木橋接成一整座，橋頭搭到岸上；
+        // 疊加層（範圍、迷霧等）在橋面上再畫一次，只留橋面範圍內
+        this.ground(h);
+        ctx.drawImage(this.deckImage(key, p, deck), sx, sy, ts, ts);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(sx + deck.x0 * ts, sy + deck.y0 * ts, (deck.x1 - deck.x0) * ts, (deck.y1 - deck.y0) * ts);
+        ctx.clip();
+        for (const layer of layers) layer(p, key, sx, sy);
+        ctx.restore();
+      }
       const units = unitsByTile.get(key);
       for (const pu of units ?? []) if (pu.u.id === currentId) this.drawActiveRing((pu.d.x + 0.5) * ts, (pu.d.y + 0.5) * ts, pu.r, t);
 
       this.upright();
-      if (deck && (!visible || !explored || visible.has(key) || explored.has(key))) drawBridgeSides(ctx, this.lift(h), p.x, p.y, deck, !isVisible(p));
+      for (const draw of afterGround.get(key) ?? []) draw();
+      if (deck) {
+        const remembered = !isVisible(p);
+        const lift = this.lift(h);
+        const nb = shownNb(p);
+        const bank = (dx: number, dy: number) => {
+          const n = nb(dx, dy);
+          return !!n && n.terrainId !== 'bridge';
+        };
+        const bankEnds: [boolean, boolean] = deck.alongX ? [bank(-1, 0), bank(1, 0)] : [bank(0, -1), bank(0, 1)];
+        const drop = ((h - base) * cam.levelH) / cam.tileUp;
+        const draw = () => drawBridgeSides(ctx, lift, p.x, p.y, deck, remembered, bridgeTex, drop, bankEnds);
+        // 周圍八格裡最後才畫的那格（橋柱與橋頭會伸進前方與斜前方的格子）
+        const front = [-1, 0, 1]
+          .flatMap((dy) => [-1, 0, 1].map((dx) => ({ x: p.x + dx, y: p.y + dy })))
+          .map(posKey)
+          .filter((k) => (orderIndex.get(k) ?? -1) > (orderIndex.get(key) ?? 0))
+          .sort((a, b) => (orderIndex.get(b) ?? 0) - (orderIndex.get(a) ?? 0))[0];
+        if (front) {
+          const list = afterGround.get(front);
+          if (list) list.push(draw);
+          else afterGround.set(front, [draw]);
+        } else draw();
+      }
       // 立起來的道具；未探索的格子不畫（地形本身也還不知道）
       if (!shown.fortress && (!visible || !explored || visible.has(key) || explored.has(key))) {
         if (BLOCK_SPECS[shown.terrainId]) {
@@ -536,7 +605,7 @@ export class CanvasRenderer {
           const blocked = (dx: number, dy: number) => cam.inMap(p.x + dx, p.y + dy) && terrainDef(shownTile(p.x + dx, p.y + dy).terrainId).blocksMove;
           const alongX = blocked(-1, 0) || blocked(1, 0) || !(blocked(0, -1) || blocked(0, 1));
           const damage = this.obstacleDamage(state, p, isVisible(p));
-          drawFence(ctx, this.lift(h), p.x, p.y, alongX, !isVisible(p), damage);
+          drawFence(ctx, this.lift(h), p.x, p.y, alongX, !isVisible(p), damage, fenceTex);
           if (damage > 0) damagedObstacles.push({ p, damage });
         }
         const prop = this.skin.prop(shown.terrainId);

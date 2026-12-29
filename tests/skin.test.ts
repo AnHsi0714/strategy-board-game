@@ -10,7 +10,7 @@ import { PIXEL_UNITS, UNIT_H, UNIT_W } from '../src/render/pixelArt/units';
 import { encodePng } from '../src/render/pixelArt/png';
 import { PIXEL_GROUNDS, PIXEL_PROPS } from '../src/render/pixelArt/terrain';
 import { pixelIcons } from '../src/render/pixelArt/icons';
-import { BLOCK_TEXELS, PIXEL_BLOCKS, WALL_SIDE_W, WALL_TEXEL_H } from '../src/render/pixelArt/sewer';
+import { BLOCK_TEXELS, FENCE_TEXEL_H, PIXEL_BLOCKS, WALL_SIDE_W, WALL_TEXEL_H } from '../src/render/pixelArt/sewer';
 
 describe('素材層：圖片檔對到格位', () => {
   it('依路徑對到地面、道具、角色格位，只認自己這組風格的檔案', () => {
@@ -87,6 +87,16 @@ describe('素材層：圖片檔對到格位', () => {
     const top = PIXEL_BLOCKS['brickWall/top']();
     expect([top.w, top.h]).toEqual([BLOCK_TEXELS, BLOCK_TEXELS]);
     expect(Object.keys(PIXEL_BLOCKS).filter((id) => id.startsWith('brickWall/')).sort()).toEqual(['brickWall/outlet', 'brickWall/side', 'brickWall/top']);
+  });
+
+  it('像素風：鐵柵欄一格寬、網眼透明（不擋視線，畫面上也看得到對面）；木橋橋面是方形、和地面貼圖同密度', () => {
+    const fence = PIXEL_BLOCKS['fence/mesh']();
+    expect([fence.w, fence.h]).toEqual([BLOCK_TEXELS, FENCE_TEXEL_H]);
+    const middle = Array.from({ length: fence.w }, (_, x) => fence.get(x, Math.floor(FENCE_TEXEL_H * 0.75)));
+    expect(middle.filter((c) => c === null).length).toBeGreaterThan(fence.w / 3);
+    const deck = PIXEL_BLOCKS['bridge/deck']();
+    expect([deck.w, deck.h]).toEqual([BLOCK_TEXELS, BLOCK_TEXELS]);
+    expect(PIXEL_BLOCKS['bridge/beam']().w).toBe(BLOCK_TEXELS);
   });
 
   it('像素風：PNG 檔頭與尺寸正確', () => {
