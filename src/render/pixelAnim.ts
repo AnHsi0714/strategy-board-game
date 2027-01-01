@@ -1,11 +1,11 @@
 // 地形動態效果（每幀疊加在地面上，地圖像素座標）：水波、霧、水流與風、能量補充站。
 // 一律以「一格 32 像素」的方格為單位畫（和地面貼圖同密度），移動也一格一格跳，不用漸層與平滑線條。
 // 純氣氛的（水波、汙水氣泡、霧）照樣淡淡的；帶資訊的（水流與風的方向、補充站能不能用）加粗、描深色邊，
-// 格子縮小時方向仍看得出來。冷卻倒數的數字要讀，沿用清楚的字。
+// 格子縮小時方向仍看得出來。
 
 import type { Dir } from '../core/grid';
 import type { TileState } from '../core/state';
-import { hash2, stationCooldownBadge } from './terrainArt';
+import { hash2 } from './terrainArt';
 
 /** 一格邊長的像素數：和地面貼圖一樣 */
 const T = 32;
@@ -116,16 +116,14 @@ function windStreaks(p: Painter, x: number, y: number, dir: Dir, level: number, 
 }
 
 /** 能量補充站的地面：可用時周圍一圈一段一段閃的光、水晶的影子；水晶本身由 drawPixelStationCrystal 正面立著畫 */
-function station(p: Painter, ctx: CanvasRenderingContext2D, tile: TileState, x: number, y: number, ts: number, px: number, py: number, t: number): void {
-  const ready = !tile.stationCooldown;
+function station(p: Painter, tile: TileState, x: number, y: number, t: number): void {
   const c = T / 2;
-  if (ready) {
+  if (!tile.stationCooldown) {
     const a = 0.16 + steps(0.5 + 0.5 * Math.sin(t * 3 + x + y), 3) * 0.14;
     blob(p, c, c, 13, 13, `rgba(110,230,255,${a * 0.55})`);
     blob(p, c, c, 8, 8, `rgba(110,230,255,${a})`);
   }
   blob(p, c, c, 4, 2.5, 'rgba(0,0,0,0.3)');
-  if (tile.stationCooldown) stationCooldownBadge(ctx, px, py, ts, tile.stationCooldown);
 }
 
 /** 水晶每列的寬度（像素，由上到下）：上面短尖、下面拉長的瘦長晶體 */
@@ -220,7 +218,7 @@ export function drawPixelTerrainAnim(
       break;
     }
     case 'station':
-      station(p, ctx, tile, x, y, ts, px, py, t);
+      station(p, tile, x, y, t);
       break;
   }
   if (tile.wind) windStreaks(p, x, y, tile.wind.dir, windLevel ?? tile.wind.level, t);

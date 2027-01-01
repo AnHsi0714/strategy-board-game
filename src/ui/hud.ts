@@ -1,4 +1,4 @@
-// HUD（HTML 疊層）：棋盤上方的行動順序條、輪次、目前/選取單位卡（血量·護盾·能量條、屬性）、
+// HUD（HTML 疊層）：棋盤上方的行動順序條（含輪次）、行動方、目前/選取單位卡（血量·護盾·能量條、屬性）、
 // 技能與戰場技能的圖示格（主動技可點擊）、裝備欄（買賣在商店頁面，見 shop.ts）、hover 格子資訊（地形、高度等）與收在「?」裡的操作說明。沒東西可顯示的面板整個不列。
 // 版面只放圖示與數字，名稱、說明與不能用的原因放進提示框（tooltip.ts）。
 
@@ -22,10 +22,12 @@ import { type Perspective, rememberedTile } from '../core/knowledge';
 import { raceDef } from '../data/races';
 import { terrainThumb } from '../render/mapPreview';
 import { TEAM_NAMES, unitPortrait } from '../render/unitArt';
-import { creepInfoHtml, itemsPanelHtml } from './shop';
+import { creepInfoHtml, itemEffectText } from './shop';
 import { modeStatusHtml } from './modeStatus';
+import { itemDef } from '../core/items';
 import type { Victory } from '../core/modes/mode';
-import type { Skin } from '../render/skin';
+import { UI_IMAGES, type Skin, type UiImageId } from '../render/skin';
+import { icon, namedIcon } from './theme';
 import { DAMAGE_NOTE, handleSkillTextClick, hasShieldedDamage, skillTextHtml, skillTextMode, skillTextToggleHtml } from './skillText';
 import { initTooltips, tipAttr, tipSource } from './tooltip';
 import { version } from '../../package.json';
@@ -140,12 +142,12 @@ export function describeTile(state: GameState, pos: Pos, view: TileView = {}): s
   return parts.join('　');
 }
 
-/** 一列數值條：圖示＋條＋數字（數字印在紙面上而不是彩色條上，對比才夠） */
-function meter(cls: string, label: string, value: number, max: number, valueText: string, tip: string): string {
+/** 一列數值條：圖示＋條＋數字（數字印在面板上而不是彩色條上，對比才夠） */
+function meter(cls: string, iconId: UiImageId, label: string, value: number, max: number, valueText: string, tip: string): string {
   const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
   return `
     <div class="meter meter-${cls}" ${tipAttr(tip)}>
-      <i class="ico ico-${cls}" aria-hidden="true"></i>
+      ${icon(iconId)}
       <span class="sr-only">${label}</span>
       <div class="bar" aria-hidden="true"><div class="bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
       <span class="meter-val">${valueText}</span>
@@ -160,7 +162,7 @@ function tipChip(cls: string, label: string, tipId: string, tipHtml: string): st
 function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame, skin: Skin): string {
   const s = effectiveStats(unit, state);
   const shieldMax = s.pDef + s.mDef;
-  const portrait = unitPortrait(skin, unit.owner, unit.classId, unit.name.charAt(0), 56);
+  const portrait = unitPortrait(skin, unit.owner, unit.classId, unit.name.charAt(0));
   const move =
     frame.movePointsLeft !== null
       ? tipChip(
@@ -191,25 +193,24 @@ function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame, skin: Skin)
   const drown = unit.drownCount > 0 ? `<span class="chip chip-warn">落水 ${unit.drownCount}/${state.config.drownDeathCount}</span>` : '';
   const inWater =
     isWater(tileAt(state, unit.pos)) && !aquatic ? '<span class="chip chip-warn">在水中！本輪結束將落水</span>' : '';
-  const stat = (cls: string, name: string, value: number) =>
-    `<span ${tipAttr(name)}><i class="ico ico-${cls}" aria-hidden="true"></i><span class="sr-only">${name}</span>${value}</span>`;
+  const stat = (id: UiImageId, value: number) => `<span ${tipAttr(UI_IMAGES[id])}>${namedIcon(id)}${value}</span>`;
   const attackCost = unit.attackCost > 0 ? `，普攻消耗 ${unit.attackCost}` : '';
   return `
     <div class="unit-head">
-      <img class="portrait" src="${portrait}" alt="" />
+      <img class="avatar" src="${portrait}" alt="" />
       <div class="unit-title">
         <div class="unit-name"><strong>${unit.name}</strong><span class="team-tag team-${unit.owner}">${TEAM_NAMES[unit.owner]}</span></div>
         <div class="chips">${move}${leaderChip}${raceChip}${comboChip}${statusChips}${drown}${inWater}</div>
       </div>
     </div>
     <div class="meters">
-      ${meter('hp', '生命', unit.hp, s.maxHp, `${unit.hp} / ${s.maxHp}`, '生命')}
-      ${meter('shield', '護盾', unit.pShield + unit.mShield, shieldMax, `${unit.pShield}｜${unit.mShield}`, `物理護盾 ${unit.pShield}・魔法護盾 ${unit.mShield}`)}
-      ${s.maxEnergy > 0 ? meter('energy', '能量', unit.energy, s.maxEnergy, `${unit.energy} / ${s.maxEnergy}`, `能量${attackCost}`) : ''}
+      ${meter('hp', 'maxHp', '生命', unit.hp, s.maxHp, `${unit.hp} / ${s.maxHp}`, '生命')}
+      ${meter('shield', 'pDef', '護盾', unit.pShield + unit.mShield, shieldMax, `${unit.pShield}｜${unit.mShield}`, `物理護盾 ${unit.pShield}・魔法護盾 ${unit.mShield}`)}
+      ${s.maxEnergy > 0 ? meter('energy', 'energy', '能量', unit.energy, s.maxEnergy, `${unit.energy} / ${s.maxEnergy}`, `能量${attackCost}`) : ''}
     </div>
     <div class="stat-grid">
-      ${stat('patk', '物理攻擊', s.pAtk)}${stat('matk', '魔法攻擊', s.mAtk)}${stat('range', '攻擊射程', s.atkRange)}${stat('pdef', '物理防禦', s.pDef)}
-      ${stat('mdef', '魔法防禦', s.mDef)}${stat('speed', '速度', s.speed)}${stat('vision', '視野', s.vision)}${stat('gold', '金幣', unit.gold)}
+      ${stat('pAtk', s.pAtk)}${stat('mAtk', s.mAtk)}${stat('atkRange', s.atkRange)}${stat('pDef', s.pDef)}
+      ${stat('mDef', s.mDef)}${stat('speed', s.speed)}${stat('vision', s.vision)}${stat('gold', unit.gold)}
     </div>${unit.creep ? creepInfoHtml(state, unit.creep.defId) : ''}`;
 }
 
@@ -261,7 +262,7 @@ function tipHtml(name: string, meta: string, body: string, blocked?: string | nu
  */
 export function fieldPanelHtml(state: GameState, current: Unit, selected: Unit | undefined, pending: boolean, skin: Skin): string {
   const interrupt = `<div class="interrupt-row">${(['A', 'B'] satisfies PlayerId[])
-    .map((p) => `<button type="button" class="field-interrupt" data-interrupt="${p}" aria-describedby="tip-interrupt">${TEAM_NAMES[p]}：我的回合</button>`)
+    .map((p) => `<button type="button" class="btn" data-interrupt="${p}" aria-describedby="tip-interrupt">${TEAM_NAMES[p]}：我的回合</button>`)
     .join('')}</div>${tipSource('tip-interrupt', tipBody('插入「我的回合」', '任一方隨時可按，按下後先換手', fieldSkillText(state.config, 'interrupt')))}`;
   const subject = selected ?? current;
   const acting = subject.id === current.id;
@@ -311,8 +312,8 @@ function skillListHtml(state: GameState, unit: Unit, frame: HudFrame, skin: Skin
     const def = skillDef(inst.skillId);
     if (def.kind === 'passive') return passiveTile(inst.skillId, `s${i}`, inst.cd);
     const cost = skillCost(state, unit, def);
-    const costText = [cost.energy > 0 || cost.hp === 0 ? `⚡${cost.energy}` : '', cost.hp > 0 ? `♡${cost.hp}` : ''].filter(Boolean).join(' ');
-    const meta = [def.isUltimate ? '大招' : '主動', costText, inst.cd > 0 ? `冷卻 ${inst.cd}` : `CD ${def.cd}`, inst.chargesLeft !== undefined ? `剩 ${inst.chargesLeft} 次` : '']
+    const costHtml = `${cost.energy > 0 || cost.hp === 0 ? `${namedIcon('energy')}${cost.energy}` : ''}${cost.hp > 0 ? `${namedIcon('maxHp')}${cost.hp}` : ''}`;
+    const meta = [def.isUltimate ? '大招' : '主動', costHtml, inst.cd > 0 ? `冷卻 ${inst.cd}` : `CD ${def.cd}`, inst.chargesLeft !== undefined ? `剩 ${inst.chargesLeft} 次` : '']
       .filter(Boolean)
       .join('・');
     const note = skillTextMode() === 'detailed' && hasShieldedDamage(def) ? DAMAGE_NOTE : '';
@@ -326,42 +327,50 @@ function skillListHtml(state: GameState, unit: Unit, frame: HudFrame, skin: Skin
       blocked,
       pending: frame.pendingSkillId === inst.skillId,
       cls: def.isUltimate ? 'ult' : undefined,
-      cost: costText,
+      cost: costHtml,
       cd: inst.cd,
       charges: inst.chargesLeft,
     });
   });
   const aiming = frame.pendingSkillId
-    ? `<p class="skill-aim">瞄準中：${skillDef(frame.pendingSkillId).name}　點目標施放，<kbd>右鍵</kbd>/<kbd>Esc</kbd> 取消</p>`
+    ? `<p class="skill-aim">瞄準中：${skillDef(frame.pendingSkillId).name}，點目標施放，再點一次技能<span class="hint">、<kbd>右鍵</kbd>或 <kbd>Esc</kbd></span> 取消</p>`
     : '';
   const endStealth =
     frame.movePointsLeft !== null && !frame.winner && isStealthed(unit)
-      ? '<button type="button" class="text-btn" data-end-stealth>提前結束隱身（不消耗行動）</button>'
+      ? '<button type="button" class="btn end-stealth" data-end-stealth>提前結束隱身（不消耗行動）</button>'
       : '';
   const passives = unit.passiveIds.map((id) => passiveTile(id, `p-${id}`)).join('');
   return `<div class="icon-grid">${passives}${tiles.join('')}</div>${aiming}${endStealth}`;
 }
 
+/** 裝備欄：只顯示，買賣都在商店頁面；野怪沒有裝備欄 */
+function itemSlotsHtml(state: GameState, unit: Unit, skin: Skin): string {
+  if (unit.creep) return '';
+  const slots = Array.from({ length: state.config.itemSlots }, (_, i) => {
+    const id = unit.items[i];
+    if (id === undefined) return '<span class="icon-slot"><span class="sr-only">空欄位</span></span>';
+    const item = itemDef(id);
+    return iconTileHtml({ img: skin.icon('item', id), label: item.name, tipId: `tip-slot-${i}`, tipHtml: tipBody(item.name, '', itemEffectText(item)), cls: 'passive' });
+  });
+  return `<div class="icon-grid">${slots.join('')}</div>`;
+}
+
 export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks: HudCallbacks, initialFogOn: boolean, skin: Skin): Hud {
   const tooltips = initTooltips();
   container.innerHTML = `
-    <header class="hud-header">
-      <h2>戰棋遊戲</h2>
-      <span class="version">v${version}</span>
-      <button type="button" class="help-toggle hint" id="hud-help-toggle" aria-expanded="false" aria-controls="hud-help" aria-label="操作說明">?</button>
-      <button type="button" class="hud-collapse" id="hud-collapse" aria-expanded="true" aria-controls="hud-body">收合</button>
-    </header>
-    <div class="round-row">
+    <header class="hud-top">
       <div id="hud-round" aria-live="polite"></div>
       <label class="fog-toggle">
         <input type="checkbox" class="sr-only" id="hud-fog" ${initialFogOn ? 'checked' : ''} />
         <span class="switch" aria-hidden="true"></span>
         <span id="hud-fog-label"></span>
       </label>
-    </div>
+      <button type="button" class="btn btn-icon hint" id="hud-help-toggle" aria-expanded="false" aria-controls="hud-help" aria-label="操作說明">?</button>
+      <button type="button" class="btn hud-collapse" id="hud-collapse" aria-expanded="true" aria-controls="hud-body">收合</button>
+    </header>
     <div class="hud-body" id="hud-body">
       <section class="panel hint" id="hud-help" aria-labelledby="hud-h-help" hidden>
-        <h3 id="hud-h-help">操作</h3>
+        <h3 id="hud-h-help">操作<small>戰棋遊戲 v${version}</small></h3>
         <p>
             <kbd>左鍵</kbd> 選取／移動　<kbd>右鍵</kbd> 攻擊（含障礙物）<br>
             點技能後 <kbd>左鍵</kbd> 目標施放，<kbd>右鍵</kbd>/<kbd>Esc</kbd> 取消<br>
@@ -372,27 +381,27 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
       </section>
       <div id="hud-mode" class="mode-status"></div>
       <section class="panel" id="hud-unit" aria-label="角色資訊"></section>
-      <section class="panel" aria-labelledby="hud-h-skills">
+      <section class="panel panel-skills" aria-labelledby="hud-h-skills">
         <div class="panel-head">
           <h3 id="hud-h-skills">技能</h3>
           <span id="hud-skill-text">${skillTextToggleHtml()}</span>
         </div>
         <div id="hud-skills"></div>
       </section>
-      <section class="panel" aria-labelledby="hud-h-field">
+      <section class="panel panel-field" aria-labelledby="hud-h-field">
         <h3 id="hud-h-field">戰場技能</h3>
         <div id="hud-field"></div>
       </section>
-      <section class="panel" aria-labelledby="hud-h-items">
+      <section class="panel panel-items" aria-labelledby="hud-h-items">
         <div class="panel-head">
           <h3 id="hud-h-items">裝備</h3>
-          <button type="button" class="panel-btn" id="hud-shop" aria-haspopup="dialog">商店</button>
+          <button type="button" class="btn" id="hud-shop" aria-haspopup="dialog">商店</button>
         </div>
         <div id="hud-items"></div>
       </section>
     </div>
     <div id="hud-tile" class="tile-info" aria-live="polite"></div>
-    <button type="button" id="hud-endturn">結束回合 <kbd>Space</kbd></button>
+    <button type="button" class="btn btn-gold btn-big" id="hud-endturn">結束回合 <kbd>Space</kbd></button>
   `;
   const endBtn = container.querySelector<HTMLButtonElement>('#hud-endturn')!;
   endBtn.addEventListener('click', () => callbacks.onEndTurn());
@@ -403,13 +412,13 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
       btn.setAttribute('aria-expanded', String(open));
       onChange(open);
     });
-  // HUD 在畫面下方時（窄螢幕），收合後只留輪次、格子資訊與結束回合，讓出棋盤空間；按鈕只在窄螢幕顯示
+  // HUD 在畫面下方時（窄螢幕），收合後只留行動方、格子資訊與結束回合，讓出棋盤空間；按鈕只在窄螢幕顯示
   const collapseBtn = container.querySelector<HTMLButtonElement>('#hud-collapse')!;
   toggle(collapseBtn, (open) => {
     container.classList.toggle('collapsed', !open);
     collapseBtn.textContent = open ? '收合' : '展開';
   });
-  // 操作說明預設收起，要看再點標題旁的「?」，平常少一塊要讀的字
+  // 操作說明預設收起，要看再點「?」，平常少一塊要讀的字
   const helpEl = container.querySelector<HTMLElement>('#hud-help')!;
   toggle(container.querySelector<HTMLButtonElement>('#hud-help-toggle')!, (open) => {
     helpEl.hidden = !open;
@@ -495,9 +504,9 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
         ? frame.winner.winner === 'draw'
           ? '<span class="winner">平手！</span>'
           : `<span class="winner team-${frame.winner.winner}">${TEAM_NAMES[frame.winner.winner]}獲勝！</span>`
-        : `<span class="round-badge">第 ${state.round} 輪</span>${
-            current ? `<span class="turn-of team-${current.owner}">${TEAM_NAMES[current.owner]}・${current.name}</span>` : ''
-          }`;
+        : current
+          ? `<span class="team-badge team-${current.owner}">${TEAM_NAMES[current.owner]}・${current.name}</span>`
+          : '';
       setHtml(roundEl, 'round', roundHtml);
       endBtn.disabled = !!frame.winner;
       shopBtn.disabled = !!frame.winner;
@@ -515,10 +524,10 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
           .filter((u): u is Unit => u !== undefined && isAlive(u) && (!hideEnemies || u.owner === viewer));
       const turnChip = (u: Unit, cls: string) => {
         const speed = effectiveStats(u, state).speed;
-        const img = unitPortrait(skin, u.owner, u.classId, u.name.charAt(0), 40);
+        const img = unitPortrait(skin, u.owner, u.classId, u.name.charAt(0));
         const stateText = cls === 'done' ? '，已行動' : cls === 'active' ? '，行動中' : '';
         return `<li class="turn-chip team-${u.owner} ${cls}" ${tipAttr(`${TEAM_NAMES[u.owner]}・${u.name}（速度 ${speed}）`)}>
-            <img src="${img}" alt="" /><span class="turn-name">${u.name}</span><span class="turn-speed" aria-hidden="true">${speed}</span>
+            <img class="avatar" src="${img}" alt="" /><span class="turn-name">${u.name}</span><span class="turn-speed" aria-hidden="true">${speed}</span>
             <span class="sr-only">速度 ${speed}${stateText}</span></li>`;
       };
       const actedIds = state.turnQueue.actedOrder().filter((id) => id !== currentId);
@@ -556,7 +565,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
       } else {
         setHtml(unitEl, 'unit', unitCardHtml(state, unit, frame, skin));
         setPanel(skillsEl, 'skills', skillListHtml(state, unit, frame, skin));
-        setPanel(itemsEl, 'items', itemsPanelHtml(state, unit, skin));
+        setPanel(itemsEl, 'items', itemSlotsHtml(state, unit, skin));
       }
       if (changed) tooltips.refresh();
     },

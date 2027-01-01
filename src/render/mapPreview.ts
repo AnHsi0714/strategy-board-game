@@ -6,7 +6,8 @@ import { drawPixelTerrainAnim } from './pixelAnim';
 import { drawTerrainBase } from './terrainArt';
 import { TEAM_PALETTES } from './unitArt';
 
-export function mapPreview(map: MapData, ts = 16): string {
+/** ts＝一格的邊長（像素） */
+export function mapPreview(map: MapData, ts: number): string {
   const c = document.createElement('canvas');
   c.width = map.width * ts;
   c.height = map.height * ts;

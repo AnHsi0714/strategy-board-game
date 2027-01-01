@@ -28,9 +28,10 @@ import type { Victory } from '../core/modes/mode';
 import { inSafeZone, nextShrinkRound, safeZone } from '../core/modes/annihilation';
 import { flagShownTo } from '../core/modes/ctf';
 import { drawFlag, drawFlagBase } from './flagArt';
-import { STANDEE_H, TEAM_NAMES, TEAM_PALETTES, type TokenOptions, drawStandee, drawStatusPips, drawToken, drawTokenShadow, drawUnitBars, roundRect } from './unitArt';
+import { STANDEE_H, TEAM_NAMES, TEAM_PALETTES, type TokenOptions, drawStandee, drawStatusPips, drawToken, drawTokenShadow, drawUnitBars } from './unitArt';
 import { BLOCK_SPECS, PROP_SPECS, type PropSprite, type Skin, type SkinImage, imageSize } from './skin';
 import { drawPixelStationCrystal, drawPixelTerrainAnim } from './pixelAnim';
+import { drawPixelLabel, drawPixelText } from './pixelText';
 import { brickTextures, bridgeTextures, drawBridgeDeck, drawBridgeSides, drawBrickBlock, drawFence, drawPipe, pipeTextures, type WallFace } from './sewerArt';
 
 /** 依鏡頭角度程式繪製的地下水道物件（管道、鐵柵欄）底下的地面 */
@@ -58,6 +59,9 @@ export interface ViewState {
 const TILE_GAP = 1.5;
 const BOARD_GAP = '#24180e';
 const BOARD_SIDE = '#9a6a3c';
+/** 棋盤外的石板底色與飄字的外框（和 style.css 的 --bg、--line 同色） */
+const BACKDROP = '#14151c';
+const INK = '#140c1c';
 const WATERY_SIDES = new Set(['water', 'sewage']);
 
 /**
@@ -137,7 +141,7 @@ export class CanvasRenderer {
     return c;
   }
 
-  /** 換地圖或視窗大小改變時呼叫：畫布取可用空間與地圖兩者較小者，超出的部分靠相機捲動 */
+  /** 換地圖或視窗大小改變時呼叫：畫布填滿可用空間，地圖超出的部分靠相機捲動 */
   resizeToMap(state: GameState, availW: number, availH: number): void {
     this.dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
     this.camera.heightAt = (x, y) => tileHeight(state.map.tiles[y][x]);
@@ -247,10 +251,7 @@ export class CanvasRenderer {
     // 像素風的圖片放大時不平滑，否則顆粒會糊掉
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, this.width, this.height);
-    const bg = ctx.createLinearGradient(0, 0, 0, this.height);
-    bg.addColorStop(0, '#2a2118');
-    bg.addColorStop(1, '#120d09');
-    ctx.fillStyle = bg;
+    ctx.fillStyle = BACKDROP;
     ctx.fillRect(0, 0, this.width, this.height);
     const s = this.fx.shake * 6;
     this.shake = s > 0 ? { x: (Math.random() - 0.5) * s, y: (Math.random() - 0.5) * s } : { x: 0, y: 0 };
@@ -632,9 +633,10 @@ export class CanvasRenderer {
         // 能量補充站的水晶像岩石一樣正面立著；和地面的光一樣只在看得見時畫（冷卻狀態是即時資訊）
         if (shown.terrainId === 'station' && isVisible(p)) {
           const c = cam.tileCenter(p);
-          const ready = !state.map.tiles[p.y][p.x].stationCooldown;
-          const bob = ready ? Math.sin(t * 2 + p.x) : 0;
-          drawPixelStationCrystal(ctx, c.x, c.y, ts * 0.4, ready, bob);
+          const cooldown = state.map.tiles[p.y][p.x].stationCooldown;
+          drawPixelStationCrystal(ctx, c.x, c.y, ts * 0.4, !cooldown, cooldown ? 0 : Math.sin(t * 2 + p.x));
+          // 還要幾輪才充好：放在左側，才不會被站在上面的立牌蓋住，也不和右側的步數花費重疊
+          if (cooldown) drawPixelLabel(ctx, String(cooldown), c.x - ts * 0.5, c.y - ts * 0.12, this.textSize(12), '#5fd6f5');
         }
       }
       (groundFlags.get(key) ?? []).forEach(({ flag, remembered }, i, all) => {
@@ -738,25 +740,17 @@ export class CanvasRenderer {
     ctx.globalAlpha = 1;
 
     // ── 飄字：從格子上方往上飄 ──
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
     for (const f of this.fx.floats) {
       if (f.age < f.delay || !isVisibleAt(f.x, f.y)) continue;
       const k = (f.age - f.delay) / f.life;
       const pop = k < 0.12 ? 1 + (1 - k / 0.12) * 0.5 : 1;
       const c = cam.project(f.x, f.y, heightUnder(f.x, f.y));
       const y = c.y - ts * 0.7 - easeOut(k) * 0.55 * ts;
-      ctx.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1;
-      ctx.font = `900 ${Math.round(f.size * ts * pop)}px 'Segoe UI', 'Microsoft JhengHei', sans-serif`;
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = 'rgba(20,10,10,0.9)';
-      ctx.strokeText(f.text, c.x, y);
-      ctx.fillStyle = f.color;
-      ctx.fillText(f.text, c.x, y);
+      // 像素字只有整數倍的大小：乘 1.2 後，原尺寸的棋盤上次要訊息（0.26 以下）是 12px，其餘是 24px
+      drawPixelText(ctx, f.text, c.x, y, this.textSize(f.size * ts * 1.2) * pop, f.color, INK);
     }
-    ctx.globalAlpha = 1;
 
-    // ── 螢幕層：輪次橫幅、勝利畫面、暗角 ──
+    // ── 螢幕層：輪次橫幅、勝利畫面 ──
     this.shake = { x: 0, y: 0 };
     this.screen();
     if (this.fx.banner && !view.winner) this.drawBanner(this.fx.banner.text, this.fx.banner.sub, this.fx.banner.color, this.fx.banner.age / this.fx.banner.life, 0.42);
@@ -767,11 +761,6 @@ export class CanvasRenderer {
       if (w === 'draw') this.drawBanner('平手！', view.winner.reason, '#e8e8e8', 0.5, 0.6);
       else this.drawBanner(`${TEAM_NAMES[w]}獲勝！`, view.winner.reason, TEAM_PALETTES[w].light, 0.5, 0.6);
     }
-    const vg = ctx.createRadialGradient(this.width / 2, this.height / 2, Math.min(this.width, this.height) * 0.45, this.width / 2, this.height / 2, Math.max(this.width, this.height) * 0.75);
-    vg.addColorStop(0, 'rgba(0,0,0,0)');
-    vg.addColorStop(1, 'rgba(0,0,0,0.28)');
-    ctx.fillStyle = vg;
-    ctx.fillRect(0, 0, this.width, this.height);
   }
 
   // ── 棋子 ────────────────────────────────────────
@@ -1167,11 +1156,9 @@ export class CanvasRenderer {
 
   // ── 立起來的東西（U 座標） ──────────────────────────
 
-  /** 標籤不要超出畫布左右邊（U 座標） */
-  private clampLabelX(x: number, w: number): number {
-    const cam = this.camera;
-    const left = -cam.offsetX / cam.zoom + 2;
-    return Math.max(left, Math.min(left + cam.viewW / cam.zoom - w - 4, x));
+  /** 棋盤上文字的字高（U 單位）：地圖縮小時最少也有 12 個 CSS 像素，手機上才讀得到 */
+  private textSize(size: number): number {
+    return Math.max(size, 12 / this.camera.zoom);
   }
 
   /** 受損城牆的生命條（滿血的不畫，免得整圈城牆都是血條） */
@@ -1190,43 +1177,21 @@ export class CanvasRenderer {
 
   /** 堡壘狀態標籤（畫在中心格上方）：剩餘城牆、加固量、無敵剩餘回合 */
   private drawFortressLabel(f: Fortress): void {
-    const { ctx } = this;
-    const ts = TS;
     const total = fortificationTotal(f);
     const shield = total > 0 ? `　加固 ${total}` : '';
     const invuln = f.invulnerableTurns > 0 ? `　無敵 ${f.invulnerableTurns}` : '';
     const label = `${f.name} 城牆 ${f.walls.length}/${f.wallCount}${shield}${invuln}`;
-    ctx.font = `bold ${Math.round(ts * 0.2)}px 'Segoe UI', 'Microsoft JhengHei', sans-serif`;
-    const w = ctx.measureText(label).width + 10;
     const c = this.camera.tileCenter(f.center);
-    const lx = this.clampLabelX(c.x - w / 2, w);
-    const ly = c.y - ts * 1.25;
-    ctx.fillStyle = 'rgba(40,32,10,0.85)';
-    roundRect(ctx, lx, ly, w, ts * 0.28, 4);
-    ctx.fill();
-    ctx.fillStyle = TEAM_PALETTES[f.owner].rim;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, lx + w / 2, ly + ts * 0.14 + 0.5);
+    const size = this.textSize(12);
+    // 標籤底緣貼著立牌頂端：地圖縮小時標籤相對變大，只往上長，不壓到站在中央的角色
+    drawPixelLabel(this.ctx, label, c.x, c.y - TS - size * 0.6, size, TEAM_PALETTES[f.owner].rim);
   }
 
   /** 路徑終點的剩餘移動點標籤 */
   private drawPathLabel(endPos: Pos, remaining: number, warns: string[]): void {
-    const { ctx } = this;
-    const ts = TS;
     const end = this.camera.tileCenter(endPos);
-    const label = `剩 ${remaining.toFixed(1)}${warns.length ? `　⚠ ${warns.join('・')}` : ''}`;
-    ctx.font = `bold ${Math.round(ts * 0.22)}px 'Segoe UI', 'Microsoft JhengHei', sans-serif`;
-    const w = ctx.measureText(label).width + 10;
-    const lx = this.clampLabelX(end.x - w / 2, w);
-    const ly = end.y - ts * 0.75;
-    ctx.fillStyle = 'rgba(12,24,40,0.88)';
-    roundRect(ctx, lx, ly, w, ts * 0.3, 4);
-    ctx.fill();
-    ctx.fillStyle = warns.length ? '#ffcf7a' : '#bfe2ff';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, lx + w / 2, ly + ts * 0.15 + 0.5);
+    const label = `剩 ${remaining.toFixed(1)}${warns.length ? `　會被${warns.join('・')}` : ''}`;
+    drawPixelLabel(this.ctx, label, end.x, end.y - TS * 0.6, this.textSize(12), warns.length ? '#ffcf7a' : '#bfe2ff');
   }
 
   /**
@@ -1235,11 +1200,6 @@ export class CanvasRenderer {
    */
   private drawStepCosts(path: Pos[], reachable: Map<string, ReachNode> | null): void {
     if (!reachable) return;
-    const { ctx } = this;
-    const ts = TS;
-    ctx.font = `bold ${Math.round(ts * 0.2)}px 'Segoe UI', 'Microsoft JhengHei', sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
     for (let i = 1; i < path.length; i++) {
       const a = reachable.get(posKey(path[i]));
       const b = reachable.get(posKey(path[i - 1]));
@@ -1247,15 +1207,8 @@ export class CanvasRenderer {
       const cost = a.cost - b.cost;
       const text = Number.isInteger(cost) ? `${cost}` : cost.toFixed(1);
       const c = this.camera.tileCenter(path[i]);
-      const x = c.x + ts * 0.42;
-      const y = c.y - ts * 0.12;
-      const r = ts * 0.15;
-      ctx.fillStyle = 'rgba(12,24,40,0.85)';
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = Math.abs(cost - 1) < 1e-9 ? '#e8f4ff' : cost < 1 ? '#8fe39a' : '#ffb04a';
-      ctx.fillText(text, x, y + 0.5);
+      const color = Math.abs(cost - 1) < 1e-9 ? '#e8f4ff' : cost < 1 ? '#8fe39a' : '#ffb04a';
+      drawPixelLabel(this.ctx, text, c.x + TS * 0.42, c.y - TS * 0.12, this.textSize(12), color);
     }
   }
 
@@ -1319,35 +1272,19 @@ export class CanvasRenderer {
     const { ctx } = this;
     const alpha = k < 0.15 ? k / 0.15 : k > 0.75 ? (1 - k) / 0.25 : 1;
     const slide = k < 0.15 ? (1 - k / 0.15) * 30 : 0;
-    const cy = this.height * yFrac;
-    const h = sub ? 84 : 58;
+    const cy = Math.round(this.height * yFrac);
+    const h = sub ? 120 : 72;
+    const top = cy - h / 2;
     ctx.save();
     ctx.globalAlpha = Math.max(0, alpha);
-    const g = ctx.createLinearGradient(0, 0, this.width, 0);
-    g.addColorStop(0, 'rgba(10,14,22,0)');
-    g.addColorStop(0.2, 'rgba(10,14,22,0.88)');
-    g.addColorStop(0.8, 'rgba(10,14,22,0.88)');
-    g.addColorStop(1, 'rgba(10,14,22,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, cy - h / 2, this.width, h);
-    ctx.fillStyle = color;
-    ctx.globalAlpha = Math.max(0, alpha) * 0.8;
-    ctx.fillRect(this.width * 0.15, cy - h / 2, this.width * 0.7, 1.5);
-    ctx.fillRect(this.width * 0.15, cy + h / 2 - 1.5, this.width * 0.7, 1.5);
-    ctx.globalAlpha = Math.max(0, alpha);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = `900 ${sub ? 34 : 30}px 'Segoe UI', 'Microsoft JhengHei', sans-serif`;
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 14;
-    ctx.fillStyle = color;
-    ctx.fillText(text, this.width / 2 + slide, cy - (sub ? 12 : 0));
-    ctx.shadowBlur = 0;
-    if (sub) {
-      ctx.font = `600 15px 'Segoe UI', 'Microsoft JhengHei', sans-serif`;
-      ctx.fillStyle = 'rgba(230,235,245,0.85)';
-      ctx.fillText(sub, this.width / 2 - slide, cy + 22);
-    }
+    // 平面的色帶，上下各一道黃銅線，和介面的鐵框同一套
+    ctx.fillStyle = 'rgba(20,12,28,0.9)';
+    ctx.fillRect(0, top, this.width, h);
+    ctx.fillStyle = '#f0b93a';
+    ctx.fillRect(0, top + 4, this.width, 2);
+    ctx.fillRect(0, top + h - 6, this.width, 2);
+    drawPixelText(ctx, text, this.width / 2 + slide, cy - (sub ? 20 : 0), 48, color);
+    if (sub) drawPixelText(ctx, sub, this.width / 2 - slide, cy + 30, 24, '#f2ead6');
     ctx.restore();
   }
 }

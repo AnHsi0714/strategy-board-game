@@ -413,7 +413,7 @@ export function drawUnitBars(
   ctx.fillRect(x, top + h + 1.5, w * Math.max(0, Math.min(1, energyRatio)), 2.5);
 }
 
-export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -428,47 +428,42 @@ export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w
 const portraitCache = new Map<string, string>();
 
 /**
- * HUD、選角等處的頭像（data URL，size 為顯示大小）：有頭像圖時放進隊伍色的方框；
+ * HUD、選角等處的頭像（data URL）：有頭像圖時放進隊伍色的方框，含框 28×28，由 CSS 放大整數倍；
  * 沒有就畫棋子圓盤（陣營底盤加角色圖示）
  */
-export function unitPortrait(skin: Skin, owner: Side, classId: string | undefined, fallbackChar: string, size = 40): string {
-  const key = `${owner}|${classId}|${fallbackChar}|${size}`;
+export function unitPortrait(skin: Skin, owner: Side, classId: string | undefined, fallbackChar: string): string {
+  const key = `${owner}|${classId}|${fallbackChar}`;
   const hit = portraitCache.get(key);
   if (hit) return hit;
   const avatar = skin.avatar(classId);
-  const url = avatar ? framedAvatar(avatar, owner, size) : tokenPortrait(owner, classId, fallbackChar, size);
+  const url = avatar ? framedAvatar(avatar, owner) : tokenPortrait(owner, classId, fallbackChar);
   portraitCache.set(key, url);
   return url;
 }
 
-function tokenPortrait(owner: Side, classId: string | undefined, fallbackChar: string, size: number): string {
-  const scale = 2;
+function tokenPortrait(owner: Side, classId: string | undefined, fallbackChar: string): string {
+  const size = 168;
   const c = document.createElement('canvas');
-  c.width = c.height = size * scale;
+  c.width = c.height = size;
   const ctx = c.getContext('2d');
   if (!ctx) throw new Error('瀏覽器不支援 Canvas 2D');
-  ctx.scale(scale, scale);
   drawToken(ctx, size / 2, size / 2, size / 2 - 1, { owner, classId, fallbackChar });
   return c.toDataURL();
 }
 
 /** 頭像圖外圍一圈深色外框與隊伍色邊，以頭像的像素為單位畫，放大後框和圖的顆粒一樣大 */
-function framedAvatar(img: SkinImage, owner: Side, size: number): string {
+function framedAvatar(img: SkinImage, owner: Side): string {
   const pal = TEAM_PALETTES[owner];
   const { w, h } = imageSize(img);
   const border = 2;
   const W = w + border * 2;
   const H = h + border * 2;
-  // 放大成整數倍，至少到顯示大小的兩倍（高解析度螢幕）
-  const k = Math.max(1, Math.ceil((size * 2) / Math.max(W, H)));
   const c = document.createElement('canvas');
-  c.width = W * k;
-  c.height = H * k;
+  c.width = W;
+  c.height = H;
   const ctx = c.getContext('2d');
   if (!ctx) throw new Error('瀏覽器不支援 Canvas 2D');
-  ctx.imageSmoothingEnabled = false;
-  ctx.scale(k, k);
-  ctx.fillStyle = '#1b120a';
+  ctx.fillStyle = '#140c1c';
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = pal.mid;
   ctx.fillRect(1, 1, W - 2, H - 2);

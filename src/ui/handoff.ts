@@ -40,11 +40,11 @@ export function createHandoff(root: HTMLElement): Handoff {
       onConfirm = cb;
       el.className = `team-${player}`;
       el.innerHTML = `
-        <div class="handoff-card">
-          <div class="handoff-eyebrow">換手</div>
-          <h1>請把畫面交給<span class="handoff-team">${TEAM_NAMES[player]}</span>玩家</h1>
+        <div class="frame handoff-card">
+          <div class="handoff-flag" style="background-image:var(--ui-flag${player})"></div>
+          <h1>請把畫面交給<span class="team-${player}">${TEAM_NAMES[player]}</span></h1>
           <p class="handoff-detail">${detail}</p>
-          <button type="button">我是${TEAM_NAMES[player]}，開始 <kbd>Enter</kbd></button>
+          <button type="button" class="btn btn-team btn-big">我是${TEAM_NAMES[player]}，開始 <kbd>Enter</kbd></button>
           <p class="handoff-note">確認前請另一位玩家迴避畫面</p>
         </div>`;
       el.hidden = false;

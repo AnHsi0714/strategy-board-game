@@ -7,40 +7,51 @@ import { createDraft, currentStep, draftChoose, isTaken, mapUnavailableReason, t
 import { skillDef, type LeaderEffectDef } from '../core/skills/defs';
 import { raceDef } from '../data/races';
 import { TEAM_NAMES, unitPortrait } from '../render/unitArt';
-import { DAMAGE_NOTE, handleSkillTextClick, skillTextHtml, skillTextMode, skillTextToggleHtml } from './skillText';
+import { DAMAGE_NOTE, handleSkillTextClick, skillTextHtml, skillTextMode, skillTextToggleHtml, STAT_KEYS, statName } from './skillText';
 import type { Handoff } from './handoff';
 import type { GameState, MapData } from '../core/state';
 import type { GameConfig } from '../data/config';
 import { mapPreview } from '../render/mapPreview';
-import type { Skin } from '../render/skin';
+import type { Skin, UiImageId } from '../render/skin';
+import { mountTitleScene } from '../render/titleScene';
+import { icon, namedIcon } from './theme';
+import { version } from '../../package.json';
 
 type ModeId = GameState['modeId'];
 
 const MODE_NAMES: Record<ModeId, string> = { annihilation: '殲滅戰', ctf: '搶奪攻防戰' };
 
-/** 建立全螢幕選單畫面（沿用選角畫面的底） */
-function screen(root: HTMLElement, html: string): HTMLElement {
+/** 建立全螢幕選單畫面 */
+function screen(root: HTMLElement, cls: string, html: string): HTMLElement {
   const el = document.createElement('div');
-  el.id = 'draft';
+  el.className = `screen ${cls}`;
   el.innerHTML = html;
   root.appendChild(el);
   return el;
 }
 
 /** start：'quick'＝快速測試，跳過選角與部署，用來檢查地圖 */
-export function runMainMenu(root: HTMLElement): Promise<'normal' | 'quick'> {
+export function runMainMenu(root: HTMLElement, skin: Skin): Promise<'normal' | 'quick'> {
+  const title = '戰棋遊戲';
   const el = screen(
     root,
-    `<div class="main-menu">
-      <h1 class="main-title">戰棋遊戲</h1>
-      <p class="main-sub">熱座對戰：兩位玩家輪流使用同一台電腦，換手時畫面會遮蔽</p>
-      <button class="main-start" data-start="normal">開始對戰</button>
-      <button class="main-quick" data-start="quick">快速測試（跳過選角與部署）</button>
-    </div>`,
+    'title-screen',
+    `<canvas class="scene" aria-hidden="true"></canvas>
+    <div class="main-menu">
+      <h1 class="main-title" data-text="${title}">${title}</h1>
+      <p class="main-sub">熱座對戰：兩位玩家輪流使用同一台裝置，換手時畫面會遮蔽</p>
+      <div class="main-buttons">
+        <button type="button" class="btn btn-gold btn-big" data-start="normal">開始對戰</button>
+        <button type="button" class="btn" data-start="quick">快速測試（跳過選角與部署）</button>
+      </div>
+    </div>
+    <p class="main-version">v${version}</p>`,
   );
+  const unmount = mountTitleScene(el.querySelector<HTMLCanvasElement>('.scene')!, skin);
   return new Promise((resolve) => {
     for (const btn of el.querySelectorAll<HTMLElement>('[data-start]')) {
       btn.addEventListener('click', () => {
+        unmount();
         el.remove();
         resolve(btn.dataset.start === 'quick' ? 'quick' : 'normal');
       });
@@ -78,13 +89,14 @@ export function runModeSelectScreen(root: HTMLElement, config: GameConfig): Prom
   const cards = modeCards(config)
     .map(
       (m) => `
-      <button class="mode-card" data-mode="${m.id}">
-        <span class="mode-card-name">${m.name}</span>
-        <ul>${m.lines.map((l) => `<li>${l}</li>`).join('')}</ul>
+      <button type="button" class="card mode-card" data-mode="${m.id}">
+        <span class="mode-art" style="background-image:var(--ui-${m.id})"></span>
+        <span class="card-title">${m.name}</span>
+        ${m.lines.map((l) => `<span class="card-line">${l}</span>`).join('')}
       </button>`,
     )
     .join('');
-  const el = screen(root, `<header class="draft-header"><h1>選擇遊玩模式</h1></header><div class="mode-grid">${cards}</div>`);
+  const el = screen(root, 'menu-screen', `<header class="screen-head"><h1>選擇遊玩模式</h1></header><div class="mode-grid">${cards}</div>`);
   return new Promise((resolve) => {
     el.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-mode]');
@@ -97,6 +109,10 @@ export function runModeSelectScreen(root: HTMLElement, config: GameConfig): Prom
   });
 }
 
+/** 地圖縮圖的圖框大小；各張地圖大小不一，都取塞得進框裡的整數格寬 */
+const PREVIEW_W = 256;
+const PREVIEW_H = 192;
+
 /** 選地圖；按「返回」回傳 null（回到選模式） */
 export function runMapSelectScreen(
   root: HTMLElement,
@@ -105,23 +121,27 @@ export function runMapSelectScreen(
   const cards = opts.maps
     .map((m, i) => {
       const off = mapUnavailableReason(m, opts.modeId, opts.characterCount);
+      const tile = Math.max(1, Math.floor(Math.min(PREVIEW_W / m.width, PREVIEW_H / m.height)));
       return `
-      <button class="mode-card map-card" data-map="${i}"${off ? ' disabled' : ''}>
-        <img src="${mapPreview(m)}" alt="" />
-        <span class="mode-card-name">${m.name}</span>
-        <ul>
-          ${m.description ? `<li>${m.description}</li>` : ''}
-          <li>${m.width}×${m.height}・每方 ${m.teamSize} 人・各 ban ${m.bansPerSide}</li>
-        </ul>
-        ${off ? `<span class="mode-card-off">${off}</span>` : ''}
+      <button type="button" class="card map-card" data-map="${i}"${off ? ' disabled' : ''}>
+        <span class="map-frame"><img src="${mapPreview(m, tile)}" alt="" /></span>
+        <span class="map-text">
+          <span class="card-title">${m.name}</span>
+          ${m.description ? `<span class="card-line">${m.description}</span>` : ''}
+          <span class="card-meta">${m.width}×${m.height}・每方 ${m.teamSize} 人・各 ban ${m.bansPerSide}</span>
+          ${off ? `<span class="card-off">${off}</span>` : ''}
+        </span>
       </button>`;
     })
     .join('');
   const el = screen(
     root,
-    `<header class="draft-header"><h1>選擇地圖<small>${MODE_NAMES[opts.modeId]}</small></h1></header>
-     <div class="mode-grid">${cards}</div>
-     <div class="menu-back"><button data-back>← 返回選擇模式</button></div>`,
+    'menu-screen',
+    `<header class="screen-head">
+       <button type="button" class="btn" data-back>← 返回</button>
+       <h1>選擇地圖<small>${MODE_NAMES[opts.modeId]}</small></h1>
+     </header>
+     <div class="map-grid">${cards}</div>`,
   );
   return new Promise((resolve) => {
     el.addEventListener('click', (e) => {
@@ -175,33 +195,36 @@ export interface DraftOptions {
 }
 
 const raceNames = (c: DraftCharacter) => c.races.map((r) => raceDef(r)?.name ?? r).join('・');
+const avatar = (c: DraftCharacter, owner: PlayerId | 'neutral', skin: Skin) => unitPortrait(skin, owner, c.id, c.name.charAt(0));
+/** 一項屬性；省略名稱時只有圖示與數字 */
+const stat = (id: UiImageId, value: number, name?: string) => `<span class="stat">${name ? `${icon(id)}${name}` : namedIcon(id)}<b>${value}</b></span>`;
 
 function cardHtml(c: DraftCharacter, cls: string, owner: PlayerId | 'neutral', skin: Skin): string {
   const s = c.stats;
   return `
-    <button class="draft-card ${cls}" data-id="${c.id}">
-      <img src="${unitPortrait(skin, owner, c.id, c.name.charAt(0), 56)}" alt="" />
+    <button type="button" class="card draft-card ${cls}" data-id="${c.id}">
+      <img class="avatar" src="${avatar(c, owner, skin)}" alt="" />
       <span class="draft-name">${c.name}</span>
       <span class="draft-race">${raceNames(c)}</span>
-      <span class="draft-stats">生命 ${s.maxHp}・速度 ${s.speed}・射程 ${s.atkRange}</span>
+      <span class="draft-stats">${stat('maxHp', s.maxHp)}${stat('speed', s.speed)}${stat('atkRange', s.atkRange)}</span>
     </button>`;
 }
 
-function detailHtml(c: DraftCharacter): string {
+function detailHtml(c: DraftCharacter, skin: Skin): string {
   const s = c.stats;
   const skills = [...c.passiveIds, ...c.skillIds]
     .map((id) => {
       const def = skillDef(id);
       const tag = def.kind === 'passive' ? '被動' : def.isUltimate ? '大招' : '主動';
-      return `<li><strong>${def.name}</strong><small>${tag}</small>${skillTextHtml(def, () => s)}</li>`;
+      return `<li><img class="skill-icon" src="${skin.icon('skill', id)}" alt="" /><div><strong>${def.name}</strong><small>${tag}</small>${skillTextHtml(def, () => s)}</div></li>`;
     })
     .join('');
   const leader = c.leaderEffect ? `<p class="draft-leader">隊長效果：${c.leaderEffect.description}</p>` : '<p class="draft-leader none">無隊長效果</p>';
   return `
-    <h3>${c.name}<small>${raceNames(c)}</small></h3>
-    <p class="draft-statline">生命 ${s.maxHp}　物攻 ${s.pAtk}　魔攻 ${s.mAtk}　物防 ${s.pDef}　魔防 ${s.mDef}　速度 ${s.speed}　射程 ${s.atkRange}　視野 ${s.vision}　能量 ${s.maxEnergy}</p>
+    <h2>${c.name}<small>${raceNames(c)}</small></h2>
+    <div class="draft-statline">${STAT_KEYS.map((k) => stat(k, s[k], statName(k))).join('')}${stat('energy', s.maxEnergy, '能量')}</div>
     ${leader}
-    <div class="panel-head"><span class="draft-label">技能</span>${skillTextToggleHtml()}</div>
+    <div class="panel-head"><h3>技能</h3>${skillTextToggleHtml()}</div>
     <ul class="draft-skills">${skills}</ul>${skillTextMode() === 'detailed' ? DAMAGE_NOTE : ''}`;
 }
 
@@ -213,9 +236,7 @@ export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<D
     return c;
   };
   const draft: Draft = createDraft(opts.characters.map((c) => c.id), opts.teamSize, opts.bansPerSide);
-  const el = document.createElement('div');
-  el.id = 'draft';
-  root.appendChild(el);
+  const el = screen(root, 'draft', '');
 
   let selected: string | null = null;
   /** 正在秘密指定隊長的一方；null＝還在 ban pick */
@@ -227,48 +248,62 @@ export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<D
 
   return new Promise((resolve) => {
     const teamPanel = (side: PlayerId) => {
-      const bans = draft.bans[side].map((id) => `<span class="draft-ban">${charOf(id).name}</span>`).join('') || '<span class="draft-empty">—</span>';
-      const picks = Array.from({ length: opts.teamSize }, (_, i) => {
-        const id = draft.picks[side][i];
-        if (!id) return '<div class="draft-slot empty">待選</div>';
-        const c = charOf(id);
-        return `<div class="draft-slot"><img src="${unitPortrait(opts.skin, side, c.id, c.name.charAt(0), 32)}" alt="" />${c.name}</div>`;
-      }).join('');
+      const slot = (id: string, cls: string) => `<div class="draft-slot ${cls}"><img class="avatar" src="${avatar(charOf(id), side, opts.skin)}" alt="" /><span>${charOf(id).name}</span></div>`;
+      const open = (text: string) => `<div class="draft-slot empty"><span>${text}</span></div>`;
+      const bans = Array.from({ length: opts.bansPerSide }, (_, i) => (draft.bans[side][i] ? slot(draft.bans[side][i], 'ban') : open('未禁用'))).join('');
+      const picks = Array.from({ length: opts.teamSize }, (_, i) => (draft.picks[side][i] ? slot(draft.picks[side][i], '') : open('待選'))).join('');
       return `
-        <aside class="draft-team team-${side}">
+        <aside class="frame draft-team team-${side}" aria-label="${TEAM_NAMES[side]}">
           <h2>${TEAM_NAMES[side]}</h2>
-          <div class="draft-label">禁用</div><div class="draft-bans">${bans}</div>
-          <div class="draft-label">陣容</div><div class="draft-picks">${picks}</div>
+          <h3>禁用</h3><div class="draft-slots draft-bans">${bans}</div>
+          <h3>陣容</h3><div class="draft-slots">${picks}</div>
         </aside>`;
+    };
+
+    /** 秘密步驟：所有戰場技能的說明 */
+    const fieldLegend = `
+      <section class="frame draft-fields">
+        <h3>戰場技能<small>每名角色配備一種，可重複</small></h3>
+        <ul class="draft-skills">${opts.fieldSkills
+          .map((f) => `<li><img class="skill-icon" src="${opts.skin.icon('field', f.id)}" alt="" /><div><strong>${f.name}</strong><p>${f.description}</p></div></li>`)
+          .join('')}</ul>
+      </section>`;
+
+    /** 秘密步驟：角色卡下面接著選它配備的戰場技能 */
+    const leaderCard = (id: string, side: PlayerId) => {
+      const chosen = fieldChoice[id];
+      const options = opts.fieldSkills.map((f) => `<option value="${f.id}"${chosen === f.id ? ' selected' : ''}>${f.name}</option>`).join('');
+      return `
+        <div class="draft-pick">
+          ${cardHtml(charOf(id), id === selected ? 'selected' : '', side, opts.skin)}
+          <label class="draft-field${chosen ? '' : ' empty'}">
+            ${chosen ? `<img src="${opts.skin.icon('field', chosen)}" alt="" />` : ''}
+            <select data-field-for="${id}" aria-label="${charOf(id).name}的戰場技能"><option value="">選技能</option>${options}</select>
+          </label>
+        </div>`;
     };
 
     const render = () => {
       const step = currentStep(draft);
       let banner: string;
       let cards: string;
+      let order = '';
       let confirm = '';
       if (leaderSide) {
         const side = leaderSide;
         banner = `<span class="team-${side}">${TEAM_NAMES[side]}</span>秘密指定隊長與戰場技能`;
-        cards = draft.picks[side].map((id) => cardHtml(charOf(id), id === selected ? 'selected' : '', side, opts.skin)).join('');
-        const rows = draft.picks[side]
-          .map((id) => {
-            const options = opts.fieldSkills
-              .map((f) => `<option value="${f.id}"${fieldChoice[id] === f.id ? ' selected' : ''}>${f.name}</option>`)
-              .join('');
-            return `<label class="draft-field-row">${charOf(id).name}<select data-field-for="${id}"><option value="">— 選擇 —</option>${options}</select></label>`;
-          })
-          .join('');
-        const legend = opts.fieldSkills.map((f) => `<li><strong>${f.name}</strong>${f.description}</li>`).join('');
-        cards += `<div class="draft-fields"><div class="draft-label">每名角色配備一種戰場技能（可重複）</div>${rows}<ul class="draft-field-legend">${legend}</ul></div>`;
+        cards = draft.picks[side].map((id) => leaderCard(id, side)).join('');
         const allChosen = draft.picks[side].every((id) => fieldChoice[id]);
         confirm =
           selected && allChosen
-            ? `<button class="draft-confirm" data-confirm>確認隊長：${charOf(selected).name}</button>`
-            : `<p class="draft-empty">請選擇${[selected ? '' : '隊長', allChosen ? '' : '每名角色的戰場技能'].filter(Boolean).join('與')}</p>`;
+            ? `<button type="button" class="btn btn-gold btn-big" data-confirm>確認隊長：${charOf(selected).name}</button>`
+            : `<p class="draft-todo">請選擇${[selected ? '' : '隊長', allChosen ? '' : '每名角色的戰場技能'].filter(Boolean).join('與')}</p>`;
       } else if (step) {
         const verb = step.action === 'ban' ? '禁用' : '選擇';
         banner = `<span class="team-${step.side}">${TEAM_NAMES[step.side]}</span>${verb}角色<small>第 ${draft.index + 1} / ${draft.steps.length} 步</small>`;
+        order = `<div class="draft-order">${draft.steps
+          .map((s, i) => `<span class="draft-step team-${s.side}${i === draft.index ? ' now' : ''}${i < draft.index ? ' done' : ''}">${s.action === 'ban' ? '禁' : '選'}</span>`)
+          .join('')}</div>`;
         cards = opts.characters
           .map((c) => {
             const taken = isTaken(draft, c.id);
@@ -277,26 +312,25 @@ export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<D
             return cardHtml(c, cls, 'neutral', opts.skin);
           })
           .join('');
-        if (selected) confirm = `<button class="draft-confirm ${step.action}" data-confirm>${verb}${charOf(selected).name}</button>`;
+        if (selected) confirm = `<button type="button" class="btn ${step.action === 'ban' ? 'btn-red' : 'btn-gold'} btn-big" data-confirm>${verb}${charOf(selected).name}</button>`;
       } else {
         return;
       }
-      const order = draft.steps
-        .map((s, i) => `<span class="draft-step team-${s.side}${i === draft.index && !leaderSide ? ' now' : ''}${i < draft.index ? ' done' : ''}">${s.action === 'ban' ? '禁' : '選'}</span>`)
-        .join('');
-      el.innerHTML = `
-        <header class="draft-header">
-          <h1>${banner}</h1>
-          <div class="draft-order">${order}</div>
-        </header>
-        <div class="draft-body">
-          ${teamPanel('A')}
-          <main class="draft-main">
-            <div class="draft-grid">${cards}</div>
-            <section class="draft-detail">${selected ? detailHtml(charOf(selected)) : '<p class="draft-empty">點選角色查看詳情</p>'}${confirm}</section>
-          </main>
-          ${teamPanel('B')}
-        </div>`;
+      const head = `<header class="screen-head"><h1>${banner}</h1>${order}</header>`;
+      const grid = `<main class="draft-grid">${cards}</main>`;
+      const detail = `
+        <section class="frame draft-detail">
+          <div class="draft-info">${selected ? detailHtml(charOf(selected), opts.skin) : '<p class="draft-empty">點選角色查看詳情</p>'}</div>
+          ${confirm ? `<div class="draft-action">${confirm}</div>` : ''}
+        </section>`;
+      // 手機版的角色格自己捲動，重畫後要留在原本看到的位置
+      const scroller = () => el.querySelector('.draft-left, .draft-grid');
+      const scroll = scroller()?.scrollTop ?? 0;
+      el.classList.toggle('secret', leaderSide !== null);
+      el.innerHTML = leaderSide
+        ? `${head}<div class="draft-left">${grid}${fieldLegend}</div><div class="draft-right">${detail}${teamPanel(leaderSide === 'A' ? 'B' : 'A')}</div>`
+        : `${head}${teamPanel('A')}${grid}${detail}${teamPanel('B')}`;
+      scroller()?.scrollTo(0, scroll);
     };
 
     const askLeader = (side: PlayerId) => {

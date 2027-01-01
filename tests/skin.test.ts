@@ -11,6 +11,7 @@ import { encodePng } from '../src/render/pixelArt/png';
 import { PIXEL_GROUNDS, PIXEL_PROPS } from '../src/render/pixelArt/terrain';
 import { pixelIcons } from '../src/render/pixelArt/icons';
 import { BLOCK_TEXELS, FENCE_TEXEL_H, PIXEL_BLOCKS, WALL_SIDE_W, WALL_TEXEL_H } from '../src/render/pixelArt/sewer';
+import { PIXEL_UI } from '../src/render/pixelArt/ui';
 
 describe('素材層：圖片檔對到格位', () => {
   it('依路徑對到地面、道具、角色與圖示格位', () => {
@@ -66,7 +67,7 @@ describe('素材層：圖片檔對到格位', () => {
     }
   });
 
-  it('像素風：素材層的每個地面、道具、立體物件貼圖與圖示格位都有像素圖', () => {
+  it('像素風：素材層的每個地面、道具、立體物件貼圖、圖示與介面圖格位都有像素圖', () => {
     const icons = pixelIcons(skills);
     for (const slot of SLOTS) {
       const rel = slot.path.slice(slot.path.indexOf('/') + 1);
@@ -75,6 +76,7 @@ describe('素材層：圖片檔對到格位', () => {
       if (slot.kind === 'block') expect(PIXEL_BLOCKS[slot.id], slot.path).toBeDefined();
       if (slot.kind === 'avatar') expect(PIXEL_AVATARS[slot.id], slot.path).toBeDefined();
       if (slot.kind === 'icon') expect(icons[rel], slot.path).toBeDefined();
+      if (slot.kind === 'ui') expect(PIXEL_UI[slot.id], slot.path).toBeDefined();
     }
   });
 

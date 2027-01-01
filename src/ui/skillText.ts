@@ -240,7 +240,7 @@ function traitLines(t: TraitDef, stats: UnitStats): string[] {
   if (t.basicAttackLifestealPct) lines.push(`普攻回復造成傷害的 ${t.basicAttackLifestealPct}%`);
   if (t.perVisibleEnemy) lines.push(`自身視野內每有 1 名敵人：${modifiersText(t.perVisibleEnemy)}`);
   if (t.analyzesWeakPoints) lines.push(`每名敵人分析出 ${t.analyzesWeakPoints} 個弱點方位`);
-  if (t.executesRace) lines.push(`${raceDef(t.executesRace.race)?.name ?? t.executesRace.race}敵人受傷後生命 ≤ ${t.executesRace.hpPct}% 直接處決`);
+  if (t.executesRace) lines.push(`${raceDef(t.executesRace.race)?.name ?? t.executesRace.race}敵人受傷後生命在 ${t.executesRace.hpPct}% 以下直接處決`);
   if (t.seesThroughTerrain) lines.push('視野不受霧與高低差遮蔽');
   if (t.marksVisibleEnemies) lines.push(`自身視野內的敵人${statusText(t.marksVisibleEnemies, -1)}`);
   if (t.movePointsPct) lines.push(`移動點數 ${signed(t.movePointsPct, '%')}`);

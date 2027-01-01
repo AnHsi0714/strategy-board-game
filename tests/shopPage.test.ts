@@ -4,7 +4,7 @@ import { startNextRound } from '../src/core/turnOrder';
 import { shopPageHtml } from '../src/ui/shop';
 import { makeState, makeUnit } from './helpers';
 
-const skin: Skin = { ground: () => null, prop: () => null, texture: () => null, portrait: () => null, avatar: () => null, icon: () => '' };
+const skin: Skin = { ground: () => null, prop: () => null, texture: () => null, portrait: () => null, avatar: () => null, icon: () => '', ui: () => null };
 
 function setup(x: number, gold: number) {
   const unit = makeUnit('A', { x, y: 0 }, { speed: 90, pAtk: 160 });

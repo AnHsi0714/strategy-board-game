@@ -52,17 +52,17 @@ export function runDeployPhase(opts: DeployOptions): Promise<void> {
     const list = ownUnits(side)
       .map(
         (u) => `
-        <button class="deploy-unit${u.id === view.selectedUnitId ? ' selected' : ''}" data-unit="${u.id}">
-          <img src="${unitPortrait(opts.skin, side, u.classId, u.name.charAt(0), 32)}" alt="" />${u.name}
+        <button type="button" class="card deploy-unit${u.id === view.selectedUnitId ? ' selected' : ''}" data-unit="${u.id}">
+          <img class="avatar" src="${unitPortrait(opts.skin, side, u.classId, u.name.charAt(0))}" alt="" />${u.name}
           <small>(${u.pos.x},${u.pos.y})</small>
         </button>`,
       )
       .join('');
     panel.innerHTML = `
-      <header class="hud-header"><h2>部署階段</h2><span class="version team-tag team-${side}">${TEAM_NAMES[side]}</span></header>
-      <p class="hint">點選角色（地圖或清單），再點己方部署區的格子擺放；點另一名己方角色所在格則兩人互換。</p>
+      <header class="deploy-head"><h2>部署階段</h2><span class="team-badge team-${side}">${TEAM_NAMES[side]}</span></header>
+      <p class="deploy-note">點選角色（地圖或清單），再點己方部署區的格子擺放；點另一名己方角色所在格則兩人互換。</p>
       <div class="deploy-list">${list}</div>
-      <button id="deploy-done">完成部署</button>`;
+      <button type="button" class="btn btn-gold btn-big" id="deploy-done">完成部署</button>`;
   };
 
   const select = (unitId: string | null) => {

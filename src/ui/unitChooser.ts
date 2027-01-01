@@ -44,15 +44,15 @@ export function createUnitChooser(root: HTMLElement, skin: Skin): UnitChooser {
     show(player, title, options, message, cb) {
       onPick = cb;
       const buttons = options
-        .map((o) => `<button class="chooser-unit" data-unit="${o.id}"><img src="${unitPortrait(skin, player, o.classId, o.name.charAt(0), 40)}" alt="" />${o.name}</button>`)
+        .map((o) => `<button type="button" class="card chooser-unit" data-unit="${o.id}"><img class="avatar" src="${unitPortrait(skin, player, o.classId, o.name.charAt(0))}" alt="" />${o.name}</button>`)
         .join('');
       el.className = `team-${player}`;
       el.innerHTML = `
-        <div class="chooser-card">
+        <div class="frame chooser-card">
           <h2>${title}</h2>
           ${message ? `<p class="chooser-note">${message}</p>` : ''}
           <div class="chooser-list">${buttons}</div>
-          <button class="chooser-cancel">取消 <kbd>Esc</kbd></button>
+          <button type="button" class="btn chooser-cancel">取消 <kbd>Esc</kbd></button>
         </div>`;
       el.hidden = false;
     },

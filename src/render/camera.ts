@@ -49,6 +49,8 @@ export class Camera {
   pickFigure: (ux: number, uy: number) => Pos | null = () => null;
   private mapW = 0;
   private mapH = 0;
+  /** 玩家還沒自己縮放過：畫布有多的空間時自動把地圖放大到剛好填滿 */
+  private autoZoom = true;
   /** 由後往前的繪製順序，依角度快取 */
   private order: { angle: number; w: number; h: number; tiles: Pos[] } | null = null;
 
@@ -72,15 +74,15 @@ export class Camera {
     return BASE_H * this.heightScale;
   }
 
-  /** 換地圖或視窗大小改變時呼叫；回傳畫布該用的大小（不超過可用空間，也不大於預設縮放下的地圖） */
+  /** 換地圖或視窗大小改變時呼叫；畫布填滿可用空間，地圖比畫布小時放大並置中。回傳畫布該用的大小 */
   fit(mapW: number, mapH: number, availW: number, availH: number): { w: number; h: number } {
     const first = this.mapW === 0;
     this.mapW = mapW;
     this.mapH = mapH;
-    const b = this.bounds();
-    this.viewW = Math.max(160, Math.min(availW, b.w));
-    this.viewH = Math.max(160, Math.min(availH, b.h));
-    this.zoom = Math.max(this.minZoom(), Math.min(this.zoom, MAX_ZOOM));
+    this.viewW = Math.max(160, availW);
+    this.viewH = Math.max(160, availH);
+    const zoom = this.autoZoom ? Math.max(1, this.fitZoom()) : this.zoom;
+    this.zoom = Math.max(this.minZoom(), Math.min(zoom, MAX_ZOOM));
     if (first) this.centerOnMap();
     else this.clamp();
     return { w: this.viewW, h: this.viewH };
@@ -151,6 +153,7 @@ export class Camera {
   zoomAt(factor: number, sx: number, sy: number): boolean {
     const next = Math.max(this.minZoom(), Math.min(MAX_ZOOM, this.zoom * factor));
     if (Math.abs(next - this.zoom) < 1e-4) return false;
+    this.autoZoom = false;
     const ux = (sx - this.offsetX) / this.zoom;
     const uy = (sy - this.offsetY) / this.zoom;
     this.zoom = next;
@@ -247,11 +250,16 @@ export class Camera {
     return { x: -rx - SIDE_MARGIN, y: top, w: rx * 2 + SIDE_MARGIN * 2, h: bottom - top };
   }
 
+  /** 整張地圖剛好塞進畫布的縮放 */
+  private fitZoom(): number {
+    const b = this.bounds();
+    return Math.min(this.viewW / b.w, this.viewH / b.h);
+  }
+
   /** 最小縮放：整張地圖剛好塞進畫布（小地圖則維持 1） */
   private minZoom(): number {
     if (!this.mapW || !this.mapH) return MIN_ZOOM;
-    const b = this.bounds();
-    return Math.min(1, Math.max(MIN_ZOOM, Math.min(this.viewW / b.w, this.viewH / b.h)));
+    return Math.min(1, Math.max(MIN_ZOOM, this.fitZoom()));
   }
 
   private centerOnMap(): void {

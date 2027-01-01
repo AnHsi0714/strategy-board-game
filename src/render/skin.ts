@@ -1,7 +1,7 @@
 // 素材層：美術風格（像素風）的圖片清單、規格與載入。
 // 圖片放在 src/assets/skins/pixel/ 底下（規格見該資料夾的 README.md），建置時由 import.meta.glob 列出實際存在的檔案；
 // 沒有圖的格位：立繪、道具與 HUD 圖示改用程式畫的暫代圖（placeholderArt），地面貼圖回傳 null 由渲染器程式繪製，
-// 頭像回傳 null 改用棋子圓盤，
+// 頭像回傳 null 改用棋子圓盤，介面圖回傳 null（CSS 用底色代替），
 // 所以圖片可以一張一張補上。
 // 之後換風格＝換掉這個資料夾的圖，渲染器只透過 Skin 取圖。
 
@@ -12,7 +12,7 @@ import skills from '../data/skills.json';
 import items from '../data/items.json';
 import fieldSkills from '../data/fieldSkills.json';
 
-export type SlotKind = 'ground' | 'prop' | 'block' | 'unit' | 'avatar' | 'icon';
+export type SlotKind = 'ground' | 'prop' | 'block' | 'unit' | 'avatar' | 'icon' | 'ui';
 
 /** HUD 圖示的分類：技能、裝備、戰場技能 */
 export type IconKind = 'skill' | 'item' | 'field';
@@ -66,6 +66,30 @@ const BLOCK_TEXTURES: Record<string, string> = {
   'bridge/post': '木橋橋柱',
 };
 
+/** 介面圖：由 ui/theme.ts 交給 CSS 使用（變數 --ui-<id>）。屬性圖示的 id 就是屬性在 core 的名稱 */
+export const UI_IMAGES = {
+  frame: '面板外框（九宮格，四邊各 5 格）',
+  wall: '選單與版面的底圖（四邊可拼接）',
+  maxHp: '生命',
+  energy: '能量',
+  pAtk: '物理攻擊',
+  mAtk: '魔法攻擊',
+  pDef: '物理防禦',
+  mDef: '魔法防禦',
+  speed: '速度',
+  atkRange: '攻擊射程',
+  vision: '視野',
+  gold: '金幣',
+  arrow: '下拉選單的箭頭',
+  flagA: '藍方的旗',
+  flagB: '紅方的旗',
+  annihilation: '殲滅戰',
+  ctf: '搶奪攻防戰',
+  rotate: '把手機轉成橫式',
+};
+export type UiImageId = keyof typeof UI_IMAGES;
+export const UI_IMAGE_IDS = Object.keys(UI_IMAGES) as UiImageId[];
+
 export const SLOTS: SlotSpec[] = [
   ...Object.entries(GROUND_TERRAINS).map(([id, name]) => ({ kind: 'ground' as const, id, path: `ground/${id}`, name })),
   ...Object.entries(PROP_SPECS).map(([id, s]) => ({ kind: 'prop' as const, id, path: `props/${id}`, name: s.name })),
@@ -77,6 +101,7 @@ export const SLOTS: SlotSpec[] = [
   ...skills.map((k) => ({ kind: 'icon' as const, id: k.id, path: `icons/skill/${k.id}`, name: k.name })),
   ...items.map((k) => ({ kind: 'icon' as const, id: k.id, path: `icons/item/${k.id}`, name: k.name })),
   ...fieldSkills.map((k) => ({ kind: 'icon' as const, id: k.id, path: `icons/field/${k.id}`, name: k.name })),
+  ...Object.entries(UI_IMAGES).map(([id, name]) => ({ kind: 'ui' as const, id, path: `ui/${id}`, name })),
 ];
 
 function iconVariant(kind: IconKind, id: string): IconVariant {
@@ -138,6 +163,8 @@ export interface Skin {
   avatar(classId: string | undefined): HTMLImageElement | null;
   /** HUD 圖示的網址（外部圖片或暫代圖的 data URL） */
   icon(kind: IconKind, id: string): string;
+  /** 介面圖的網址；沒有圖片回傳 null */
+  ui(id: UiImageId): string | null;
 }
 
 async function loadImage(url: string, label: string): Promise<HTMLImageElement> {
@@ -190,5 +217,6 @@ export async function loadSkin(): Promise<Skin> {
       icons.set(path, url);
       return url;
     },
+    ui: (id) => urls.get(`ui/${id}`) ?? null,
   };
 }

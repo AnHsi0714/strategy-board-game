@@ -699,18 +699,3 @@ export function drawBridgeBoards(ctx: CanvasRenderingContext2D, x: number, y: nu
     if (d.x1 < 1) ctx.fillRect(X0 + W - beam, Y0, beam, H);
   }
 }
-
-/** 能量補充站的冷卻倒數徽章（格子右上角）：要讀的數字，用清楚的字，不做像素化 */
-export function stationCooldownBadge(ctx: CanvasRenderingContext2D, px: number, py: number, ts: number, rounds: number): void {
-  const bx = px + ts - ts * 0.17;
-  const by = py + ts * 0.17;
-  ctx.fillStyle = 'rgba(20,24,30,0.85)';
-  ctx.beginPath();
-  ctx.arc(bx, by, ts * 0.13, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#9fdcf0';
-  ctx.font = `bold ${Math.floor(ts * 0.18)}px sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(rounds), bx, by + 0.5);
-}

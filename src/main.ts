@@ -31,6 +31,7 @@ import { allFieldSkills, createFieldSkillState, fieldSkillBlockReason, fieldSkil
 import { config } from './data/config';
 import { basicAttackRange } from './core/combat';
 import { runDraftScreen, runMainMenu, runMapSelectScreen, runModeSelectScreen } from './ui/menus';
+import { applyUiImages } from './ui/theme';
 import { autoDeployPositions, quickRoster } from './core/draft';
 import { isBreakable } from './core/terrain/terrain';
 import { canSeeUnit, perspectiveOf } from './core/vision';
@@ -39,8 +40,16 @@ import { canSeeUnit, perspectiveOf } from './core/vision';
 
 // 地圖選單的縮圖要用到地形資料，先全部載入（格式錯誤會在這裡就丟出）
 const maps = MAPS.map(loadMap);
-const startKind = await runMainMenu(document.body);
-const skin = await loadSkin();
+// 選單與 HUD 的外框、圖示也是素材，要先載入才能畫主選單
+const loading = document.querySelector<HTMLElement>('#loading')!;
+const skin = await loadSkin().catch((e: unknown) => {
+  // 不寫出來的話，畫面會一直停在「載入中…」
+  loading.textContent = `載入失敗，請重新整理。${e instanceof Error ? e.message : String(e)}`;
+  throw e;
+});
+applyUiImages(skin);
+loading.remove();
+const startKind = await runMainMenu(document.body, skin);
 let modeId: GameState['modeId'];
 let map: MapData | null = null;
 do {
@@ -86,15 +95,21 @@ const fx = new FxLayer();
 const renderer = new CanvasRenderer(canvas, camera, fx, skin);
 renderer.attach(state);
 
-/** 棋盤外框（#game 的 box-shadow）每邊佔的寬度 */
-const BOARD_FRAME = 11;
+// 選單期間版面是空的，到這裡才顯示；要先顯示才量得到棋盤區的大小
+document.querySelector<HTMLElement>('#app')!.hidden = false;
 const boardWrap = document.querySelector<HTMLElement>('#board-wrap')!;
-/** 畫布填滿棋盤區；棋盤區大小由 CSS 版面決定（寬螢幕 HUD 在右、窄螢幕在下、HUD 收合），地圖比這大時靠相機捲動 */
+/** 畫布填滿棋盤區；棋盤區大小由 CSS 版面決定（HUD 在右、窄螢幕在下、HUD 收合），地圖比這大時靠相機捲動 */
 function fitView(): void {
-  renderer.resizeToMap(state, boardWrap.clientWidth - BOARD_FRAME * 2, boardWrap.clientHeight - BOARD_FRAME * 2);
+  renderer.resizeToMap(state, boardWrap.clientWidth, boardWrap.clientHeight);
 }
 fitView();
-new ResizeObserver(fitView).observe(boardWrap);
+new ResizeObserver(() => {
+  fitView();
+  // 棋盤區變小時（行動順序條第一次填入內容、轉動手機、收合 HUD）原本在畫面內的角色可能被切掉，把鏡頭帶回行動中的角色
+  const currentId = state.turnQueue.currentUnitId();
+  const current = currentId ? unitById(state, currentId) : undefined;
+  if (current) camera.centerOn(current.pos);
+}).observe(boardWrap);
 
 // 規則要在部署完才掛上：開局觸發、地形記憶與野怪都以部署後的位置為準
 if (startKind === 'normal') {

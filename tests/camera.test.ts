@@ -103,6 +103,25 @@ describe('相機（等角投影、旋轉、捲動與縮放）', () => {
     expect([cam.offsetX, cam.offsetY]).toEqual(before);
   });
 
+  it('畫布有多的空間時自動把地圖放大、整張仍在畫布內；玩家自己縮放過就不再自動調整', () => {
+    const cam = new Camera();
+    cam.fit(12, 12, 1068, 650);
+    const small = cam.zoom;
+    cam.fit(12, 12, 1540, 800);
+    expect(cam.zoom).toBeGreaterThan(small);
+    for (const corner of [{ x: 0, y: 0 }, { x: 11, y: 0 }, { x: 0, y: 11 }, { x: 11, y: 11 }]) {
+      const s = screenOf(cam, corner);
+      expect(s.x).toBeGreaterThanOrEqual(0);
+      expect(s.x).toBeLessThanOrEqual(1540);
+      expect(s.y).toBeGreaterThanOrEqual(0);
+      expect(s.y).toBeLessThanOrEqual(800);
+    }
+    cam.zoomAt(1 / 1.15, 770, 400);
+    const chosen = cam.zoom;
+    cam.fit(12, 12, 1600, 860);
+    expect(cam.zoom).toBe(chosen);
+  });
+
   it('縮放時游標下的格子不動，縮到最小時整張地圖都在畫布內', () => {
     const cam = new Camera();
     cam.fit(40, 30, 800, 600);
