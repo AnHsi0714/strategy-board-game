@@ -392,8 +392,8 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
         <p>
             <kbd>左鍵</kbd> 選取／移動　<kbd>右鍵</kbd> 攻擊（含障礙物）<br>
             點技能後 <kbd>左鍵</kbd> 目標施放，<kbd>右鍵</kbd>/<kbd>Esc</kbd> 取消<br>
-            <kbd>左鍵</kbd>左右拖曳旋轉、上下拖曳調俯角（鍵盤 <kbd>Q</kbd>/<kbd>E</kbd> 轉 90°、<kbd>R</kbd>/<kbd>F</kbd> 調俯角）<br>
-            <kbd>中鍵</kbd>拖曳或方向鍵捲動　滾輪縮放<br>
+            <kbd>左鍵</kbd>拖曳或方向鍵捲動地圖　滾輪縮放<br>
+            <kbd>右鍵</kbd>左右拖曳旋轉、上下拖曳調俯角（鍵盤 <kbd>Q</kbd>/<kbd>E</kbd> 轉 90°、<kbd>R</kbd>/<kbd>F</kbd> 調俯角）<br>
             <kbd>Space</kbd> 結束回合　移到圖示上看說明，<kbd>Esc</kbd> 關閉說明
         </p>
       </section>

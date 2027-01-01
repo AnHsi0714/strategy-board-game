@@ -1,5 +1,5 @@
-// 滑鼠/鍵盤 → 格座標事件，以及操作相機：左鍵左右拖曳旋轉、上下拖曳調俯角，中鍵拖曳或方向鍵／WASD 捲動，
-// 滾輪縮放，Q／E 轉 90°，R／F 調俯角。
+// 滑鼠/鍵盤 → 格座標事件，以及操作相機：左鍵或中鍵拖曳捲動（像手機拖地圖），右鍵左右拖曳旋轉、上下拖曳調俯角，
+// 方向鍵／WASD 捲動，滾輪縮放，Q／E 轉 90°，R／F 調俯角。
 // 只做座標轉換與視角操作，指令組裝在 main.ts 的控制器。
 
 import type { Pos } from '../core/grid';
@@ -22,16 +22,16 @@ export function attachInput(
     return camera.screenToTile(e.clientX - rect.left, e.clientY - rect.top);
   };
 
-  // 按住拖超過幾像素才算拖曳（左鍵旋轉、中鍵捲動），左鍵放開時不當成點擊
+  // 按住拖超過幾像素才算拖曳，放開時不當成點擊（右鍵拖完也不攻擊）
   const DRAG_THRESHOLD = 5;
-  /** 左鍵橫向每拖 200 像素轉 90°；縱向同樣的比例調俯角 */
+  /** 右鍵橫向每拖 200 像素轉 90°；縱向同樣的比例調俯角 */
   const ROTATE_PER_PX = Math.PI / 400;
   /** R／F 每按一次調整的俯角 */
   const TILT_STEP = Math.PI / 36;
   let press: { x: number; y: number; button: number } | null = null;
   let dragged = false;
   const down = (e: MouseEvent) => {
-    if (e.button !== 0 && e.button !== 1) return;
+    if (e.button > 2) return;
     if (e.button === 1) e.preventDefault(); // 中鍵預設會進入自動捲動
     press = { x: e.clientX, y: e.clientY, button: e.button };
     dragged = false;
@@ -40,13 +40,13 @@ export function attachInput(
     press = null;
   };
   const move = (e: MouseEvent) => {
-    if (press && (e.buttons & 0b101) !== 0) {
+    if (press && (e.buttons & 0b111) !== 0) {
       const dx = e.clientX - press.x;
       const dy = e.clientY - press.y;
       if (dragged || Math.hypot(dx, dy) > DRAG_THRESHOLD) {
         dragged = true;
         // 往右拖＝把棋盤往右轉、往下拖＝把棋盤前緣往下壓（看得更接近正上方），像抓著桌上的棋盤轉
-        if (press.button === 0) {
+        if (press.button === 2) {
           camera.rotateBy(-dx * ROTATE_PER_PX);
           camera.tiltBy(dy * ROTATE_PER_PX);
         } else camera.panBy(dx, dy);
@@ -72,6 +72,7 @@ export function attachInput(
   };
   const context = (e: MouseEvent) => {
     e.preventDefault();
+    if (dragged) return;
     const pos = toTile(e);
     if (pos) handlers.onRightClick?.(pos);
   };
