@@ -24,6 +24,7 @@ import { attachInput } from './input/input';
 import { initHud } from './ui/hud';
 import { createHandoff } from './ui/handoff';
 import { createUnitChooser } from './ui/unitChooser';
+import { createShopPage } from './ui/shop';
 import { runDeployPhase } from './ui/deployUI';
 import { fieldSkillText } from './ui/fieldSkillText';
 import { allFieldSkills, createFieldSkillState, fieldSkillBlockReason, fieldSkillDef } from './core/fieldSkills';
@@ -346,6 +347,7 @@ function afterCommand(): void {
   checkHandoff();
   syncTurnContext();
   refreshReachable();
+  shop.refresh();
 }
 
 /** 買賣裝備：只影響目前行動者 */
@@ -357,6 +359,11 @@ function runShopCommand(build: (unitId: string) => Command): void {
   if (!result.ok) console.warn(result.error);
   afterCommand();
 }
+
+const shop = createShopPage(document.body, state, skin, {
+  onBuy: (itemId) => runShopCommand((unitId) => ({ kind: 'buyItem', unitId, itemId })),
+  onSell: (slot) => runShopCommand((unitId) => ({ kind: 'sellItem', unitId, slot })),
+});
 
 const hud = initHud(
   document.querySelector<HTMLElement>('#hud')!,
@@ -380,11 +387,12 @@ const hud = initHud(
       // 中途開啟迷霧時視為目前玩家已在看畫面，不立即跳出換手
       lastViewer = currentOwner();
     },
-    onBuyItem(itemId) {
-      runShopCommand((unitId) => ({ kind: 'buyItem', unitId, itemId }));
-    },
-    onSellItem(slot) {
-      runShopCommand((unitId) => ({ kind: 'sellItem', unitId, slot }));
+    onOpenShop() {
+      const currentId = state.turnQueue.currentUnitId();
+      const current = currentId ? unitById(state, currentId) : undefined;
+      if (inputLocked() || !current) return;
+      cancelSkillTargeting();
+      shop.open(current);
     },
     onFieldSkill: startFieldSkill,
     onInterrupt: requestInterrupt,
@@ -518,7 +526,7 @@ attachInput(canvas, camera, {
     }
   },
   onKey(key) {
-    if (handoff.isOpen() || chooser.isOpen()) return;
+    if (handoff.isOpen() || chooser.isOpen() || shop.isOpen()) return;
     if (key === 'Escape') {
       cancelSkillTargeting();
       return;

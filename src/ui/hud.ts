@@ -1,5 +1,5 @@
 // HUD（HTML 疊層）：棋盤上方的行動順序條、輪次、目前/選取單位卡（血量·護盾·能量條、屬性）、
-// 技能與戰場技能的圖示格（主動技可點擊）、裝備與可收合的商店、hover 格子資訊（地形、高度等）與收在「?」裡的操作說明。沒東西可顯示的面板整個不列。
+// 技能與戰場技能的圖示格（主動技可點擊）、裝備欄（買賣在商店頁面，見 shop.ts）、hover 格子資訊（地形、高度等）與收在「?」裡的操作說明。沒東西可顯示的面板整個不列。
 // 版面只放圖示與數字，名稱、說明與不能用的原因放進提示框（tooltip.ts）。
 
 import type { Pos } from '../core/grid';
@@ -40,9 +40,8 @@ export interface HudCallbacks {
   onFieldSkill(): void;
   /** 該方插入「我的回合」 */
   onInterrupt(player: PlayerId): void;
-  onBuyItem(itemId: string): void;
-  /** 賣出目前行動者第 slot 格的裝備 */
-  onSellItem(slot: number): void;
+  /** 替目前行動者打開商店頁面 */
+  onOpenShop(): void;
 }
 
 export interface HudFrame {
@@ -387,7 +386,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
       <section class="panel" aria-labelledby="hud-h-items">
         <div class="panel-head">
           <h3 id="hud-h-items">裝備</h3>
-          <button type="button" class="panel-toggle" id="hud-shop-toggle" aria-expanded="false" aria-controls="hud-items">商店</button>
+          <button type="button" class="panel-btn" id="hud-shop" aria-haspopup="dialog">商店</button>
         </div>
         <div id="hud-items"></div>
       </section>
@@ -416,10 +415,8 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
     helpEl.hidden = !open;
     if (open) helpEl.scrollIntoView({ block: 'nearest' });
   });
-  let shopOpen = false;
-  toggle(container.querySelector<HTMLButtonElement>('#hud-shop-toggle')!, (open) => {
-    shopOpen = open;
-  });
+  const shopBtn = container.querySelector<HTMLButtonElement>('#hud-shop')!;
+  shopBtn.addEventListener('click', () => callbacks.onOpenShop());
   // 換說明方式後，技能提示框的內容由下一次 update 重建
   const skillTextEl = container.querySelector<HTMLElement>('#hud-skill-text')!;
   skillTextEl.addEventListener('click', (e) => {
@@ -469,13 +466,6 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
     if (btn?.dataset.skill) callbacks.onSkillClick(btn.dataset.skill);
   });
 
-  itemsEl.addEventListener('click', (e) => {
-    const btn = usableButton(e, 'button[data-buy], button[data-sell]');
-    if (!btn) return;
-    if (btn.dataset.buy !== undefined) callbacks.onBuyItem(btn.dataset.buy);
-    else if (btn.dataset.sell !== undefined) callbacks.onSellItem(Number(btn.dataset.sell));
-  });
-
   // 每幀重設 innerHTML 會打斷點擊，內容沒變就不動 DOM
   const last = { round: '', mode: '', unit: '', skills: '', items: '', field: '', order: '', tile: '' };
   let changed = false;
@@ -510,6 +500,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
           }`;
       setHtml(roundEl, 'round', roundHtml);
       endBtn.disabled = !!frame.winner;
+      shopBtn.disabled = !!frame.winner;
       const selected = frame.selectedUnitId ? unitById(state, frame.selectedUnitId) : undefined;
       setPanel(fieldEl, 'field', current && !frame.winner ? fieldPanelHtml(state, current, selected, frame.pendingField, skin) : '');
 
@@ -565,7 +556,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
       } else {
         setHtml(unitEl, 'unit', unitCardHtml(state, unit, frame, skin));
         setPanel(skillsEl, 'skills', skillListHtml(state, unit, frame, skin));
-        setPanel(itemsEl, 'items', itemsPanelHtml(state, unit, frame.movePointsLeft !== null && !frame.winner, skin, shopOpen));
+        setPanel(itemsEl, 'items', itemsPanelHtml(state, unit, skin));
       }
       if (changed) tooltips.refresh();
     },
@@ -574,7 +565,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
 
 /** 重建內容後找回同一個按鈕用的選擇器（依 data 屬性或提示框 id） */
 function focusKey(el: HTMLElement): string | null {
-  for (const attr of ['data-skill', 'data-field', 'data-interrupt', 'data-buy', 'data-sell', 'data-end-stealth', 'aria-describedby']) {
+  for (const attr of ['data-skill', 'data-field', 'data-interrupt', 'data-end-stealth', 'aria-describedby']) {
     const v = el.getAttribute(attr);
     if (v !== null) return `[${attr}="${CSS.escape(v)}"]`;
   }

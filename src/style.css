@@ -687,21 +687,6 @@ button.icon-tile:hover:not([aria-disabled='true']) { transform: translateY(-1px)
 .seg button:last-child { border-radius: 0 3px 3px 0; margin-left: -1px; }
 .seg button[aria-pressed='true'] { color: var(--paper); background: var(--wood-dark); }
 
-.panel-toggle {
-  min-height: calc(var(--tap) - 6px);
-  padding: 2px 10px;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--wood-dark);
-  background: var(--paper);
-  border: 1px solid var(--edge-dark);
-  border-radius: 3px;
-  cursor: pointer;
-}
-.panel-toggle::after { content: ' ▾'; }
-.panel-toggle[aria-expanded='true']::after { content: ' ▴'; }
-.panel-toggle:hover { border-color: var(--gold-dark); }
-
 /* 技能的詳細說明（提示框與選角畫面共用） */
 .skill-lines { margin: 4px 0 0 16px; }
 .skill-lines li { margin-top: 2px; }
@@ -734,7 +719,6 @@ button.icon-tile:hover:not([aria-disabled='true']) { transform: translateY(-1px)
   border-color: var(--gold-dark);
 }
 .item-sell[aria-disabled='true'] { opacity: 0.55; cursor: not-allowed; }
-.item-shop { padding-top: 6px; border-top: 1px dashed var(--edge); }
 .item-note { font-size: 12px; line-height: 1.5; color: var(--muted); }
 #hud-unit .item-note { margin-top: 6px; }
 
@@ -808,6 +792,90 @@ button.icon-tile:hover:not([aria-disabled='true']) { transform: translateY(-1px)
 #tooltip:has(.skill-lines) { max-width: 360px; }
 #tooltip p { margin-top: 4px; }
 #tooltip .tip-warn { color: #ffb4a8; font-weight: 700; }
+
+/* ── 商店頁面 ─────────────────────────── */
+
+#shop {
+  width: min(960px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  overflow-y: auto;
+  color: var(--ink);
+  background: var(--paper);
+  border: 3px solid var(--wood-dark);
+  border-radius: var(--radius);
+  box-shadow: inset 0 0 0 1px var(--edge), 0 14px 40px rgba(0, 0, 0, 0.6);
+}
+#shop:focus-visible { outline: none; }
+#shop::backdrop { background: rgba(20, 13, 8, 0.75); }
+.shop-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--paper-2);
+  border-bottom: 2px solid var(--edge);
+}
+.shop-head h2 { font-size: 20px; letter-spacing: 2px; color: var(--wood-dark); }
+.shop-gold { display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 800; color: var(--gold-ink); }
+.shop-gold .ico { width: 14px; height: 14px; }
+.shop-close {
+  margin-left: auto;
+  min-height: var(--tap);
+  padding: 4px 12px;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--edge-dark);
+  border-radius: 3px;
+  cursor: pointer;
+}
+.shop-blocked { padding: 8px 16px; font-size: 13px; font-weight: 700; color: #6a3200; background: #f6d6a8; }
+.shop-body { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; padding: 16px; }
+.shop-unit { display: flex; flex-direction: column; gap: 8px; }
+.shop-unit .unit-head { margin-bottom: 0; }
+.shop-unit h3 { font-size: 12px; color: var(--wood); letter-spacing: 1px; }
+.shop-stats { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 3px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.shop-stats li { display: flex; justify-content: space-between; padding: 2px 8px; background: var(--paper-2); border: 1px solid var(--edge); border-radius: 2px; }
+.shop-slot-text { flex: 1; min-width: 0; }
+.shop-slot-text small { display: block; font-size: 11px; color: var(--muted); }
+.shop-list { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; align-content: start; }
+.shop-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  background: linear-gradient(180deg, #fbf4e2, var(--paper-2));
+  border: 1px solid var(--edge);
+  border-bottom: 3px solid var(--edge-dark);
+  border-radius: 3px;
+}
+.shop-card > img { width: 48px; height: 48px; flex: none; image-rendering: pixelated; }
+.shop-card-text { flex: 1; min-width: 0; font-size: 12px; line-height: 1.45; }
+.shop-card-text strong { font-size: 14px; }
+.shop-change { display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--good); font-weight: 700; font-variant-numeric: tabular-nums; }
+.shop-buy {
+  flex: none;
+  min-width: 76px;
+  min-height: 44px;
+  padding: 4px 8px;
+  color: #3a2400;
+  background: linear-gradient(180deg, #f7d070, var(--gold));
+  border: 2px solid var(--gold-dark);
+  border-radius: 3px;
+  cursor: pointer;
+}
+.shop-buy small { display: block; font-size: 11px; }
+.shop-price { display: flex; align-items: center; justify-content: center; gap: 4px; font-weight: 800; }
+.shop-buy:hover:not([aria-disabled='true']) { filter: brightness(1.06); }
+.shop-buy[aria-disabled='true'] { color: var(--muted); background: var(--paper-3); border-color: var(--edge-dark); cursor: not-allowed; }
+@media (max-width: 720px) {
+  .shop-body { grid-template-columns: minmax(0, 1fr); }
+  .shop-list { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* ── 部署階段 ─────────────────────────── */
 .deploy-list { display: flex; flex-direction: column; gap: 4px; }

@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import type { Skin } from '../src/render/skin';
+import { startNextRound } from '../src/core/turnOrder';
+import { shopPageHtml } from '../src/ui/shop';
+import { makeState, makeUnit } from './helpers';
+
+const skin: Skin = { ground: () => null, prop: () => null, texture: () => null, portrait: () => null, avatar: () => null, icon: () => '' };
+
+function setup(x: number, gold: number) {
+  const unit = makeUnit('A', { x, y: 0 }, { speed: 90, pAtk: 160 });
+  const state = makeState(['.......'], [unit, makeUnit('B', { x: 6, y: 0 })]);
+  unit.gold = gold;
+  startNextRound(state);
+  return { unit, html: () => shopPageHtml(state, unit, skin, '') };
+}
+const buyButton = (html: string, id: string) => new RegExp(`<button[^>]*data-buy="${id}"[^>]*>`).exec(html)?.[0] ?? '';
+
+describe('商店頁面', () => {
+  it('在部署區內：買得起的可以買、買不起的寫出還差多少，並列出買了之後的屬性', () => {
+    const { html } = setup(0, 120);
+    expect(buyButton(html(), 'mail')).not.toContain('aria-disabled');
+    expect(buyButton(html(), 'sword')).toContain('aria-disabled');
+    expect(html()).toContain('還差 30 金');
+    expect(html()).toContain('物攻 160 → <b>260</b>');
+  });
+
+  it('離開部署區只能瀏覽：列得出商品，但全部不能買賣', () => {
+    const { unit, html } = setup(3, 999);
+    unit.items = ['sword'];
+    expect(html()).toContain('須站在己方部署區內');
+    expect(buyButton(html(), 'mail')).toContain('aria-disabled');
+    expect(/<button[^>]*data-sell="0"[^>]*>/.exec(html())?.[0]).toContain('aria-disabled');
+  });
+
+  it('裝備欄滿了不能再買，仍可賣出', () => {
+    const { unit, html } = setup(0, 999);
+    unit.items = ['sword', 'sword', 'mail'];
+    expect(html()).toContain('裝備欄已滿');
+    expect(buyButton(html(), 'boots')).toContain('aria-disabled');
+    expect(/<button[^>]*data-sell="2"[^>]*>/.exec(html())?.[0]).not.toContain('aria-disabled');
+  });
+});
