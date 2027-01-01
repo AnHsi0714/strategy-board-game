@@ -34,6 +34,7 @@ import { basicAttackRange } from './core/combat';
 import { runDraftScreen, runMainMenu, runMapSelectScreen, runModeSelectScreen } from './ui/menus';
 import { applyUiImages } from './ui/theme';
 import { autoDeployPositions, quickRoster } from './core/draft';
+import { Rng } from './core/rng';
 import { isBreakable } from './core/terrain/terrain';
 import { canSeeUnit, perspectiveOf } from './core/vision';
 
@@ -66,6 +67,8 @@ const roster =
         templates.map((t) => t.id),
         allFieldSkills().map((f) => f.id),
         map.teamSize,
+        // 每次快速測試抽不同的角色，不然永遠只看得到清單前面那幾名
+        new Rng(Math.floor(Math.random() * 2 ** 32)),
       )
     : await runDraftScreen(document.body, {
         characters: templates,

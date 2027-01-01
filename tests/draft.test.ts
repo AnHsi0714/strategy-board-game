@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { autoDeployPositions, createDraft, quickRoster, currentStep, draftChoose, draftSequence, type DraftStep } from '../src/core/draft';
 import { executeCommand } from '../src/core/commands';
+import { Rng } from '../src/core/rng';
 import { startNextRound } from '../src/core/turnOrder';
 import { makeMap, makeState, makeUnit } from './helpers';
 
@@ -97,14 +98,31 @@ describe('部署階段', () => {
 });
 
 describe('快速測試陣容', () => {
-  it('雙方交替取角色不重複，隊長是各方第一名，戰場技能輪流配給', () => {
-    const roster = quickRoster(['c1', 'c2', 'c3', 'c4', 'c5'], ['heal', 'blink'], 2);
-    expect(roster.picks).toEqual({ A: ['c1', 'c3'], B: ['c2', 'c4'] });
-    expect(roster.leaders).toEqual({ A: 'c1', B: 'c2' });
-    expect(roster.fieldSkills).toEqual({ c1: 'heal', c2: 'blink', c3: 'heal', c4: 'blink' });
+  it('隨機抽角色、雙方不重複，隊長是各方第一名，每種戰場技能都配得到', () => {
+    const roster = quickRoster(POOL, ['heal', 'blink'], 2, new Rng(1));
+    const all = [...roster.picks.A, ...roster.picks.B];
+    expect(roster.picks.A).toHaveLength(2);
+    expect(roster.picks.B).toHaveLength(2);
+    expect(new Set(all).size).toBe(4);
+    expect(all.every((id) => POOL.includes(id))).toBe(true);
+    expect(roster.leaders).toEqual({ A: roster.picks.A[0], B: roster.picks.B[0] });
+    expect(Object.keys(roster.fieldSkills).sort()).toEqual([...all].sort());
+    expect(new Set(Object.values(roster.fieldSkills))).toEqual(new Set(['heal', 'blink']));
+  });
+
+  it('每次快速測試抽到的角色不同，多玩幾次每名角色都會上場', () => {
+    const seen = new Set<string>();
+    const lineups = new Set<string>();
+    for (let seed = 1; seed <= 30; seed++) {
+      const { picks } = quickRoster(POOL, ['heal'], 2, new Rng(seed));
+      [...picks.A, ...picks.B].forEach((id) => seen.add(id));
+      lineups.add([...picks.A, ...picks.B].join(','));
+    }
+    expect(seen).toEqual(new Set(POOL));
+    expect(lineups.size).toBeGreaterThan(1);
   });
 
   it('角色不夠雙方出戰人數時直接報錯', () => {
-    expect(() => quickRoster(['c1', 'c2', 'c3'], ['heal'], 2)).toThrow('角色不足');
+    expect(() => quickRoster(['c1', 'c2', 'c3'], ['heal'], 2, new Rng(1))).toThrow('角色不足');
   });
 });
