@@ -1,5 +1,5 @@
-// 開戰前的畫面：主選單 → 選遊玩模式 → 選地圖 → 選角。選角為 ban pick（公開進行，雙方都看得到），選完後雙方輪流在換手遮蔽下
-// 秘密指定隊長與每名角色配備的戰場技能。
+// 開戰前的畫面：主選單 →（對電腦時選陣營）→ 選遊玩模式 → 選地圖 → 選角。選角為 ban pick（公開進行，雙方都看得到），選完後雙方輪流在換手遮蔽下
+// 秘密指定隊長與每名角色配備的戰場技能；對電腦時電腦那一方自動完成，也不必換手。
 // 只負責介面；選角規則在 core/draft.ts。
 
 import type { UnitStats, PlayerId } from '../core/unit';
@@ -16,6 +16,8 @@ import type { Skin, UiImageId } from '../render/skin';
 import { mountTitleScene } from '../render/titleScene';
 import { icon, namedIcon } from './theme';
 import { version } from '../../package.json';
+import { aiDraftChoice, aiLoadout } from '../core/aiDraft';
+import type { Rng } from '../core/rng';
 
 type ModeId = GameState['modeId'];
 
@@ -30,8 +32,10 @@ function screen(root: HTMLElement, cls: string, html: string): HTMLElement {
   return el;
 }
 
-/** start：'quick'＝快速測試，跳過選角與部署，用來檢查地圖 */
-export function runMainMenu(root: HTMLElement, skin: Skin): Promise<'normal' | 'quick'> {
+/** 開局方式：'normal'＝兩人熱座，'ai'＝對電腦，'quick'＝快速測試（跳過選角與部署，用來檢查地圖） */
+export type StartKind = 'normal' | 'ai' | 'quick';
+
+export function runMainMenu(root: HTMLElement, skin: Skin): Promise<StartKind> {
   const title = '戰棋遊戲';
   const el = screen(
     root,
@@ -39,9 +43,10 @@ export function runMainMenu(root: HTMLElement, skin: Skin): Promise<'normal' | '
     `<canvas class="scene" aria-hidden="true"></canvas>
     <div class="main-menu">
       <h1 class="main-title" data-text="${title}">${title}</h1>
-      <p class="main-sub">熱座對戰：兩位玩家輪流使用同一台裝置，換手時畫面會遮蔽</p>
+      <p class="main-sub">熱座對戰：兩位玩家輪流使用同一台裝置，換手時畫面會遮蔽；也可以一個人對電腦</p>
       <div class="main-buttons">
         <button type="button" class="btn btn-gold btn-big" data-start="normal">開始對戰</button>
+        <button type="button" class="btn btn-big" data-start="ai">對電腦</button>
         <button type="button" class="btn" data-start="quick">快速測試（跳過選角與部署）</button>
       </div>
     </div>
@@ -53,7 +58,8 @@ export function runMainMenu(root: HTMLElement, skin: Skin): Promise<'normal' | '
       btn.addEventListener('click', () => {
         unmount();
         el.remove();
-        resolve(btn.dataset.start === 'quick' ? 'quick' : 'normal');
+        const start = btn.dataset.start;
+        resolve(start === 'quick' || start === 'ai' ? start : 'normal');
       });
     }
   });
@@ -82,6 +88,39 @@ function modeCards(c: GameConfig): { id: ModeId; name: string; lines: string[] }
       ],
     },
   ];
+}
+
+/** 對電腦：玩家選自己是哪一方（藍方在選角與同速時先手），另一方由電腦操作；quick＝隨機陣容、跳過選角與部署 */
+export function runSideSelectScreen(root: HTMLElement): Promise<{ side: PlayerId; quick: boolean }> {
+  const card = (side: PlayerId, lines: string[]) => `
+    <button type="button" class="card mode-card side-card team-${side}" data-side="${side}">
+      <span class="mode-art" style="background-image:var(--ui-flag${side})"></span>
+      <span class="card-title">${TEAM_NAMES[side]}</span>
+      ${lines.map((l) => `<span class="card-line">${l}</span>`).join('')}
+    </button>`;
+  const el = screen(
+    root,
+    'menu-screen',
+    `<header class="screen-head"><h1>選擇陣營<small>另一方由電腦操作</small></h1></header>
+     <div class="mode-grid">
+       ${card('A', ['選角時先禁用、先選角。', '完全同速時，單數輪先行動。'])}
+       ${card('B', ['選角時後手，但第二段禁用與選角先開始。', '完全同速時，偶數輪先行動。'])}
+     </div>
+     <label class="fog-toggle side-quick">
+       <input type="checkbox" class="sr-only" data-quick />
+       <span class="switch" aria-hidden="true"></span>
+       <span>快速開始：雙方隨機陣容，跳過選角與部署</span>
+     </label>`,
+  );
+  return new Promise((resolve) => {
+    el.addEventListener('click', (e) => {
+      const side = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-side]')?.dataset.side;
+      if (side !== 'A' && side !== 'B') return;
+      const quick = el.querySelector<HTMLInputElement>('[data-quick]')?.checked ?? false;
+      el.remove();
+      resolve({ side, quick });
+    });
+  });
 }
 
 /** 選角前先選遊玩模式（雙方共用同一畫面，公開進行） */
@@ -192,7 +231,12 @@ export interface DraftOptions {
   bansPerSide: number;
   handoff: Handoff;
   skin: Skin;
+  /** 對電腦時由電腦操作的一方：它的禁用、選角與秘密步驟自動完成，玩家這一方也不必換手遮蔽 */
+  ai?: { side: PlayerId; rng: Rng };
 }
+
+/** 電腦每一步之間的停頓，讓玩家看得到它禁用、選了誰 */
+const AI_DRAFT_DELAY_MS = 700;
 
 const raceNames = (c: DraftCharacter) => c.races.map((r) => raceDef(r)?.name ?? r).join('・');
 const avatar = (c: DraftCharacter, owner: PlayerId | 'neutral', skin: Skin) => unitPortrait(skin, owner, c.id, c.name.charAt(0));
@@ -300,7 +344,8 @@ export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<D
             : `<p class="draft-todo">請選擇${[selected ? '' : '隊長', allChosen ? '' : '每名角色的戰場技能'].filter(Boolean).join('與')}</p>`;
       } else if (step) {
         const verb = step.action === 'ban' ? '禁用' : '選擇';
-        banner = `<span class="team-${step.side}">${TEAM_NAMES[step.side]}</span>${verb}角色<small>第 ${draft.index + 1} / ${draft.steps.length} 步</small>`;
+        const aiTurn = opts.ai?.side === step.side;
+        banner = `<span class="team-${step.side}">${TEAM_NAMES[step.side]}${aiTurn ? '（電腦）' : ''}</span>${verb}角色${aiTurn ? '中…' : ''}<small>第 ${draft.index + 1} / ${draft.steps.length} 步</small>`;
         order = `<div class="draft-order">${draft.steps
           .map((s, i) => `<span class="draft-step team-${s.side}${i === draft.index ? ' now' : ''}${i < draft.index ? ' done' : ''}">${s.action === 'ban' ? '禁' : '選'}</span>`)
           .join('')}</div>`;
@@ -312,7 +357,8 @@ export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<D
             return cardHtml(c, cls, 'neutral', opts.skin);
           })
           .join('');
-        if (selected) confirm = `<button type="button" class="btn ${step.action === 'ban' ? 'btn-red' : 'btn-gold'} btn-big" data-confirm>${verb}${charOf(selected).name}</button>`;
+        if (selected && !aiTurn) confirm = `<button type="button" class="btn ${step.action === 'ban' ? 'btn-red' : 'btn-gold'} btn-big" data-confirm>${verb}${charOf(selected).name}</button>`;
+        if (aiTurn) scheduleAiChoice();
       } else {
         return;
       }
@@ -333,15 +379,58 @@ export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<D
       scroller()?.scrollTo(0, scroll);
     };
 
+    /** 一方的隊長與戰場技能定案：藍方定完換紅方，紅方定完選角結束 */
+    const finishLeader = (side: PlayerId, leader: string, choice: Record<string, string>) => {
+      Object.assign(fieldSkills, choice);
+      if (side === 'A') {
+        leaderA = leader;
+        askLeader('B');
+        return;
+      }
+      if (!leaderA) throw new Error('藍方尚未指定隊長');
+      el.remove();
+      resolve({ picks: draft.picks, leaders: { A: leaderA, B: leader }, fieldSkills });
+    };
+
     const askLeader = (side: PlayerId) => {
       leaderSide = null;
       selected = null;
       fieldChoice = {};
       el.innerHTML = '';
-      opts.handoff.show(side, '選角完成・秘密指定隊長與戰場技能', () => {
+      const ai = opts.ai;
+      if (ai?.side === side) {
+        const loadout = aiLoadout(draft.picks[side], (id) => charOf(id).leaderEffect !== undefined, opts.fieldSkills.map((f) => f.id), ai.rng);
+        finishLeader(side, loadout.leader, loadout.fieldSkills);
+        return;
+      }
+      const reveal = () => {
         leaderSide = side;
         render();
-      });
+      };
+      // 對電腦時只有一位玩家，不必遮住畫面換手
+      if (ai) reveal();
+      else opts.handoff.show(side, '選角完成・秘密指定隊長與戰場技能', reveal);
+    };
+
+    /** 電腦的禁用／選角：停頓一下再選，選完接著畫下一步 */
+    let aiTimer: number | null = null;
+    const scheduleAiChoice = () => {
+      const ai = opts.ai;
+      if (!ai || aiTimer !== null) return;
+      aiTimer = window.setTimeout(() => {
+        aiTimer = null;
+        const error = draftChoose(draft, aiDraftChoice(draft, ai.rng));
+        if (error) throw new Error(`電腦選角失敗：${error}`);
+        selected = null;
+        if (currentStep(draft)) render();
+        else askLeader('A');
+      }, AI_DRAFT_DELAY_MS);
+    };
+
+    /** 現在是不是電腦在禁用或選角（玩家只能看角色詳情，不能替它選） */
+    const aiChoosing = () => {
+      const step = currentStep(draft);
+      return leaderSide === null && !!step && opts.ai?.side === step.side;
     };
 
     el.addEventListener('click', (e) => {
@@ -357,18 +446,10 @@ export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<D
         render();
         return;
       }
-      if (!target.closest('[data-confirm]') || !selected) return;
+      if (!target.closest('[data-confirm]') || !selected || aiChoosing()) return;
       if (leaderSide) {
         if (!draft.picks[leaderSide].every((id) => fieldChoice[id])) return;
-        Object.assign(fieldSkills, fieldChoice);
-        if (leaderSide === 'A') {
-          leaderA = selected;
-          askLeader('B');
-          return;
-        }
-        if (!leaderA) throw new Error('藍方尚未指定隊長');
-        el.remove();
-        resolve({ picks: draft.picks, leaders: { A: leaderA, B: selected }, fieldSkills });
+        finishLeader(leaderSide, selected, fieldChoice);
         return;
       }
       const error = draftChoose(draft, selected);

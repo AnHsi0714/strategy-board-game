@@ -1,4 +1,4 @@
-// 組裝與遊戲主迴圈：載入示範地圖、選角後擺上雙方單位、串接輸入→指令→核心→渲染。
+// 組裝與遊戲主迴圈：載入示範地圖、選角後擺上雙方單位、串接輸入→指令→核心→渲染；對電腦時由 core/ai 替電腦那一方逐步下指令。
 // 這裡的控制器只組裝 Command 丟給 core/commands，不直接改動核心狀態。
 
 import { MAPS } from './data/maps/index';
@@ -31,7 +31,9 @@ import { fieldSkillText } from './ui/fieldSkillText';
 import { allFieldSkills, createFieldSkillState, fieldSkillBlockReason, fieldSkillDef } from './core/fieldSkills';
 import { config } from './data/config';
 import { basicAttackRange } from './core/combat';
-import { runDraftScreen, runMainMenu, runMapSelectScreen, runModeSelectScreen } from './ui/menus';
+import { runDraftScreen, runMainMenu, runMapSelectScreen, runModeSelectScreen, runSideSelectScreen } from './ui/menus';
+import { aiStep, beginAiTurn, createAiMemory, type AiTurn } from './core/ai';
+import { aiLoadout } from './core/aiDraft';
 import { applyUiImages } from './ui/theme';
 import { autoDeployPositions, quickRoster } from './core/draft';
 import { Rng } from './core/rng';
@@ -52,6 +54,12 @@ const skin = await loadSkin().catch((e: unknown) => {
 applyUiImages(skin);
 loading.remove();
 const startKind = await runMainMenu(document.body, skin);
+// 對電腦：玩家操作 humanSide，另一方（aiSide）由電腦操作；熱座時兩者皆為 null
+const sideChoice = startKind === 'ai' ? await runSideSelectScreen(document.body) : null;
+const humanSide: PlayerId | null = sideChoice?.side ?? null;
+/** 隨機陣容、跳過選角與部署：快速測試，或對電腦時選了快速開始 */
+const quickStart = startKind === 'quick' || !!sideChoice?.quick;
+const aiSide: PlayerId | null = humanSide ? (humanSide === 'A' ? 'B' : 'A') : null;
 let modeId: GameState['modeId'];
 let map: MapData | null = null;
 do {
@@ -62,7 +70,7 @@ const mode = gameModeOf(modeId);
 // 換手遮蔽在選角（秘密指定隊長）與對戰中共用
 const handoff = createHandoff(document.body);
 const roster =
-  startKind === 'quick'
+  quickStart
     ? quickRoster(
         templates.map((t) => t.id),
         allFieldSkills().map((f) => f.id),
@@ -77,7 +85,19 @@ const roster =
         bansPerSide: map.bansPerSide,
         handoff,
         skin,
+        ai: aiSide ? { side: aiSide, rng: new Rng(Math.floor(Math.random() * 2 ** 32)) } : undefined,
       });
+// 快速開始的戰場技能是隨機配的，電腦那一方改配它會用的，隊長也照它選角時的方式挑
+if (quickStart && aiSide) {
+  const loadout = aiLoadout(
+    roster.picks[aiSide],
+    (id) => templates.some((t) => t.id === id && t.leaderEffect !== undefined),
+    allFieldSkills().map((f) => f.id),
+    new Rng(Math.floor(Math.random() * 2 ** 32)),
+  );
+  roster.leaders[aiSide] = loadout.leader;
+  Object.assign(roster.fieldSkills, loadout.fieldSkills);
+}
 // 先依選角順序自動擺進部署區，部署階段再由雙方自由調整
 const units: Unit[] = [];
 const leaders: GameState['leaders'] = {};
@@ -110,14 +130,30 @@ fitView();
 new ResizeObserver(() => {
   fitView();
   // 棋盤區變小時（行動順序條第一次填入內容、轉動手機、收合 HUD）原本在畫面內的角色可能被切掉，把鏡頭帶回行動中的角色
-  const currentId = state.turnQueue.currentUnitId();
-  const current = currentId ? unitById(state, currentId) : undefined;
-  if (current) camera.centerOn(current.pos);
+  focusCurrent();
 }).observe(boardWrap);
 
+/** 把鏡頭帶到目前行動的角色；對電腦時，玩家看不見的電腦角色不帶過去，免得透露它的位置 */
+function focusCurrent(): void {
+  const currentId = state.turnQueue.currentUnitId();
+  const current = currentId ? unitById(state, currentId) : undefined;
+  if (!current) return;
+  if (humanSide && !state.config.debugFullVision && !canSeeUnit(state, humanSide, current)) return;
+  camera.centerOn(current.pos);
+}
+
 // 規則要在部署完才掛上：開局觸發、地形記憶與野怪都以部署後的位置為準
-if (startKind === 'normal') {
-  await runDeployPhase({ state, renderer, camera, canvas, handoff, panel: document.querySelector<HTMLElement>('#hud')!, skin });
+if (!quickStart) {
+  await runDeployPhase({
+    state,
+    renderer,
+    camera,
+    canvas,
+    handoff,
+    panel: document.querySelector<HTMLElement>('#hud')!,
+    skin,
+    onlySide: humanSide ?? undefined,
+  });
 }
 
 registerRules(state);
@@ -138,6 +174,7 @@ const view: ViewState = {
   placeTiles: null,
   deploySide: null,
   winner: null,
+  ...(humanSide ? { fixedViewer: humanSide } : {}),
 };
 let winner: Victory | null = null;
 
@@ -191,8 +228,9 @@ function syncTurnContext(): void {
     turnMove = unit ? moveBreakdown(unit, state) : null;
     ctx = state.turnQueue.resumeContext() ?? { movePointsLeft: turnMove?.points ?? 0 };
     // 大地圖上輪到的角色可能在畫面外
-    if (unit) camera.centerOn(unit.pos);
-    view.selectedUnitId = currentId;
+    focusCurrent();
+    // 電腦的角色不預先選取：選取中的行動者會顯示剩餘移動點等玩家不該知道的資訊
+    view.selectedUnitId = aiActing() ? null : currentId;
     view.reachable = null;
     cancelSkillTargeting();
   }
@@ -202,7 +240,7 @@ syncTurnContext();
 function refreshReachable(): void {
   const currentId = state.turnQueue.currentUnitId();
   view.placeTiles = null;
-  if (view.selectedUnitId === currentId && currentId) {
+  if (view.selectedUnitId === currentId && currentId && !aiActing()) {
     const unit = unitById(state, currentId)!;
     view.reachable = preventingStatus(unit, 'move') ? null : computeReachable(state, unit, ctx.movePointsLeft);
     if (unit.canRelocate && isPlayerUnit(unit)) {
@@ -230,10 +268,16 @@ function currentOwner(): PlayerId | null {
   return current ? playerOwner(current) : null;
 }
 
+/** 現在是不是電腦的角色在行動 */
+function aiActing(): boolean {
+  return aiSide !== null && currentOwner() === aiSide;
+}
+
 function checkHandoff(): void {
   const owner = currentOwner();
   if (!owner || winner) return;
-  if (state.config.debugFullVision) {
+  // 對電腦時只有一位玩家看畫面，不必換手
+  if (state.config.debugFullVision || aiSide) {
     lastViewer = owner;
     return;
   }
@@ -244,9 +288,9 @@ function checkHandoff(): void {
   });
 }
 
-/** 輸入是否該被忽略：換手遮蔽中或已分出勝負 */
+/** 輸入是否該被忽略：換手遮蔽中、已分出勝負，或電腦正在行動 */
 function inputLocked(): boolean {
-  return handoff.isOpen() || chooser.isOpen() || winner !== null;
+  return handoff.isOpen() || chooser.isOpen() || winner !== null || aiActing();
 }
 
 // ── 戰場技能 ──────────────────────────────────────
@@ -333,7 +377,9 @@ function startFieldSkill(): void {
  * 換手後才列出能發動的角色（配備「我的回合」、本輪還沒行動、還有次數），配備與否不會洩漏
  */
 function requestInterrupt(player: PlayerId): void {
-  if (inputLocked()) return;
+  // 電腦行動時也能插入，所以不看 inputLocked
+  if (handoff.isOpen() || chooser.isOpen() || winner !== null) return;
+  if (aiSide === player) return;
   const owner = currentOwner();
   if (!owner) return;
   cancelSkillTargeting();
@@ -344,7 +390,7 @@ function requestInterrupt(player: PlayerId): void {
       else afterCommand(); // 取消：若是對方回合中途插入的，交回目前行動方
     });
   };
-  if (player === owner || state.config.debugFullVision) {
+  if (player === owner || state.config.debugFullVision || aiSide) {
     open();
     return;
   }
@@ -551,6 +597,11 @@ attachInput(canvas, camera, {
       cancelSkillTargeting();
       return;
     }
+    // 電腦行動時按 Space 不等停頓，直接做下一步
+    if (key === ' ' && aiActing()) {
+      aiNextAt = 0;
+      return;
+    }
     if (key === ' ' && !winner) {
       const currentId = state.turnQueue.currentUnitId();
       if (currentId) executeCommand(state, { kind: 'endTurn', unitId: currentId }, ctx);
@@ -576,25 +627,58 @@ function buildPath(target: Pos): Pos[] | null {
 
 let lastTime = performance.now();
 
+// ── 電腦的回合 ────────────────────────────────────
+
+/** 電腦每一步之間的停頓（毫秒），讓玩家看得懂它做了什麼 */
+const AI_STEP_MS = 600;
+const aiMemory = createAiMemory();
+let aiTurn: AiTurn | null = null;
+let aiTurnRound = 0;
+let aiNextAt = 0;
+
+/** 輪到電腦時每隔一段時間下一道指令；等移動動畫播完、換手或選單關閉後才繼續 */
+function driveAi(now: number): void {
+  if (!aiActing() || winner || handoff.isOpen() || chooser.isOpen() || fx.busy() || now < aiNextAt) return;
+  const currentId = state.turnQueue.currentUnitId();
+  if (!currentId) return;
+  if (aiTurn?.unitId !== currentId || aiTurnRound !== state.round) {
+    // 新的回合先停一下，讓玩家看到輪到誰
+    aiTurn = beginAiTurn(currentId);
+    aiTurnRound = state.round;
+    aiNextAt = now + AI_STEP_MS;
+    return;
+  }
+  const cmd = aiStep(state, ctx, aiTurn, aiMemory);
+  // 電腦想不出指令卻還輪到它（不該發生）時直接結束回合，免得遊戲卡住
+  if (!cmd && state.turnQueue.currentUnitId() === currentId) executeCommand(state, { kind: 'endTurn', unitId: currentId }, ctx);
+  afterCommand();
+  if (cmd?.kind === 'move' && aiActing()) focusCurrent();
+  aiNextAt = now + AI_STEP_MS;
+}
+
 function frame(now: number): void {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
   fx.update(dt);
+  driveAi(now);
   refreshSkillArea();
   const actor = ctxUnitId ? unitById(state, ctxUnitId) : undefined;
   view.canAttack = !winner && !!actor && !attackBlockReason(actor);
   view.winner = winner;
   renderer.render(state, view);
   const inspected = view.selectedUnitId ? unitById(state, view.selectedUnitId) : undefined;
+  const ownTurn = view.selectedUnitId === ctxUnitId && !aiActing();
   hud.update(state, {
     selectedUnitId: inspected && isAlive(inspected) ? inspected.id : null,
-    movePointsLeft: view.selectedUnitId === ctxUnitId ? ctx.movePointsLeft : null,
-    moveInfo: view.selectedUnitId === ctxUnitId ? turnMove : null,
+    movePointsLeft: ownTurn ? ctx.movePointsLeft : null,
+    moveInfo: ownTurn ? turnMove : null,
     pendingSkillId,
     pendingField: pendingField !== null,
-    canAct: !winner && view.selectedUnitId === ctxUnitId,
+    canAct: !winner && ownTurn,
     hoverPos: view.hover,
     winner,
+    aiSide,
+    viewer: humanSide,
   });
   requestAnimationFrame(frame);
 }

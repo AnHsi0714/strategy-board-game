@@ -25,6 +25,8 @@ export interface DeployOptions {
   /** 部署面板放在這裡（對戰開始後由 HUD 取代） */
   panel: HTMLElement;
   skin: Skin;
+  /** 對電腦時只有玩家這一方要部署（電腦照自動擺好的位置），也不必換手遮蔽 */
+  onlySide?: PlayerId;
 }
 
 export function runDeployPhase(opts: DeployOptions): Promise<void> {
@@ -100,7 +102,7 @@ export function runDeployPhase(opts: DeployOptions): Promise<void> {
       view.deploySide = null;
       view.placeTiles = null;
       select(null);
-      opts.handoff.show(side, '部署階段・在己方部署區擺放角色', () => {
+      const reveal = () => {
         view.deploySide = side;
         const zone = state.map.deployZones[side];
         // 大地圖上部署區可能在畫面外，先把鏡頭帶過去
@@ -111,12 +113,14 @@ export function runDeployPhase(opts: DeployOptions): Promise<void> {
         const tiles = zone.filter((p) => canDeployOn(state.map, side, p));
         view.placeTiles = new Set(tiles.map(posKey));
         renderPanel();
-      });
+      };
+      if (opts.onlySide) reveal();
+      else opts.handoff.show(side, '部署階段・在己方部署區擺放角色', reveal);
     };
 
     const finish = () => {
       if (!view.deploySide || opts.handoff.isOpen()) return;
-      if (view.deploySide === 'A') {
+      if (view.deploySide === 'A' && !opts.onlySide) {
         begin('B');
         return;
       }
@@ -152,7 +156,7 @@ export function runDeployPhase(opts: DeployOptions): Promise<void> {
       },
     });
 
-    begin('A');
+    begin(opts.onlySide ?? 'A');
     requestAnimationFrame(frame);
   });
 }

@@ -40,4 +40,14 @@ describe('HUD 戰場技能面板跟著點選的單位', () => {
     expect(allyHtml).not.toContain('data-field');
     expect(fieldPanelHtml(state, actor, actor, false, skin)).toContain('data-field');
   });
+
+  it('對電腦時電腦的角色在行動：不透露它的配備，只列玩家這一方的「插入我的回合」', () => {
+    const { state, actor } = setup();
+    // actor（A 方）由電腦操作，玩家是 B 方
+    const html = fieldPanelHtml(state, actor, undefined, false, skin, { viewer: 'B', interruptSides: ['B'] });
+    expect(html).not.toContain('治癒');
+    expect(html).not.toContain('data-field');
+    expect(html).toContain('data-interrupt="B"');
+    expect(html).not.toContain('data-interrupt="A"');
+  });
 });

@@ -14,7 +14,7 @@ import { isStealthed, raceCombosOf } from '../core/skills/traits';
 import { terrainDef, isPipe, isWater, pipeOpenings, sealsToCeiling, standHeight } from '../core/terrain/terrain';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isAquatic } from '../core/terrain/water';
-import { perspectiveOf } from '../core/vision';
+import { canSeeUnit, perspectiveOf } from '../core/vision';
 import { fortressAt, wallAt } from '../core/fortress';
 import { type FieldSkillState, fieldSkillBlockReason, fieldSkillCooldown, fieldSkillDef } from '../core/fieldSkills';
 import { fieldSkillText } from './fieldSkillText';
@@ -61,6 +61,10 @@ export interface HudFrame {
   /** 滑鼠所在格（顯示地形資訊） */
   hoverPos: Pos | null;
   winner: Victory | null;
+  /** 對電腦時由電腦操作的一方；null＝熱座 */
+  aiSide: PlayerId | null;
+  /** 對電腦時看畫面的玩家（電腦行動時 HUD 仍以這一方的視角顯示）；null＝目前行動方（熱座） */
+  viewer: PlayerId | null;
 }
 
 export interface Hud {
@@ -278,14 +282,29 @@ function tipHtml(name: string, meta: string, body: string, blocked?: string | nu
  * 己方其他角色只顯示配備；點到野怪、沒配備的角色與敵方（配備對另一方保密，計畫書 3.6）時沒東西可顯示，回傳空字串整個面板不列。
  * 看行動中的角色（含沒點選時）一定有雙方的「插入我的回合」按鈕（另一方按下後先換手，配備與否不洩漏）
  */
-export function fieldPanelHtml(state: GameState, current: Unit, selected: Unit | undefined, pending: boolean, skin: Skin): string {
-  const interrupt = `<div class="interrupt-row">${(['A', 'B'] satisfies PlayerId[])
+/**
+ * 戰場技能面板。viewer：看畫面的一方（省略＝目前行動方，熱座），只列這一方角色的配備；
+ * interruptSides：列出哪幾方的「插入我的回合」按鈕（對電腦時只有玩家這一方）
+ */
+export function fieldPanelHtml(
+  state: GameState,
+  current: Unit,
+  selected: Unit | undefined,
+  pending: boolean,
+  skin: Skin,
+  opts: { viewer?: PlayerId; interruptSides?: PlayerId[] } = {},
+): string {
+  const sides = opts.interruptSides ?? (['A', 'B'] satisfies PlayerId[]);
+  const note = sides.length > 1 ? '任一方隨時可按，按下後先換手' : '隨時可按，電腦行動時也可以';
+  const interrupt = `<div class="interrupt-row">${sides
     .map((p) => `<button type="button" class="btn" data-interrupt="${p}" aria-describedby="tip-interrupt">${TEAM_NAMES[p]}：我的回合</button>`)
-    .join('')}</div>${tipSource('tip-interrupt', tipBody('插入「我的回合」', '任一方隨時可按，按下後先換手', fieldSkillText(state.config, 'interrupt')))}`;
+    .join('')}</div>${tipSource('tip-interrupt', tipBody('插入「我的回合」', note, fieldSkillText(state.config, 'interrupt')))}`;
+  const viewer = opts.viewer ?? current.owner;
   const subject = selected ?? current;
-  const acting = subject.id === current.id;
-  const fs = subject.owner === current.owner ? subject.fieldSkill : undefined;
-  if (!fs) return acting ? interrupt : '';
+  const lookingAtCurrent = subject.id === current.id;
+  const acting = lookingAtCurrent && current.owner === viewer;
+  const fs = subject.owner === viewer ? subject.fieldSkill : undefined;
+  if (!fs) return lookingAtCurrent ? interrupt : '';
   const def = fieldSkillDef(fs.id);
   const blocked = acting ? fieldSkillBlockReason(state, subject) : fs.id === 'interrupt' ? '用下方的「我的回合」按鈕發動' : '輪到它行動時才能發動';
   const limit = fieldSkillLimitText(state, fs);
@@ -518,22 +537,27 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
       changed = false;
       const currentId = state.turnQueue.currentUnitId();
       const current = currentId ? unitById(state, currentId) : undefined;
+      const aiActing = !!current && frame.aiSide !== null && current.owner === frame.aiSide;
+      // 電腦的角色在迷霧中行動時不寫名字，免得透露是誰、在哪
+      const actorName = (u: Unit) =>
+        aiActing && frame.viewer && !state.config.debugFullVision && !canSeeUnit(state, frame.viewer, u) ? '行動中' : u.name;
       const roundHtml = frame.winner
         ? frame.winner.winner === 'draw'
           ? '<span class="winner">平手！</span>'
           : `<span class="winner team-${frame.winner.winner}">${TEAM_NAMES[frame.winner.winner]}獲勝！</span>`
         : current
-          ? `<span class="team-badge team-${current.owner}">${TEAM_NAMES[current.owner]}・${current.name}</span>`
+          ? `<span class="team-badge team-${current.owner}">${TEAM_NAMES[current.owner]}${aiActing ? '（電腦）' : ''}・${actorName(current)}</span>`
           : '';
       setHtml(roundEl, 'round', roundHtml);
-      endBtn.disabled = !!frame.winner;
-      shopBtn.disabled = !!frame.winner;
+      endBtn.disabled = !!frame.winner || aiActing;
+      shopBtn.disabled = !!frame.winner || aiActing;
       const selected = frame.selectedUnitId ? unitById(state, frame.selectedUnitId) : undefined;
-      setPanel(fieldEl, 'field', current && !frame.winner ? fieldPanelHtml(state, current, selected, frame.pendingField, skin) : '');
+      const fieldOpts = frame.viewer ? { viewer: frame.viewer, interruptSides: [frame.viewer] } : {};
+      setPanel(fieldEl, 'field', current && !frame.winner ? fieldPanelHtml(state, current, selected, frame.pendingField, skin, fieldOpts) : '');
 
       // 頂部行動順序條：已行動（淡化）→ 目前 → 未行動（依目前速度即時排序）。
-      // 迷霧開啟時以目前行動方的視角只列我方，避免熱座時洩漏敵方速度與順位。
-      const viewer = current ? playerOwner(current) : undefined;
+      // 迷霧開啟時以目前行動方（對電腦時是玩家）的視角只列我方，避免洩漏敵方速度與順位。
+      const viewer = frame.viewer ?? (current ? playerOwner(current) : undefined);
       const hideEnemies = !state.config.debugFullVision && !frame.winner && viewer !== undefined;
       setHtml(modeEl, 'mode', modeStatusHtml(state, hideEnemies && viewer !== undefined ? viewer : null));
       const toUnits = (ids: string[]) =>

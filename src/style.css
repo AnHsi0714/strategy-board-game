@@ -555,6 +555,7 @@ button.icon-tile:active:not([aria-disabled='true']) { transform: translateY(var(
 /* 內容比畫面矮時上下置中，比畫面高時從頂端開始捲動 */
 .mode-grid, .map-grid { margin: auto; padding: 4px; }
 .mode-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 24px; }
+.side-quick { justify-content: center; margin: 16px auto 0; }
 .mode-card { display: flex; flex-direction: column; gap: 6px; width: 360px; max-width: 100%; padding: 20px; }
 .mode-art { align-self: center; width: 96px; height: 96px; margin-bottom: 6px; background: none center / 96px no-repeat; }
 .card-title { font-size: 24px; line-height: 30px; color: var(--title); }

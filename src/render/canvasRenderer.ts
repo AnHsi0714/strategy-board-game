@@ -53,6 +53,8 @@ export interface ViewState {
   /** 部署階段正在擺放的一方：以該方視角繪製，只畫該方的角色；null＝對戰中 */
   deploySide: PlayerId | null;
   winner: Victory | null;
+  /** 對電腦時固定以玩家這一方的視角繪製（電腦行動時也一樣）；省略＝以目前行動方的視角（熱座） */
+  fixedViewer?: PlayerId;
 }
 
 /** 桌遊風的棋盤：地形板之間的縫（地圖像素寬）、縫的顏色、地形板側面的木頭色 */
@@ -257,11 +259,12 @@ export class CanvasRenderer {
     const s = this.fx.shake * 6;
     this.shake = s > 0 ? { x: (Math.random() - 0.5) * s, y: (Math.random() - 0.5) * s } : { x: 0, y: 0 };
 
-    // 迷霧：以目前行動方的視角顯示（熱座換手後畫面只屬於該玩家）；
+    // 迷霧：以目前行動方的視角顯示（熱座換手後畫面只屬於該玩家；對電腦時固定是玩家這一方）；
     // 除錯全視野或分出勝負時全圖可見
     const currentId = state.turnQueue.currentUnitId();
     const current = currentId ? unitById(state, currentId) : undefined;
-    const viewer = view.deploySide ?? (!state.config.debugFullVision && !view.winner && current ? playerOwner(current) : null);
+    const onScreen = view.fixedViewer ?? (current ? playerOwner(current) : null);
+    const viewer = view.deploySide ?? (!state.config.debugFullVision && !view.winner ? onScreen : null);
     const perspective = viewer ? perspectiveOf(state, viewer) : null;
     const visible = perspective?.visible ?? null;
     const explored = viewer ? state.explored[viewer] : null;
@@ -478,11 +481,11 @@ export class CanvasRenderer {
     });
 
     // ── 弱點方位（敵方棋子所在格的邊緣） ──
-    if (current) {
+    if (onScreen) {
       const weak = new Map<string, Dir[]>();
       for (const u of aliveUnits(state)) {
-        if (u.owner === current.owner || !seesUnit(perspective, u)) continue;
-        const dirs = weakSidesKnown(state, playerOwner(current), u);
+        if (u.owner === onScreen || !seesUnit(perspective, u)) continue;
+        const dirs = weakSidesKnown(state, onScreen, u);
         if (dirs.length) weak.set(posKey(u.pos), dirs);
       }
       if (weak.size > 0) {
