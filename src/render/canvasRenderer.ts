@@ -21,7 +21,7 @@ import { statusDef } from '../core/skills/defs';
 import { isStealthed } from '../core/skills/traits';
 import { type Camera, type Matrix, TS } from './camera';
 import type { FxLayer } from './animations';
-import { bridgeDeck, bridgeShadow, bridgeWater, drawBridgeBoards, drawTerrainBase, hash2, type BridgeDeck } from './terrainArt';
+import { bridgeDeck, bridgeShadow, bridgeWater, drawBridgeBoards, drawFogTint, drawTerrainBase, hash2, type BridgeDeck } from './terrainArt';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isBreakable, isPipe, isWater, pipeOpeningsAt, terrainDef, tileHeight } from '../core/terrain/terrain';
 import type { Victory } from '../core/modes/mode';
@@ -210,6 +210,7 @@ export class CanvasRenderer {
     if (img) ctx.drawImage(img, sx, sy, ts, ts);
     else drawTerrainBase(ctx, groundTile, x, y, ts, sx, sy, groundNb);
     if (isBridge) bridgeShadow(ctx, bridgeDeck(nb), sx, sy, ts);
+    if (tile.fog) drawFogTint(ctx, ts, sx, sy);
   }
 
   /** 橫越渠道的管子：兩側都是水時底下畫成那種水，渠道才不會被一條水泥切斷 */

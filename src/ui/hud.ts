@@ -96,11 +96,12 @@ function heightText(state: GameState, tile: TileState): string {
   return sealsToCeiling(state, tile) ? '高度 ∞' : `高度 ${standHeight(tile)}`;
 }
 
-/** 格子資訊描述，例如「平地　三級北風」「雪地（2 級）」「障礙物（生命 50）」 */
+/** 格子資訊描述，例如「平地　三級北風」「雪地（2 級）」「障礙物（生命 50）」「水　有霧（擋住後方視線）」 */
 
 export function describeTile(state: GameState, pos: Pos, view: TileView = {}): string {
   const tile = view.memory ?? tileAt(state, pos);
   const parts: string[] = [terrainDef(tile.terrainId).name];
+  if (tile.fog) parts.push('有霧（擋住後方視線）');
   if (tile.fortress) parts.push(`${TEAM_NAMES[tile.fortress.owner]}堡壘${tile.fortress.wall ? '城牆' : ''}`);
   parts.push(heightText(state, tile));
   // 管道走向由地圖固定的相鄰管道決定，記憶中的格子也照樣顯示
@@ -551,8 +552,8 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
         const perspective = hideEnemies && viewer !== undefined ? perspectiveOf(state, viewer) : null;
         const memory = perspective && !perspective.visible.has(key) ? rememberedTile(perspective.memory, key) : undefined;
         const tileView: TileView = { perspective, memory };
-        const terrainId = (memory ?? tileAt(state, frame.hoverPos)).terrainId;
-        tileHtml = `<img class="legend-swatch" src="${terrainThumb(terrainId)}" alt="" />
+        const shown = memory ?? tileAt(state, frame.hoverPos);
+        tileHtml = `<img class="legend-swatch" src="${terrainThumb(shown.terrainId, shown.fog)}" alt="" />
            <span class="coord">${frame.hoverPos.x},${frame.hoverPos.y}</span>${describeTile(state, frame.hoverPos, tileView)}`;
       }
       setHtml(tileEl, 'tile', tileHtml);

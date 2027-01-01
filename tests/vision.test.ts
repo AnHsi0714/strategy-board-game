@@ -7,6 +7,7 @@ import { computeReachable } from '../src/core/movement';
 import { effectiveWindAt } from '../src/core/terrain/wind';
 import { transformTerrain } from '../src/core/terrain/terrain';
 import type { Pos } from '../src/core/grid';
+import { describeTile } from '../src/ui/hud';
 import { makeState, makeUnit } from './helpers';
 
 const seen = (set: Set<string>, x: number, y: number) => set.has(posKey({ x, y }));
@@ -32,6 +33,26 @@ describe('M6 shadowcasting 視野', () => {
     expect(seen(v, 4, 2)).toBe(false);
     expect(seen(v, 5, 3)).toBe(false); // 遠處的扇形盲區比靠近霧的地方寬
     expect(seen(v, 2, 3)).toBe(true);
+  });
+
+  it('霧疊在水上：照樣擋住後方視線，底下仍是水，不適水的角色走不進去；格子資訊同時寫出水與霧', () => {
+    const u = makeUnit('A', { x: 0, y: 0 }, { vision: 6 });
+    const state = makeState(['.F...'], [u]);
+    const v = visibleTiles(state, u);
+    expect(seen(v, 1, 0)).toBe(true);
+    expect(seen(v, 2, 0)).toBe(false);
+    expect(computeReachable(state, u).has('1,0')).toBe(false);
+    const info = describeTile(state, { x: 1, y: 0 });
+    expect(info).toContain('水');
+    expect(info).toContain('有霧');
+  });
+
+  it('水上的霧在水結冰後還在', () => {
+    const u = makeUnit('A', { x: 0, y: 0 }, { vision: 6 });
+    const state = makeState(['.F...'], [u]);
+    expect(transformTerrain(state, { x: 1, y: 0 }, 'freeze')).toBe(true);
+    expect(state.map.tiles[0][1]).toMatchObject({ terrainId: 'ice', fog: true });
+    expect(seen(visibleTiles(state, u), 2, 0)).toBe(false);
   });
 
   it('視野半徑採曼哈頓距離（菱形）', () => {

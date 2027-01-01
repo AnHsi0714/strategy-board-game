@@ -18,7 +18,7 @@ export interface TerrainDef {
   /** 進入此格的基礎移動成本（未含風／水流方向修正） */
   moveCost: number;
   blocksMove: boolean;
-  /** 視野遮蔽：障礙物與霧格為不透明體（計畫書 3.7） */
+  /** 視野遮蔽：障礙物、管道為不透明體（霧另記在 TileState.fog，計畫書 3.7） */
   blocksVision: boolean;
   /** 可被攻擊破壞的地形（岩石、鐵柵欄）的初始生命；地圖檔的 obstacleHp 可覆寫岩石的 */
   hp?: number;
@@ -114,7 +114,7 @@ export function blocksVision(state: GameState, pos: Pos, viewerHeight = 0, pierc
   const tile = tileAt(state, pos);
   const def = terrainDef(tile.terrainId);
   const seenOver = def.topHeight !== undefined && !sealsToCeiling(state, tile) && viewerHeight >= tileHeight(tile) + def.topHeight;
-  const blocks = (def.blocksVision && !seenOver) || tileHeight(tile) >= viewerHeight + 2;
+  const blocks = tile.fog === true || (def.blocksVision && !seenOver) || tileHeight(tile) >= viewerHeight + 2;
   if (!piercing) return blocks;
   return blocks && (def.tags?.includes('wall') === true || tile.fortress?.wall === true);
 }

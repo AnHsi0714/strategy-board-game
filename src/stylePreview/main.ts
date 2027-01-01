@@ -2,6 +2,7 @@
 // 獨立於遊戲本體，只讀地圖與地形資料，不建立遊戲狀態。
 
 import { MAPS } from '../data/maps';
+import { legendTile } from '../core/state';
 import terrains from '../data/terrains.json';
 import units from '../data/units.json';
 import { type Rot, type V, TH, TW, fromView, project, toView, unproject, viewDims } from './iso';
@@ -65,9 +66,10 @@ function loadMap(): void {
   H = m.height;
   grid = m.rows.map((row, y) =>
     [...row].map((ch, x) => {
-      const tid = m.legend[ch];
-      if (!tid) throw new Error(`地圖「${m.name}」(${x},${y}) 的字元「${ch}」不在圖例裡`);
-      return tid;
+      if (m.legend[ch] === undefined) throw new Error(`地圖「${m.name}」(${x},${y}) 的字元「${ch}」不在圖例裡`);
+      const { terrainId, fog } = legendTile(m, ch);
+      // 這頁的各風格把霧當成一種地形畫，霧中的格子沿用那套畫法
+      return fog ? 'fog' : terrainId;
     }),
   );
   pieces = [];

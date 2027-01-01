@@ -3,7 +3,7 @@
   "description": "10 打 10 的大型面對面戰場（各佔地圖 1/6）。大河只有三座橋與一處冰面可渡，兩岸有樹林、丘陵與廢墟。",
   "width": 30,
   "height": 20,
-  "legend": { ".": "plain", "#": "obstacle", "~": "water", "*": "ice", "s": "snow", "f": "fog", "E": "station", "=": "bridge" },
+  "legend": { ".": "plain", "#": "obstacle", "~": "water", "*": "ice", "s": "snow", "f": { "terrain": "plain", "fog": true }, "E": "station", "=": "bridge" },
   "rows": [
     "..........E...~~..............",
     "............#.~~.........ssss.",

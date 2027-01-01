@@ -3,7 +3,7 @@
   "description": "2V2：每方兩位玩家各帶 5 人，從對角的兩個角落出發（左上＋右下 對 右上＋左下）。十字河道把地圖切成四塊，中央是高起的廣場。",
   "width": 24,
   "height": 24,
-  "legend": { ".": "plain", "#": "obstacle", "~": "water", "*": "ice", "s": "snow", "f": "fog", "E": "station", "=": "bridge" },
+  "legend": { ".": "plain", "#": "obstacle", "~": "water", "*": "ice", "s": "snow", "f": { "terrain": "plain", "fog": true }, "E": "station", "=": "bridge" },
   "rows": [
     "...........~~...........",
     "......ss...~~...*.......",

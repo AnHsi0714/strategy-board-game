@@ -205,21 +205,20 @@ export function drawPixelTerrainAnim(
       if (tile.flow) flowArrows(p, tile.flow.dir, t, 'rgba(232,240,180,0.95)', 'rgba(20,28,8,0.55)');
       break;
     }
-    case 'fog': {
-      // 飄動的霧團：兩層橢圓疊出濃淡
-      for (let i = 0; i < 4; i++) {
-        const ph = hash2(x, y, i + 30) * Math.PI * 2;
-        const fx = Math.round(T * 0.5 + Math.sin(t * 0.35 + ph) * T * 0.35);
-        const fy = Math.round(T * (0.2 + i * 0.22) + Math.cos(t * 0.25 + ph) * T * 0.08);
-        const r = T * (0.28 + hash2(x, y, i + 40) * 0.18);
-        blob(p, fx, fy, r, r * 0.6, 'rgba(225,230,238,0.16)');
-        blob(p, fx, fy, r * 0.6, r * 0.36, 'rgba(225,230,238,0.2)');
-      }
-      break;
-    }
     case 'station':
       station(p, tile, x, y, t);
       break;
+  }
+  if (tile.fog) {
+    // 飄動的霧團：兩層橢圓疊出濃淡；疊在底下地形的動態之上
+    for (let i = 0; i < 4; i++) {
+      const ph = hash2(x, y, i + 30) * Math.PI * 2;
+      const fx = Math.round(T * 0.5 + Math.sin(t * 0.35 + ph) * T * 0.35);
+      const fy = Math.round(T * (0.2 + i * 0.22) + Math.cos(t * 0.25 + ph) * T * 0.08);
+      const r = T * (0.28 + hash2(x, y, i + 40) * 0.18);
+      blob(p, fx, fy, r, r * 0.6, 'rgba(225,230,238,0.16)');
+      blob(p, fx, fy, r * 0.6, r * 0.36, 'rgba(225,230,238,0.2)');
+    }
   }
   if (tile.wind) windStreaks(p, x, y, tile.wind.dir, windLevel ?? tile.wind.level, t);
 }

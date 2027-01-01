@@ -3,7 +3,7 @@
   "description": "小型面對面地圖，每方 3 人。中央水窪與霧氣遮蔽視線，適合快速對戰。",
   "width": 10,
   "height": 8,
-  "legend": { ".": "plain", "#": "obstacle", "~": "water", "*": "ice", "s": "snow", "f": "fog" },
+  "legend": { ".": "plain", "#": "obstacle", "~": "water", "*": "ice", "s": "snow", "f": { "terrain": "plain", "fog": true } },
   "rows": [
     "...#......",
     "...#..ss..",

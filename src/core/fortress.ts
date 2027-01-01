@@ -107,8 +107,8 @@ export function buildFortress(state: GameState, caster: Unit, def: BuildFortress
       if (!inBounds(p, width, height) || d > def.radius) continue;
       const tile = tileAt(state, p);
       const wall = d === def.radius;
-      // 風屬於天候而非地形，保留
-      state.map.tiles[y][x] = { terrainId: 'plain', wind: tile.wind, height: wall ? 2 : 1, fortress: { id: f.id, owner: f.owner, wall } };
+      // 風與霧屬於天候而非地形，保留
+      state.map.tiles[y][x] = { terrainId: 'plain', wind: tile.wind, fog: tile.fog, height: wall ? 2 : 1, fortress: { id: f.id, owner: f.owner, wall } };
       f.tiles.push(p);
       if (wall) f.walls.push({ pos: p, hp: def.wallHp, pShield: 0, mShield: 0 });
     }

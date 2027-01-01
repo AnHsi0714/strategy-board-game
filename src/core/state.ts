@@ -29,6 +29,8 @@ export interface TileState {
   height?: 0 | 1 | 2;
   /** 屬於某座堡壘（見 fortress.ts）；wall＝外圈城牆 */
   fortress?: { id: string; owner: PlayerId; wall: boolean };
+  /** 籠罩著霧：疊在地形上的一層，不改變底下地形的規則，只擋住後方視線（見 terrain.blocksVision） */
+  fog?: boolean;
 }
 
 export interface MapData {
@@ -56,7 +58,8 @@ export interface RawMapJson {
   description?: string;
   width: number;
   height: number;
-  legend: Record<string, string>; // 字元 → terrainId
+  /** 字元 → terrainId；要疊霧時寫成 { terrain, fog: true }，例如霧中的河 */
+  legend: Record<string, LegendEntry>;
   rows: string[];
   /** 可以是多個矩形：對角部署的三角形區域用階梯狀矩形拼，2V2 一方的兩個對角各一塊 */
   deployZones: Record<'A' | 'B', Rect | Rect[]>;
@@ -83,6 +86,15 @@ export interface RawMapJson {
 
 type Rect = { x: number; y: number; w: number; h: number };
 
+export type LegendEntry = string | { terrain: string; fog?: boolean };
+
+/** 圖例字元代表的地形與是否有霧；字元不在圖例裡時報錯 */
+export function legendTile(raw: RawMapJson, ch: string): { terrainId: string; fog: boolean } {
+  const entry = raw.legend[ch];
+  if (entry === undefined) throw new Error(`地圖字元未定義於 legend：'${ch}'`);
+  return typeof entry === 'string' ? { terrainId: entry, fog: false } : { terrainId: entry.terrain, fog: entry.fog === true };
+}
+
 function eachInRect(r: Rect, fn: (x: number, y: number) => void): void {
   for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) fn(x, y);
 }
@@ -93,9 +105,9 @@ export function loadMap(raw: RawMapJson): MapData {
   }
   const tiles: TileState[][] = raw.rows.map((row) =>
     [...row].map((ch) => {
-      const terrainId = raw.legend[ch];
-      if (!terrainId) throw new Error(`地圖字元未定義於 legend：'${ch}'`);
+      const { terrainId, fog } = legendTile(raw, ch);
       const tile: TileState = { terrainId };
+      if (fog) tile.fog = true;
       const def = terrainDef(terrainId);
       if (def.breaksTo !== undefined) tile.obstacleHp = (terrainId === 'obstacle' ? raw.obstacleHp : undefined) ?? def.hp;
       if (terrainId === 'snow') tile.snowLevel = 1;

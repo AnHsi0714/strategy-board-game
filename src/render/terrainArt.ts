@@ -37,7 +37,6 @@ export const TERRAIN_BASE_COLORS: Record<string, string> = {
   water: '#2a6a9a',
   ice: '#bfe6f2',
   snow: '#e6edf2',
-  fog: '#7d8790',
   station: '#5e6670',
   concrete: '#4d5153',
   brickWall: '#6e3f2e',
@@ -369,8 +368,8 @@ function station(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number
   ctx.stroke();
 }
 
-function fogBase(ctx: CanvasRenderingContext2D, x: number, y: number, ts: number, px: number, py: number) {
-  grass(ctx, x, y, ts, px, py);
+/** 霧疊在地形上的灰白底色（飄動的霧團在 pixelAnim） */
+export function drawFogTint(ctx: CanvasRenderingContext2D, ts: number, px: number, py: number): void {
   ctx.fillStyle = 'rgba(150,160,172,0.5)';
   ctx.fillRect(px, py, ts, ts);
 }
@@ -402,9 +401,6 @@ export function drawTerrainBase(
       break;
     case 'snow':
       snow(ctx, x, y, ts, px, py, tile.snowLevel ?? 1);
-      break;
-    case 'fog':
-      fogBase(ctx, x, y, ts, px, py);
       break;
     case 'station':
       station(ctx, x, y, ts, px, py);

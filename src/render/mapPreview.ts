@@ -3,7 +3,7 @@
 import type { MapData, TileState } from '../core/state';
 import type { PlayerId } from '../core/unit';
 import { drawPixelTerrainAnim } from './pixelAnim';
-import { drawTerrainBase } from './terrainArt';
+import { drawFogTint, drawTerrainBase } from './terrainArt';
 import { TEAM_PALETTES } from './unitArt';
 
 /** ts＝一格的邊長（像素） */
@@ -15,6 +15,7 @@ export function mapPreview(map: MapData, ts: number): string {
   for (let y = 0; y < map.height; y++) {
     for (let x = 0; x < map.width; x++) {
       drawTerrainBase(ctx, map.tiles[y][x], x, y, ts, x * ts, y * ts, (dx, dy) => map.tiles[y + dy]?.[x + dx]);
+      if (map.tiles[y][x].fog) drawFogTint(ctx, ts, x * ts, y * ts);
     }
   }
   for (const side of ['A', 'B'] satisfies PlayerId[]) {
@@ -55,8 +56,8 @@ export function mapPreview(map: MapData, ts: number): string {
 
 const thumbCache = new Map<string, string>();
 
-export function terrainThumb(terrainId: string, size = 18): string {
-  const key = `${terrainId}@${size}`;
+export function terrainThumb(terrainId: string, fog = false, size = 18): string {
+  const key = `${terrainId}${fog ? '+fog' : ''}@${size}`;
   const hit = thumbCache.get(key);
   if (hit) return hit;
   const scale = 3; // 以較大尺寸繪製後縮小，細節較清楚
@@ -64,8 +65,9 @@ export function terrainThumb(terrainId: string, size = 18): string {
   c.width = c.height = size * scale;
   const ctx = c.getContext('2d')!;
   const ts = size * scale;
-  const tile: TileState = { terrainId, obstacleHp: undefined };
+  const tile: TileState = { terrainId, obstacleHp: undefined, fog };
   drawTerrainBase(ctx, tile, 3, 5, ts, 0, 0, () => undefined);
+  if (fog) drawFogTint(ctx, ts, 0, 0);
   drawPixelTerrainAnim(ctx, tile, 3, 5, ts, 0, 0, 0.6);
   const url = c.toDataURL();
   thumbCache.set(key, url);
