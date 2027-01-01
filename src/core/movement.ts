@@ -8,7 +8,7 @@
 import type { Pos } from './grid';
 import { neighbors, oppositeDir, posKey, stepDir } from './grid';
 import type { GameState } from './state';
-import { carriesObjective, unitAt } from './state';
+import { carriedFlag, unitAt } from './state';
 import type { Unit } from './unit';
 import { movePoints, playerOwner } from './unit';
 import { climbCost, heightPassable, isPipe, isWater, pipeOpeningsAt, terrainEntryCost } from './terrain/terrain';
@@ -51,7 +51,7 @@ export function stepCost(
   if (isWater(toTile)) cost += flowStepModifier(dir, toTile.flow ?? null);
   // 搬運懲罰加在順風、順流減免之後，順風也抵銷不掉
   cost = Math.max(0, cost);
-  if (carriesObjective(state, unit)) cost += state.config.carrierStepExtraCost;
+  if (carriedFlag(state, unit)) cost += state.config.carrierStepExtraCost;
   return cost;
 }
 

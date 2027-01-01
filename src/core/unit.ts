@@ -2,7 +2,7 @@
 
 import type { Dir, Pos } from './grid';
 import type { GameState } from './state';
-import { carriesObjective, tileAt } from './state';
+import { carriedFlag, tileAt } from './state';
 import { terrainSpeedModifier } from './terrain/snow';
 import { standHeight } from './terrain/terrain';
 import type { LeaderEffectDef, StatModifiers } from './skills/defs';
@@ -162,7 +162,7 @@ export function hasShield(u: Unit): boolean {
 /**
  * 最終屬性 = base → 裝備 → 被動 → 狀態 → 地形，疊加順序固定。
  * 裝備、被動（含種族陣容、隊長光環）與狀態的修正由 traitsOf 依序提供。
- * 地形修正：冰 +10 速度、雪 −10/−20/−30（依站立格）；搬運目標物再加 carrierSpeedPenalty。
+ * 地形修正：冰 +10 速度、雪 −10/−20/−30（依站立格）；搬運旗子再加 carrierSpeedPenalty。
  */
 /** 速度或移動點數的一項修正來源（HUD 顯示移動點的算法用） */
 export interface MoveFactor {
@@ -216,9 +216,9 @@ export function effectiveStats(
     const tile = tileAt(state, u.pos);
     factors?.push({ label: tile.terrainId === 'snow' ? `積雪 ${tile.snowLevel ?? 1} 級` : '冰面', amount: signed(terrain) });
   }
-  if (carriesObjective(state, u)) {
+  if (carriedFlag(state, u)) {
     s.speed += state.config.carrierSpeedPenalty;
-    factors?.push({ label: '搬運目標物', amount: signed(state.config.carrierSpeedPenalty) });
+    factors?.push({ label: '搬運旗子', amount: signed(state.config.carrierSpeedPenalty) });
   }
 
   // 站在高處看得更遠；視野 0（看不見）的單位不因高度恢復視野

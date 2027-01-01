@@ -91,8 +91,10 @@ function modeCards(c: GameConfig): { id: ModeId; name: string; lines: string[] }
       id: 'ctf',
       name: MODE_NAMES.ctf,
       lines: [
-        '把地圖上的目標物搬回己方部署區即獲勝。',
-        `搬運者速度 ${c.carrierSpeedPenalty}、每步 +${c.carrierStepExtraCost}、技能能量 ×${c.carrierEnergyCostMult}，死亡才會掉落。`,
+        '雙方各有 A、B 兩支旗，奪下對方任一支、搬回己方部署區即獲勝。',
+        '自己的旗被搶走掉在外面時，撿起來搬回旗座就歸位（搬著自己的旗時位置會公開給對手）。',
+        '搬旗時用位移技能（瞬移、傳送、突進、跳躍）移動，旗子會掉在出發的格子。',
+        `搬旗者速度 ${c.carrierSpeedPenalty}、每步 +${c.carrierStepExtraCost}、技能能量 ×${c.carrierEnergyCostMult}，死亡才會掉落。`,
         `陣亡後經過 ${c.respawnRounds} 輪於己方部署區復活。`,
       ],
     },

@@ -5,7 +5,7 @@
 import type { Dir, Pos } from './grid';
 import { DIR_VECTORS, add, distance, eq, inBounds, oppositeDir, parseKey, posKey } from './grid';
 import type { GameState } from './state';
-import { aliveUnits, tileAt } from './state';
+import { aliveUnits, tileAt, unitById } from './state';
 import type { PlayerId, Unit } from './unit';
 import { effectiveStats, isPlayerUnit } from './unit';
 import { blocksVision, isPipe, pipeOpeningsAt, standHeight } from './terrain/terrain';
@@ -156,6 +156,8 @@ export function visibleEnemies(state: GameState, unit: Unit): Unit[] {
     trueSight: trueSightOf(state, owner),
     concealed: concealedOf(state, owner),
     memory: state.explored[owner],
+    // 這是單位自己眼睛看到的，位置公開的敵人不算
+    revealed: new Set(),
   };
   return aliveUnits(state).filter((u) => isPlayerUnit(u) && u.owner !== owner && seesUnit(perspective, u));
 }
@@ -194,7 +196,23 @@ export function teamVision(state: GameState, owner: PlayerId): Set<string> {
 /** 該玩家的視角（看得見的格子＋地形記憶）；除錯全視野時回傳 null（全知） */
 export function perspectiveOf(state: GameState, owner: PlayerId): Perspective | null {
   if (state.config.debugFullVision) return null;
-  return { owner, visible: teamVision(state, owner), trueSight: trueSightOf(state, owner), concealed: concealedOf(state, owner), memory: state.explored[owner] };
+  return {
+    owner,
+    visible: teamVision(state, owner),
+    trueSight: trueSightOf(state, owner),
+    concealed: concealedOf(state, owner),
+    memory: state.explored[owner],
+    revealed: revealedTo(state, owner),
+  };
+}
+
+/** 搶奪戰中搬著自己旗子的敵人：位置公開給 owner，不受迷霧、隱身與管道遮蔽 */
+function revealedTo(state: GameState, owner: PlayerId): Set<string> {
+  const out = new Set<string>();
+  for (const flag of state.flags) {
+    if (flag.carrierId && flag.owner !== owner && unitById(state, flag.carrierId)?.owner === flag.owner) out.add(flag.carrierId);
+  }
+  return out;
 }
 
 /** 該玩家目前是否看得見此格 */

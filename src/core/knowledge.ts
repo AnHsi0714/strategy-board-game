@@ -19,6 +19,8 @@ export interface Perspective {
   concealed: Set<string>;
   /** 探索過的格子最後一次看見時的快照 */
   memory: Map<string, TileState>;
+  /** 不論視野都看得到的敵方單位 id（搶奪戰中搬著自己旗子的敵人） */
+  revealed: Set<string>;
 }
 
 /** 記憶中的格子；開局就記下整張地圖，查不到代表座標超出地圖或記憶沒有初始化 */
@@ -43,7 +45,7 @@ export function seesPos(perspective: Perspective | null, pos: Pos): boolean {
 
 /** 該視角是否看得見此單位：所在格可見、不在看不見的管道裡，且不是隱身中的敵人 */
 export function seesUnit(perspective: Perspective | null, unit: Unit): boolean {
-  if (!perspective || unit.owner === perspective.owner) return true;
+  if (!perspective || unit.owner === perspective.owner || perspective.revealed.has(unit.id)) return true;
   if (perspective.concealed.has(posKey(unit.pos))) return false;
   return seesPos(perspective, unit.pos) && (!isStealthed(unit) || perspective.trueSight.has(posKey(unit.pos)));
 }

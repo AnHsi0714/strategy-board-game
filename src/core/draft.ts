@@ -124,7 +124,7 @@ export function deployUnit(state: GameState, unitId: string, pos: Pos): string |
 
 /** 此地圖不能用來開局的原因；可用則為 null */
 export function mapUnavailableReason(map: MapData, modeId: GameState['modeId'], characterCount: number): string | null {
-  if (modeId === 'ctf' && !map.objectiveSpawns?.length) return '沒有設定目標點，不能玩搶奪攻防戰';
+  if (modeId === 'ctf' && !(map.flagBases?.A.length === 2 && map.flagBases.B.length === 2)) return '沒有設定雙方的旗座，不能玩搶奪攻防戰';
   // 角色全場唯一：雙方的人數加 ban 數都要有角色可選
   const need = (map.teamSize + map.bansPerSide) * 2;
   if (characterCount < need) return `需要 ${need} 名角色，目前只有 ${characterCount} 名`;

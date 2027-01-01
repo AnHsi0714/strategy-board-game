@@ -139,6 +139,7 @@ function blinkError(state: GameState, caster: Unit & { owner: PlayerId }, to: Po
 function relocate(state: GameState, unit: Unit, to: Pos): void {
   const from = { ...unit.pos };
   unit.pos = { ...to };
+  state.events.emit('unitDisplaced', { unit, from, to: { ...to } }, state);
   state.events.emit('tileEntered', { unit, pos: { ...to } }, state);
   state.events.emit('unitMoved', { unit, from, to: { ...to }, path: [from, { ...to }] }, state);
 }

@@ -8,11 +8,13 @@ import { MAPS } from '../src/data/maps/index';
 import { makeMap, makeUnit } from './helpers';
 
 describe('地圖選擇', () => {
-  it('搶奪攻防戰只能選有目標點的地圖', () => {
+  it('搶奪攻防戰只能選雙方各有兩個旗座的地圖', () => {
     const map = makeMap(['....', '....']);
     expect(mapUnavailableReason(map, 'annihilation', 10)).toBeNull();
-    expect(mapUnavailableReason(map, 'ctf', 10)).toContain('目標點');
-    map.objectiveSpawns = [{ x: 1, y: 0 }];
+    expect(mapUnavailableReason(map, 'ctf', 10)).toContain('旗座');
+    map.flagBases = { A: [{ x: 1, y: 0 }], B: [{ x: 2, y: 0 }, { x: 2, y: 1 }] };
+    expect(mapUnavailableReason(map, 'ctf', 10)).toContain('旗座');
+    map.flagBases.A.push({ x: 1, y: 1 });
     expect(mapUnavailableReason(map, 'ctf', 10)).toBeNull();
   });
 
@@ -62,15 +64,25 @@ describe.each(MAPS.map((raw) => [raw.name, raw] as const))('地圖資料：%s', 
     }
   });
 
-  it('目標點與野怪點在界內、不在部署區，目標點可站立', () => {
+  it('旗座與野怪點在界內、不在部署區；旗座可站立', () => {
     const inZone = (p: { x: number; y: number }) => [...map.deployZones.A, ...map.deployZones.B].some((z) => eq(z, p));
-    for (const p of [...(map.objectiveSpawns ?? []), ...(map.creepSpawns ?? []).map((c) => c.pos)]) {
+    const bases = [...(map.flagBases?.A ?? []), ...(map.flagBases?.B ?? [])];
+    for (const p of [...bases, ...(map.creepSpawns ?? []).map((c) => c.pos)]) {
       expect(p.x >= 0 && p.y >= 0 && p.x < map.width && p.y < map.height).toBe(true);
       expect(inZone(p)).toBe(false);
     }
-    for (const p of map.objectiveSpawns ?? []) {
+    for (const p of bases) {
       const tile = map.tiles[p.y][p.x];
       expect(isWater(tile) || !isFinite(terrainEntryCost(tile))).toBe(false);
+    }
+  });
+
+  it('雙方各有 A、B 兩個旗座，都在自己那一側（離己方部署區比離對方近）', () => {
+    expect(map.flagBases?.A).toHaveLength(2);
+    expect(map.flagBases?.B).toHaveLength(2);
+    const near = (p: { x: number; y: number }, zone: { x: number; y: number }[]) => Math.min(...zone.map((z) => Math.abs(z.x - p.x) + Math.abs(z.y - p.y)));
+    for (const [own, enemy] of [['A', 'B'], ['B', 'A']] as const) {
+      for (const p of map.flagBases?.[own] ?? []) expect(near(p, map.deployZones[own]), `${own} (${p.x},${p.y})`).toBeLessThan(near(p, map.deployZones[enemy]));
     }
   });
 

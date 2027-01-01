@@ -4,7 +4,7 @@
 import type { Pos } from '../grid';
 import { manhattan } from '../grid';
 import type { GameState } from '../state';
-import { carriesObjective, tileAt, unitAt, unitById } from '../state';
+import { carriedFlag, tileAt, unitAt, unitById } from '../state';
 import { damageFortress, fortressAt } from '../fortress';
 import type { Unit } from '../unit';
 import { isAlive, playerOwner } from '../unit';
@@ -34,7 +34,7 @@ export function skillCost(state: GameState, caster: Unit, def: ActiveSkillDef): 
   const mult = def.costMult && conditionMet(state, def.costMult.condition, caster) ? def.costMult.mult : 1;
   const energy = def.cost * mult;
   // 搬運懲罰只加在能量上；倍率後的小數無條件進位
-  const carried = carriesObjective(state, caster) ? Math.ceil(energy * state.config.carrierEnergyCostMult) : energy;
+  const carried = carriedFlag(state, caster) ? Math.ceil(energy * state.config.carrierEnergyCostMult) : energy;
   return { energy: carried, hp: (def.hpCost ?? 0) * mult };
 }
 

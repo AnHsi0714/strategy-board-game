@@ -46,10 +46,7 @@
     { "x": 7, "y": 12, "w": 1, "h": 1, "level": 2 },
     { "x": 8, "y": 3, "w": 1, "h": 1, "level": 2 }
   ],
-  "objectiveSpawns": [
-    { "x": 12, "y": 3 },
-    { "x": 3, "y": 12 }
-  ],
+  "flagBases": { "A": [{ "x": 8, "y": 1 }, { "x": 1, "y": 8 }], "B": [{ "x": 14, "y": 7 }, { "x": 7, "y": 14 }] },
   "creepSpawns": [
     { "x": 9, "y": 13, "creepId": "boar" },
     { "x": 6, "y": 2, "creepId": "boar" }

@@ -242,6 +242,7 @@ export function applyEffect(state: GameState, effect: EffectDef, ctx: EffectCont
     if (!to || eq(to, caster.pos)) return;
     const from = { ...caster.pos };
     caster.pos = { ...to };
+    state.events.emit('unitDisplaced', { unit: caster, from, to: { ...caster.pos } }, state);
     state.events.emit('tileEntered', { unit: caster, pos: { ...caster.pos } }, state);
     state.events.emit('unitMoved', { unit: caster, from, to: { ...caster.pos }, path: [from, { ...caster.pos }] }, state);
     return;
@@ -329,6 +330,7 @@ export function applyEffect(state: GameState, effect: EffectDef, ctx: EffectCont
       if (!to || eq(to, caster.pos)) return;
       const from = { ...caster.pos };
       caster.pos = to;
+      state.events.emit('unitDisplaced', { unit: caster, from, to: { ...to } }, state);
       state.events.emit('tileEntered', { unit: caster, pos: { ...to } }, state);
       state.events.emit('unitMoved', { unit: caster, from, to: { ...to }, path: [from, { ...to }] }, state);
       return;

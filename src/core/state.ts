@@ -38,7 +38,8 @@ export interface MapData {
   height: number;
   tiles: TileState[][]; // tiles[y][x]
   deployZones: { A: Pos[]; B: Pos[] };
-  objectiveSpawns?: Pos[]; // 搶奪戰目標點
+  /** 搶奪戰的旗座：每方在自己那半邊有 A、B 兩個（依序），放著自己的旗 */
+  flagBases?: Record<PlayerId, Pos[]>;
   creepSpawns?: { pos: Pos; creepId: string }[];
   /** 每方出戰人數（選角時決定） */
   teamSize: number;
@@ -63,8 +64,8 @@ export interface RawMapJson {
   teamSize?: number;
   /** 每方 ban 數；省略＝config.defaultBansPerSide */
   bansPerSide?: number;
-  /** 搶奪戰目標物的候選生成點，開局隨機擇一（座標用 x／y 欄位，理由同 creepSpawns） */
-  objectiveSpawns?: { x: number; y: number }[];
+  /** 搶奪戰的旗座：每方 A、B 兩個，放在自己那半邊、不在部署區內（座標用 x／y 欄位，理由同 creepSpawns） */
+  flagBases?: Record<'A' | 'B', { x: number; y: number }[]>;
   /** 野怪生成點（JSON 推不出 tuple 型別，座標用 x／y 欄位） */
   creepSpawns?: { x: number; y: number; creepId: string }[];
   obstacleHp?: number;
@@ -118,7 +119,7 @@ export function loadMap(raw: RawMapJson): MapData {
     height: raw.height,
     tiles,
     deployZones: { A: expandZone(raw.deployZones.A), B: expandZone(raw.deployZones.B) },
-    objectiveSpawns: raw.objectiveSpawns?.map(({ x, y }) => ({ x, y })),
+    flagBases: raw.flagBases && { A: raw.flagBases.A.map(({ x, y }) => ({ x, y })), B: raw.flagBases.B.map(({ x, y }) => ({ x, y })) },
     creepSpawns: raw.creepSpawns?.map((c) => ({ pos: { x: c.x, y: c.y }, creepId: c.creepId })),
     teamSize: raw.teamSize ?? config.defaultTeamSize,
     bansPerSide: raw.bansPerSide ?? config.defaultBansPerSide,
@@ -155,15 +156,22 @@ export interface GameState {
   richRound: Partial<Record<PlayerId, number>>;
   /** 金幣收入紀錄（已套用事件層修正後的實得金額），供「發大財」等依輪次統計 */
   goldLog: GoldRecord[];
-  /** 搶奪攻防戰的目標物（見 modes/ctf.ts）；其他模式沒有 */
-  objective?: Objective;
+  /** 搶奪攻防戰的旗子（見 modes/ctf.ts）：每方兩支；其他模式是空的 */
+  flags: Flag[];
 }
 
-/** 目標物：有搬運者時跟著搬運者走（pos 為最後落地的位置，搬運中不使用） */
-export interface Objective {
+/** 旗子：有搬運者時跟著搬運者走（pos 為最後落地的位置，搬運中不使用） */
+export interface Flag {
+  /** 例如 A-A＝藍方的 A 點旗 */
+  id: string;
+  owner: PlayerId;
+  /** A 點或 B 點 */
+  point: 'A' | 'B';
+  /** 旗座；自己的旗搬回這裡才歸位 */
+  base: Pos;
   pos: Pos;
   carrierId?: string;
-  /** 各玩家最後一次看見地上目標物的位置；被拿走不會通知另一方，看到原處空了才清掉 */
+  /** 各玩家最後一次看見地上這支旗的位置；被拿走不會通知，看到原處空了才清掉 */
   seenAt: Record<PlayerId, Pos | null>;
 }
 
@@ -202,6 +210,7 @@ export function createGameState(
     fortresses: [],
     richRound: {},
     goldLog: [],
+    flags: [],
   };
 }
 
@@ -220,9 +229,9 @@ export function unitById(state: GameState, id: string): Unit | undefined {
   return state.units.find((u) => u.id === id);
 }
 
-/** 是否正在搬運目標物（搬運懲罰見 config.carrier*） */
-export function carriesObjective(state: GameState, unit: Unit): boolean {
-  return state.objective?.carrierId === unit.id;
+/** 正在搬運的旗子（一次只能搬一支）；搬運懲罰見 config.carrier* */
+export function carriedFlag(state: GameState, unit: Unit): Flag | undefined {
+  return state.flags.find((f) => f.carrierId === unit.id);
 }
 
 export function aliveUnits(state: GameState, owner?: Side): Unit[] {

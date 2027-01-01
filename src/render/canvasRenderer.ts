@@ -8,8 +8,8 @@
 
 import type { Dir, Pos } from '../core/grid';
 import { ALL_DIRS, DIR_VECTORS, distance, posKey } from '../core/grid';
-import type { GameState, TileState } from '../core/state';
-import { aliveUnits, tileAt, unitById } from '../core/state';
+import type { Flag, GameState, TileState } from '../core/state';
+import { aliveUnits, carriedFlag, tileAt, unitById } from '../core/state';
 import type { ReachNode } from '../core/movement';
 import type { PlayerId, Unit } from '../core/unit';
 import { effectiveStats, playerOwner } from '../core/unit';
@@ -26,7 +26,8 @@ import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isBreakable, isPipe, isWater, pipeOpeningsAt, terrainDef, tileHeight } from '../core/terrain/terrain';
 import type { Victory } from '../core/modes/mode';
 import { inSafeZone, nextShrinkRound, safeZone } from '../core/modes/annihilation';
-import { objectiveCarrier, objectiveShownTo } from '../core/modes/ctf';
+import { flagShownTo } from '../core/modes/ctf';
+import { drawFlag, drawFlagBase } from './flagArt';
 import { STANDEE_H, TEAM_NAMES, TEAM_PALETTES, type TokenOptions, drawStandee, drawStatusPips, drawToken, drawTokenShadow, drawUnitBars, roundRect } from './unitArt';
 import { BLOCK_SPECS, PROP_SPECS, type PropSprite, type Skin, type SkinImage, imageSize } from './skin';
 import { drawPixelStationCrystal, drawPixelTerrainAnim } from './pixelAnim';
@@ -304,6 +305,15 @@ export class CanvasRenderer {
       });
     }
 
+    // ── 搶奪戰的旗座（雙方都知道在哪） ──
+    const flagBases = new Map(state.flags.map((f) => [posKey(f.base), f]));
+    if (flagBases.size > 0) {
+      layers.push((_p, key, sx, sy) => {
+        const f = flagBases.get(key);
+        if (f) drawFlagBase(ctx, sx, sy, ts, TEAM_PALETTES[f.owner], this.skin.pixelated);
+      });
+    }
+
     // ── 戰爭迷霧 ──
     if (visible && explored) layers.push((p, key, sx, sy) => this.drawFogTile(state, p, key, sx, sy, visible, explored));
 
@@ -508,8 +518,14 @@ export class CanvasRenderer {
       if (list) list.push(placed);
       else unitsByTile.set(key, [placed]);
     }
-    const groundObjective = objectiveShownTo(state, viewer);
-    const objectiveKey = groundObjective ? posKey(groundObjective) : null;
+    // 地上的旗子（看不見的依記憶，畫淡一點）
+    const groundFlags = new Map<string, { flag: Flag; remembered: boolean }[]>();
+    for (const flag of state.flags) {
+      const pos = flagShownTo(state, flag, viewer);
+      if (!pos) continue;
+      const k = posKey(pos);
+      groundFlags.set(k, [...(groundFlags.get(k) ?? []), { flag, remembered: !isVisible(pos) }]);
+    }
 
     const wallTex = brickTextures(this.skin.texture);
     const pipeTex = pipeTextures(this.skin.texture);
@@ -621,10 +637,12 @@ export class CanvasRenderer {
           (this.skin.pixelated ? drawPixelStationCrystal : drawStationCrystal)(ctx, c.x, c.y, ts * 0.4, ready, bob);
         }
       }
-      if (key === objectiveKey) {
+      (groundFlags.get(key) ?? []).forEach(({ flag, remembered }, i, all) => {
         const c = cam.tileCenter(p);
-        this.drawObjective(c.x, c.y - ts * 0.15, ts * 0.22, t, isVisible(p) ? 1 : 0.55);
-      }
+        // 同一格有兩支旗時左右錯開；旗桿在旗面左邊，整支往左挪一點才置中
+        const dx = (i - (all.length - 1) / 2) * ts * 0.3 - ts * 0.14;
+        drawFlag(ctx, c.x + dx, c.y + ts * 0.05, ts * 0.62, TEAM_PALETTES[flag.owner], flag.point, t + i, this.skin.pixelated, remembered ? 0.55 : 1);
+      });
       for (const pu of units ?? []) {
         this.drawUnitBody(state, pu, remaining, view);
         drawn.push(pu);
@@ -786,12 +804,13 @@ export class CanvasRenderer {
     );
   }
 
-  /** 搬運中的目標物與行動者頭頂箭頭 */
+  /** 搬運中的旗子與行動者頭頂箭頭 */
   private drawUnitMarks(state: GameState, pu: PlacedUnit, currentId: string | null, t: number): void {
     const { ctx } = this;
     const ts = TS;
     const { u, cx, top, r } = pu;
-    if (objectiveCarrier(state)?.id === u.id) this.drawObjective(cx + r * 0.85, top + r * 0.25, ts * 0.13, t, 1);
+    const flag = carriedFlag(state, u);
+    if (flag) drawFlag(ctx, cx + r * 0.75, top + r * 0.9, ts * 0.42, TEAM_PALETTES[flag.owner], flag.point, t, this.skin.pixelated);
     if (u.id === currentId) {
       // 頭頂跳動箭頭
       const ay = top - ts * 0.1 - Math.abs(Math.sin(t * 4)) * ts * 0.06;
@@ -1153,35 +1172,6 @@ export class CanvasRenderer {
     const cam = this.camera;
     const left = -cam.offsetX / cam.zoom + 2;
     return Math.max(left, Math.min(left + cam.viewW / cam.zoom - w - 4, x));
-  }
-
-  /** 目標物：發光的金色晶石 */
-  private drawObjective(cx: number, cy: number, r: number, t: number, alpha: number): void {
-    const { ctx } = this;
-    const bob = Math.sin(t * 2.5) * r * 0.15;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    const glow = ctx.createRadialGradient(cx, cy + bob, 0, cx, cy + bob, r * 2);
-    glow.addColorStop(0, 'rgba(255,220,100,0.55)');
-    glow.addColorStop(1, 'rgba(255,220,100,0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(cx - r * 2, cy + bob - r * 2, r * 4, r * 4);
-    ctx.beginPath();
-    ctx.moveTo(cx, cy + bob - r * 1.3);
-    ctx.lineTo(cx + r * 0.8, cy + bob);
-    ctx.lineTo(cx, cy + bob + r * 1.1);
-    ctx.lineTo(cx - r * 0.8, cy + bob);
-    ctx.closePath();
-    const fill = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
-    fill.addColorStop(0, '#fff6c0');
-    fill.addColorStop(0.5, '#ffc93a');
-    fill.addColorStop(1, '#c07a10');
-    ctx.fillStyle = fill;
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(70,40,0,0.9)';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    ctx.restore();
   }
 
   /** 受損城牆的生命條（滿血的不畫，免得整圈城牆都是血條） */

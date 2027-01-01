@@ -57,6 +57,8 @@ export interface EventPayloads {
   unitHealed: { unit: Unit; amount: number };
   shieldGained: { unit: Unit; which: 'p' | 'm'; amount: number };
   statusApplied: { unit: Unit; statusId: string };
+  /** 以位移技能瞬間換位置（瞬移、傳送、突進、跳躍）：落地後、觸發踩格前發出；from＝出發的格子 */
+  unitDisplaced: { unit: Unit; from: Pos; to: Pos };
   /** 強制位移：輪末被強風或水流推動一格，或被技能推拉（可能多格） */
   unitPushed: { unit: Unit; from: Pos; to: Pos; cause: 'wind' | 'flow' | 'skill' };
   /** 非適水性單位輪末落水（count = 累計次數；fatal = 達上限直接陣亡） */
