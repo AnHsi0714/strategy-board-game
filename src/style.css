@@ -608,9 +608,9 @@ kbd {
   transition: transform 0.08s, border-color 0.15s;
 }
 .icon-tile img { display: block; width: 100%; height: 100%; border-radius: 1px; }
-.pixelated .icon-tile img, .pixelated .item-icon { image-rendering: pixelated; }
+.icon-tile img, .item-icon { image-rendering: pixelated; }
 /* 頭像（HUD、行動順序條、選角、部署、選角色視窗） */
-.pixelated .portrait, .pixelated .turn-chip img, .pixelated .draft-card img, .pixelated .draft-slot img, .pixelated .deploy-unit img, .pixelated .chooser-unit img { image-rendering: pixelated; }
+.portrait, .turn-chip img, .draft-card img, .draft-slot img, .deploy-unit img, .chooser-unit img { image-rendering: pixelated; }
 button.icon-tile:hover:not([aria-disabled='true']) { transform: translateY(-1px); border-color: var(--gold-dark); }
 .icon-tile.passive { cursor: help; border-color: var(--edge-dark); border-bottom-width: 2px; }
 .icon-tile.passive img { filter: saturate(0.7); }
@@ -1043,16 +1043,6 @@ button.icon-tile:hover:not([aria-disabled='true']) { transform: translateY(-1px)
   border-color: var(--wood-light);
 }
 .main-quick:hover { color: var(--paper); }
-.main-skin { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--paper-3); }
-.main-skin select {
-  min-height: var(--tap);
-  padding: 4px 8px;
-  font: inherit;
-  color: var(--ink);
-  background: var(--paper);
-  border: 1px solid var(--wood-light);
-  border-radius: 3px;
-}
 .menu-back { text-align: center; margin-top: 20px; }
 .menu-back button {
   min-height: var(--tap);

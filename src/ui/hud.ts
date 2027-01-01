@@ -20,7 +20,7 @@ import { type FieldSkillState, fieldSkillBlockReason, fieldSkillCooldown, fieldS
 import { fieldSkillText } from './fieldSkillText';
 import { type Perspective, rememberedTile } from '../core/knowledge';
 import { raceDef } from '../data/races';
-import { terrainThumb } from '../render/terrainArt';
+import { terrainThumb } from '../render/mapPreview';
 import { TEAM_NAMES, unitPortrait } from '../render/unitArt';
 import { creepInfoHtml, itemsPanelHtml } from './shop';
 import { modeStatusHtml } from './modeStatus';

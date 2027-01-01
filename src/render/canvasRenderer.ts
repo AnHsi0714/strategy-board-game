@@ -21,7 +21,7 @@ import { statusDef } from '../core/skills/defs';
 import { isStealthed } from '../core/skills/traits';
 import { type Camera, type Matrix, TS } from './camera';
 import type { FxLayer } from './animations';
-import { bridgeDeck, bridgeShadow, bridgeWater, drawBridgeBoards, drawStationCrystal, drawTerrainAnim, drawTerrainBase, hash2, type BridgeDeck } from './terrainArt';
+import { bridgeDeck, bridgeShadow, bridgeWater, drawBridgeBoards, drawTerrainBase, hash2, type BridgeDeck } from './terrainArt';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isBreakable, isPipe, isWater, pipeOpeningsAt, terrainDef, tileHeight } from '../core/terrain/terrain';
 import type { Victory } from '../core/modes/mode';
@@ -128,7 +128,7 @@ export class CanvasRenderer {
     c.width = c.height = Math.ceil(ts * scale);
     const ctx = c.getContext('2d');
     if (!ctx) throw new Error('瀏覽器不支援 Canvas 2D');
-    ctx.imageSmoothingEnabled = !this.skin.pixelated;
+    ctx.imageSmoothingEnabled = false;
     ctx.scale(scale, scale);
     const tex = bridgeTextures(this.skin.texture);
     if (tex) drawBridgeDeck(ctx, deck, tex, 0, 0, ts);
@@ -161,7 +161,7 @@ export class CanvasRenderer {
     c.height = Math.ceil(height * ts * scale);
     const ctx = c.getContext('2d');
     if (!ctx) throw new Error('瀏覽器不支援 Canvas 2D');
-    ctx.imageSmoothingEnabled = !this.skin.pixelated;
+    ctx.imageSmoothingEnabled = false;
     ctx.scale(scale, scale);
     this.cacheScale = scale;
     for (let y = 0; y < height; y++) {
@@ -245,7 +245,7 @@ export class CanvasRenderer {
     const cam = this.camera;
     this.screen();
     // 像素風的圖片放大時不平滑，否則顆粒會糊掉
-    ctx.imageSmoothingEnabled = !this.skin.pixelated;
+    ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, this.width, this.height);
     const bg = ctx.createLinearGradient(0, 0, 0, this.height);
     bg.addColorStop(0, '#2a2118');
@@ -287,8 +287,8 @@ export class CanvasRenderer {
       if (!isVisible(p)) return;
       const tile = state.map.tiles[p.y][p.x];
       const windLevel = tile.wind ? effectiveWindAt(state, p, { perspective })?.level : undefined;
-      // 像素風的動態效果也以地面貼圖的像素為單位畫，和底下的貼圖同一種顆粒
-      (this.skin.pixelated ? drawPixelTerrainAnim : drawTerrainAnim)(ctx, tile, p.x, p.y, ts, sx, sy, t, windLevel);
+      // 動態效果也以地面貼圖的像素為單位畫，和底下的貼圖同一種顆粒
+      drawPixelTerrainAnim(ctx, tile, p.x, p.y, ts, sx, sy, t, windLevel);
     });
 
     // ── 部署區（陣營色淡染＋虛線外框） ──
@@ -310,7 +310,7 @@ export class CanvasRenderer {
     if (flagBases.size > 0) {
       layers.push((_p, key, sx, sy) => {
         const f = flagBases.get(key);
-        if (f) drawFlagBase(ctx, sx, sy, ts, TEAM_PALETTES[f.owner], this.skin.pixelated);
+        if (f) drawFlagBase(ctx, sx, sy, ts, TEAM_PALETTES[f.owner]);
       });
     }
 
@@ -634,14 +634,14 @@ export class CanvasRenderer {
           const c = cam.tileCenter(p);
           const ready = !state.map.tiles[p.y][p.x].stationCooldown;
           const bob = ready ? Math.sin(t * 2 + p.x) : 0;
-          (this.skin.pixelated ? drawPixelStationCrystal : drawStationCrystal)(ctx, c.x, c.y, ts * 0.4, ready, bob);
+          drawPixelStationCrystal(ctx, c.x, c.y, ts * 0.4, ready, bob);
         }
       }
       (groundFlags.get(key) ?? []).forEach(({ flag, remembered }, i, all) => {
         const c = cam.tileCenter(p);
         // 同一格有兩支旗時左右錯開；旗桿在旗面左邊，整支往左挪一點才置中
         const dx = (i - (all.length - 1) / 2) * ts * 0.3 - ts * 0.14;
-        drawFlag(ctx, c.x + dx, c.y + ts * 0.05, ts * 0.62, TEAM_PALETTES[flag.owner], flag.point, t + i, this.skin.pixelated, remembered ? 0.55 : 1);
+        drawFlag(ctx, c.x + dx, c.y + ts * 0.05, ts * 0.62, TEAM_PALETTES[flag.owner], flag.point, t + i, remembered ? 0.55 : 1);
       });
       for (const pu of units ?? []) {
         this.drawUnitBody(state, pu, remaining, view);
@@ -810,7 +810,7 @@ export class CanvasRenderer {
     const ts = TS;
     const { u, cx, top, r } = pu;
     const flag = carriedFlag(state, u);
-    if (flag) drawFlag(ctx, cx + r * 0.75, top + r * 0.9, ts * 0.42, TEAM_PALETTES[flag.owner], flag.point, t, this.skin.pixelated);
+    if (flag) drawFlag(ctx, cx + r * 0.75, top + r * 0.9, ts * 0.42, TEAM_PALETTES[flag.owner], flag.point, t);
     if (u.id === currentId) {
       // 頭頂跳動箭頭
       const ay = top - ts * 0.1 - Math.abs(Math.sin(t * 4)) * ts * 0.06;

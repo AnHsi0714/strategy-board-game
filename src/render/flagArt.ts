@@ -1,6 +1,6 @@
 // 搶奪攻防戰的旗子與旗座：旗面是旗主的隊伍色，印著 A／B 點的字母。
 // 旗子正面朝向鏡頭立著（U 座標）；旗座是地上的一圈隊伍色（地圖像素座標，跟著地面轉）。
-// pixelated＝像素風：以旗子的像素為單位畫、飄動一格一格跳，和立繪同一種顆粒；否則畫平滑的版本。
+// 以旗子的像素為單位畫、飄動一格一格跳，和立繪同一種顆粒。
 
 import type { TeamPalette } from './unitArt';
 
@@ -27,13 +27,11 @@ export function drawFlag(
   pal: TeamPalette,
   point: 'A' | 'B',
   t: number,
-  pixelated: boolean,
   alpha = 1,
 ): void {
   ctx.save();
   ctx.globalAlpha = alpha;
-  if (pixelated) pixelFlag(ctx, cx, footY, h, pal, point, t);
-  else smoothFlag(ctx, cx, footY, h, pal, point, t);
+  pixelFlag(ctx, cx, footY, h, pal, point, t);
   ctx.restore();
 }
 
@@ -89,71 +87,25 @@ function pixelFlag(ctx: CanvasRenderingContext2D, cx: number, footY: number, h: 
   ctx.drawImage(sprite, cx - 1.5 * k, footY - (PX_H + 1) * k, sprite.width * k, sprite.height * k);
 }
 
-function smoothFlag(ctx: CanvasRenderingContext2D, cx: number, footY: number, h: number, pal: TeamPalette, point: 'A' | 'B', t: number): void {
-  const top = footY - h;
-  const w = h * 0.55;
-  const fh = h * 0.42;
-  const poleW = Math.max(1.5, h * 0.06);
-  ctx.fillStyle = POLE;
-  ctx.fillRect(cx - poleW / 2, top, poleW, h);
-  ctx.fillStyle = '#ffd966';
-  ctx.beginPath();
-  ctx.arc(cx, top, poleW * 1.1, 0, Math.PI * 2);
-  ctx.fill();
-  const wave = Math.sin(t * 4) * fh * 0.12;
-  const y0 = top + h * 0.08;
-  ctx.beginPath();
-  ctx.moveTo(cx + poleW / 2, y0);
-  ctx.quadraticCurveTo(cx + w * 0.5, y0 - wave, cx + w, y0 + wave * 0.5);
-  ctx.lineTo(cx + w, y0 + fh + wave * 0.5);
-  ctx.quadraticCurveTo(cx + w * 0.5, y0 + fh - wave, cx + poleW / 2, y0 + fh);
-  ctx.closePath();
-  const g = ctx.createLinearGradient(cx, y0, cx, y0 + fh);
-  g.addColorStop(0, pal.light);
-  g.addColorStop(0.5, pal.mid);
-  g.addColorStop(1, pal.dark);
-  ctx.fillStyle = g;
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(20,12,28,0.85)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.fillStyle = '#fff6e0';
-  ctx.font = `bold ${Math.round(fh * 0.7)}px sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(point, cx + w * 0.52, y0 + fh / 2 + wave * 0.2);
-}
-
 /** 旗座：地上的一圈隊伍色（地圖像素座標，(sx, sy) 為格子左上角），雙方都知道在哪 */
-export function drawFlagBase(ctx: CanvasRenderingContext2D, sx: number, sy: number, ts: number, pal: TeamPalette, pixelated: boolean): void {
+export function drawFlagBase(ctx: CanvasRenderingContext2D, sx: number, sy: number, ts: number, pal: TeamPalette): void {
   const cx = sx + ts / 2;
   const cy = sy + ts / 2;
-  if (pixelated) {
-    // 一格 32 像素的方格上畫一圈方正的環
-    const k = ts / 32;
-    const ring = (r: number, w: number, color: string) => {
-      ctx.fillStyle = color;
-      for (let dy = -r; dy < r; dy++) {
-        const half = Math.round(Math.sqrt(Math.max(0, r * r - (dy + 0.5) ** 2)));
-        const inner = Math.round(Math.sqrt(Math.max(0, (r - w) ** 2 - (dy + 0.5) ** 2)));
-        if (half <= 0) continue;
-        if (inner <= 0) ctx.fillRect(cx - half * k, cy + dy * k, half * 2 * k, k);
-        else {
-          ctx.fillRect(cx - half * k, cy + dy * k, (half - inner) * k, k);
-          ctx.fillRect(cx + inner * k, cy + dy * k, (half - inner) * k, k);
-        }
+  // 一格 32 像素的方格上畫一圈方正的環
+  const k = ts / 32;
+  const ring = (r: number, w: number, color: string) => {
+    ctx.fillStyle = color;
+    for (let dy = -r; dy < r; dy++) {
+      const half = Math.round(Math.sqrt(Math.max(0, r * r - (dy + 0.5) ** 2)));
+      const inner = Math.round(Math.sqrt(Math.max(0, (r - w) ** 2 - (dy + 0.5) ** 2)));
+      if (half <= 0) continue;
+      if (inner <= 0) ctx.fillRect(cx - half * k, cy + dy * k, half * 2 * k, k);
+      else {
+        ctx.fillRect(cx - half * k, cy + dy * k, (half - inner) * k, k);
+        ctx.fillRect(cx + inner * k, cy + dy * k, (half - inner) * k, k);
       }
-    };
-    ring(12, 4, 'rgba(20,12,28,0.55)');
-    ring(11, 2, pal.mid);
-    return;
-  }
-  ctx.strokeStyle = 'rgba(20,12,28,0.55)';
-  ctx.lineWidth = ts * 0.1;
-  ctx.beginPath();
-  ctx.arc(cx, cy, ts * 0.34, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.strokeStyle = pal.mid;
-  ctx.lineWidth = ts * 0.055;
-  ctx.stroke();
+    }
+  };
+  ring(12, 4, 'rgba(20,12,28,0.55)');
+  ring(11, 2, pal.mid);
 }

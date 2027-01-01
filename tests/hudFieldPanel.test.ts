@@ -6,7 +6,7 @@ import type { Skin } from '../src/render/skin';
 import { fieldPanelHtml } from '../src/ui/hud';
 import { makeState, makeUnit } from './helpers';
 
-const skin: Skin = { id: 'token', pixelated: false, ground: () => null, prop: () => null, texture: () => null, portrait: () => null, avatar: () => null, icon: () => '' };
+const skin: Skin = { ground: () => null, prop: () => null, texture: () => null, portrait: () => null, avatar: () => null, icon: () => '' };
 
 /** 行動中的 A 方角色配備治癒；另有 A 方隊友（瞬移）、B 方敵人（斬殺）與一隻野怪 */
 function setup() {

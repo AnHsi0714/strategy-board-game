@@ -5,7 +5,7 @@ import creeps from '../src/data/creeps.json';
 import skills from '../src/data/skills.json';
 import items from '../src/data/items.json';
 import fieldSkills from '../src/data/fieldSkills.json';
-import readme from '../src/assets/skins/token/README.md?raw';
+import readme from '../src/assets/skins/pixel/README.md?raw';
 import { AVATAR_SIZE, PIXEL_AVATARS, PIXEL_UNITS, UNIT_H, UNIT_W } from '../src/render/pixelArt/units';
 import { encodePng } from '../src/render/pixelArt/png';
 import { PIXEL_GROUNDS, PIXEL_PROPS } from '../src/render/pixelArt/terrain';
@@ -13,13 +13,12 @@ import { pixelIcons } from '../src/render/pixelArt/icons';
 import { BLOCK_TEXELS, FENCE_TEXEL_H, PIXEL_BLOCKS, WALL_SIDE_W, WALL_TEXEL_H } from '../src/render/pixelArt/sewer';
 
 describe('素材層：圖片檔對到格位', () => {
-  it('依路徑對到地面、道具、角色格位，只認自己這組風格的檔案', () => {
-    const { urls, unknown } = resolveSkinFiles('token', {
-      '../assets/skins/token/ground/plain.png': '/a.png',
-      '../assets/skins/token/props/obstacle.webp': '/b.webp',
-      '../assets/skins/token/units/mage.png': '/c.png',
-      '../assets/skins/token/icons/skill/fireball.png': '/d.png',
-      '../assets/skins/pixel/units/mage.png': '/other.png',
+  it('依路徑對到地面、道具、角色與圖示格位', () => {
+    const { urls, unknown } = resolveSkinFiles({
+      '../assets/skins/pixel/ground/plain.png': '/a.png',
+      '../assets/skins/pixel/props/obstacle.webp': '/b.webp',
+      '../assets/skins/pixel/units/mage.png': '/c.png',
+      '../assets/skins/pixel/icons/skill/fireball.png': '/d.png',
     });
     expect([...urls]).toEqual([
       ['ground/plain', '/a.png'],
@@ -31,9 +30,9 @@ describe('素材層：圖片檔對到格位', () => {
   });
 
   it('檔名打錯或格式不支援的檔案會被回報，不默默忽略', () => {
-    const { urls, unknown } = resolveSkinFiles('token', {
-      '../assets/skins/token/units/magee.png': '/x.png',
-      '../assets/skins/token/ground/plain.jpg': '/y.jpg',
+    const { urls, unknown } = resolveSkinFiles({
+      '../assets/skins/pixel/units/magee.png': '/x.png',
+      '../assets/skins/pixel/ground/plain.jpg': '/y.jpg',
     });
     expect(urls.size).toBe(0);
     expect(unknown).toEqual(['units/magee.png', 'ground/plain.jpg']);

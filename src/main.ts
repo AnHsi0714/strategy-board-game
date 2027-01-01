@@ -38,11 +38,8 @@ import { canSeeUnit, perspectiveOf } from './core/vision';
 
 // 地圖選單的縮圖要用到地形資料，先全部載入（格式錯誤會在這裡就丟出）
 const maps = MAPS.map(loadMap);
-const { start: startKind, skin: skinId } = await runMainMenu(document.body);
-// 選完風格就載入：選角、部署畫面的頭像也要用同一套風格
-const skin = await loadSkin(skinId);
-// HUD 的圖示也依風格決定放大方式（像素風不平滑）
-document.body.classList.toggle('pixelated', skin.pixelated);
+const startKind = await runMainMenu(document.body);
+const skin = await loadSkin();
 let modeId: GameState['modeId'];
 let map: MapData | null = null;
 do {

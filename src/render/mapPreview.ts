@@ -1,7 +1,8 @@
-// 地圖選單用的縮圖：地形底圖＋部署區色塊＋雙方的旗座（隊伍色的小旗）與野怪點（土黃）。
+// 縮圖：HUD 格子資訊的地形縮圖，以及地圖選單用的地形底圖＋部署區色塊＋雙方的旗座（隊伍色的小旗）與野怪點（土黃）。
 
-import type { MapData } from '../core/state';
+import type { MapData, TileState } from '../core/state';
 import type { PlayerId } from '../core/unit';
+import { drawPixelTerrainAnim } from './pixelAnim';
 import { drawTerrainBase } from './terrainArt';
 import { TEAM_PALETTES } from './unitArt';
 
@@ -47,4 +48,25 @@ export function mapPreview(map: MapData, ts = 16): string {
   }
   for (const s of map.creepSpawns ?? []) dot(s.pos.x, s.pos.y, TEAM_PALETTES.neutral.mid);
   return c.toDataURL();
+}
+
+// ── 圖例縮圖（HUD 用） ─────────────────────────────
+
+const thumbCache = new Map<string, string>();
+
+export function terrainThumb(terrainId: string, size = 18): string {
+  const key = `${terrainId}@${size}`;
+  const hit = thumbCache.get(key);
+  if (hit) return hit;
+  const scale = 3; // 以較大尺寸繪製後縮小，細節較清楚
+  const c = document.createElement('canvas');
+  c.width = c.height = size * scale;
+  const ctx = c.getContext('2d')!;
+  const ts = size * scale;
+  const tile: TileState = { terrainId, obstacleHp: undefined };
+  drawTerrainBase(ctx, tile, 3, 5, ts, 0, 0, () => undefined);
+  drawPixelTerrainAnim(ctx, tile, 3, 5, ts, 0, 0, 0.6);
+  const url = c.toDataURL();
+  thumbCache.set(key, url);
+  return url;
 }

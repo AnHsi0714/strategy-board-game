@@ -11,28 +11,7 @@ import type { Handoff } from './handoff';
 import type { GameState, MapData } from '../core/state';
 import type { GameConfig } from '../data/config';
 import { mapPreview } from '../render/mapPreview';
-import { SKINS, type Skin, type SkinId, isSkinId } from '../render/skin';
-
-const SKIN_KEY = 'strategyBoardGame.skin';
-
-/** 上次選的美術風格（存在 localStorage）；沒選過或存的值已失效時用棋子風 */
-function savedSkin(): SkinId {
-  try {
-    const v = localStorage.getItem(SKIN_KEY);
-    return isSkinId(v) ? v : 'token';
-  } catch {
-    // 瀏覽器停用儲存空間（例如隱私模式的限制）時照樣能玩，只是不記住選擇
-    return 'token';
-  }
-}
-
-function saveSkin(id: SkinId): void {
-  try {
-    localStorage.setItem(SKIN_KEY, id);
-  } catch {
-    // 同上：存不了就只在這次生效
-  }
-}
+import type { Skin } from '../render/skin';
 
 type ModeId = GameState['modeId'];
 
@@ -47,12 +26,8 @@ function screen(root: HTMLElement, html: string): HTMLElement {
   return el;
 }
 
-/** start：'quick'＝快速測試，跳過選角與部署，用來檢查地圖；skin：選的美術風格 */
-export function runMainMenu(root: HTMLElement): Promise<{ start: 'normal' | 'quick'; skin: SkinId }> {
-  const current = savedSkin();
-  const options = (Object.entries(SKINS) as [SkinId, (typeof SKINS)[SkinId]][])
-    .map(([id, s]) => `<option value="${id}"${id === current ? ' selected' : ''}>${s.name}</option>`)
-    .join('');
+/** start：'quick'＝快速測試，跳過選角與部署，用來檢查地圖 */
+export function runMainMenu(root: HTMLElement): Promise<'normal' | 'quick'> {
   const el = screen(
     root,
     `<div class="main-menu">
@@ -60,17 +35,13 @@ export function runMainMenu(root: HTMLElement): Promise<{ start: 'normal' | 'qui
       <p class="main-sub">熱座對戰：兩位玩家輪流使用同一台電腦，換手時畫面會遮蔽</p>
       <button class="main-start" data-start="normal">開始對戰</button>
       <button class="main-quick" data-start="quick">快速測試（跳過選角與部署）</button>
-      <label class="main-skin">美術風格 <select data-skin>${options}</select></label>
     </div>`,
   );
-  const select = el.querySelector<HTMLSelectElement>('[data-skin]')!;
   return new Promise((resolve) => {
     for (const btn of el.querySelectorAll<HTMLElement>('[data-start]')) {
       btn.addEventListener('click', () => {
-        const skin = isSkinId(select.value) ? select.value : 'token';
-        saveSkin(skin);
         el.remove();
-        resolve({ start: btn.dataset.start === 'quick' ? 'quick' : 'normal', skin });
+        resolve(btn.dataset.start === 'quick' ? 'quick' : 'normal');
       });
     }
   });

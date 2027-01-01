@@ -428,15 +428,15 @@ export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w
 const portraitCache = new Map<string, string>();
 
 /**
- * HUD、選角等處的頭像（data URL，size 為顯示大小）：風格有頭像圖時放進隊伍色的方框；
+ * HUD、選角等處的頭像（data URL，size 為顯示大小）：有頭像圖時放進隊伍色的方框；
  * 沒有就畫棋子圓盤（陣營底盤加角色圖示）
  */
 export function unitPortrait(skin: Skin, owner: Side, classId: string | undefined, fallbackChar: string, size = 40): string {
-  const key = `${skin.id}|${owner}|${classId}|${fallbackChar}|${size}`;
+  const key = `${owner}|${classId}|${fallbackChar}|${size}`;
   const hit = portraitCache.get(key);
   if (hit) return hit;
   const avatar = skin.avatar(classId);
-  const url = avatar ? framedAvatar(avatar, owner, size, skin.pixelated) : tokenPortrait(owner, classId, fallbackChar, size);
+  const url = avatar ? framedAvatar(avatar, owner, size) : tokenPortrait(owner, classId, fallbackChar, size);
   portraitCache.set(key, url);
   return url;
 }
@@ -452,8 +452,8 @@ function tokenPortrait(owner: Side, classId: string | undefined, fallbackChar: s
   return c.toDataURL();
 }
 
-/** 頭像圖外圍一圈深色外框與隊伍色邊，以頭像的像素為單位畫，像素風放大後框和圖的顆粒一樣大 */
-function framedAvatar(img: SkinImage, owner: Side, size: number, pixelated: boolean): string {
+/** 頭像圖外圍一圈深色外框與隊伍色邊，以頭像的像素為單位畫，放大後框和圖的顆粒一樣大 */
+function framedAvatar(img: SkinImage, owner: Side, size: number): string {
   const pal = TEAM_PALETTES[owner];
   const { w, h } = imageSize(img);
   const border = 2;
@@ -466,7 +466,7 @@ function framedAvatar(img: SkinImage, owner: Side, size: number, pixelated: bool
   c.height = H * k;
   const ctx = c.getContext('2d');
   if (!ctx) throw new Error('瀏覽器不支援 Canvas 2D');
-  ctx.imageSmoothingEnabled = !pixelated;
+  ctx.imageSmoothingEnabled = false;
   ctx.scale(k, k);
   ctx.fillStyle = '#1b120a';
   ctx.fillRect(0, 0, W, H);
