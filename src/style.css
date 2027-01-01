@@ -484,6 +484,21 @@ button.icon-tile:active:not([aria-disabled='true']) { transform: translateY(var(
 .chooser-list:empty { display: none; }
 .chooser-unit { display: flex; align-items: center; gap: 10px; padding: 6px; }
 
+/* ── 操作失敗提示 ─────────────────────── */
+
+#toast {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 95;
+  max-width: min(440px, calc(100% - 32px));
+  padding: 4px 10px;
+  color: var(--bad);
+  text-align: center;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
 /* ── 選單與選角畫面 ─────────────────────── */
 
 .screen {

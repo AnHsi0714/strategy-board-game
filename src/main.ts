@@ -24,6 +24,7 @@ import { attachInput } from './input/input';
 import { initHud } from './ui/hud';
 import { createHandoff } from './ui/handoff';
 import { createUnitChooser } from './ui/unitChooser';
+import { createToast } from './ui/toast';
 import { createShopPage } from './ui/shop';
 import { runDeployPhase } from './ui/deployUI';
 import { fieldSkillText } from './ui/fieldSkillText';
@@ -248,10 +249,11 @@ function inputLocked(): boolean {
 // ── 戰場技能 ──────────────────────────────────────
 
 const chooser = createUnitChooser(document.body, skin);
+const showError = createToast(document.body);
 
 function runFieldSkill(casterId: string, target: { targetId?: string; pos?: Pos }): void {
   const result = executeCommand(state, { kind: 'fieldSkill', unitId: casterId, ...target }, ctx);
-  if (!result.ok) console.warn(result.error);
+  if (!result.ok) showError(result.error);
   cancelSkillTargeting();
   afterCommand();
 }
@@ -371,7 +373,7 @@ function runShopCommand(build: (unitId: string) => Command): void {
   const currentId = state.turnQueue.currentUnitId();
   if (!currentId) return;
   const result = executeCommand(state, build(currentId), ctx);
-  if (!result.ok) console.warn(result.error);
+  if (!result.ok) showError(result.error);
   afterCommand();
 }
 
@@ -474,7 +476,7 @@ attachInput(canvas, camera, {
         const def = skillDef(pendingSkillId);
         const target = def.kind === 'active' && def.targeting.type === 'unit' ? clicked?.id : pos;
         if (target === undefined) {
-          console.warn('此技能需指定單位目標');
+          showError('此技能需指定單位目標');
           return; // 保持瞄準，讓玩家重選
         }
         const result = executeCommand(
@@ -482,7 +484,7 @@ attachInput(canvas, camera, {
           { kind: 'skill', unitId: currentId, skillId: pendingSkillId, target },
           ctx,
         );
-        if (!result.ok) console.warn(result.error);
+        if (!result.ok) showError(result.error);
         cancelSkillTargeting();
         afterCommand();
       } else {
@@ -502,7 +504,7 @@ attachInput(canvas, camera, {
     // 搶奪戰剛復活：點己方部署區的空格改選位置（不耗移動點）
     if (view.placeTiles?.has(posKey(pos))) {
       const result = executeCommand(state, { kind: 'relocate', unitId: currentId, pos }, ctx);
-      if (!result.ok) console.warn(result.error);
+      if (!result.ok) showError(result.error);
       afterCommand();
       return;
     }
@@ -531,12 +533,12 @@ attachInput(canvas, camera, {
     const current = unitById(state, currentId)!;
     if (target && target.owner !== current.owner) {
       const result = executeCommand(state, { kind: 'attack', unitId: currentId, targetId: target.id }, ctx);
-      if (!result.ok) console.warn(result.error);
+      if (!result.ok) showError(result.error);
       afterCommand();
     } else if (!target && (isBreakable(tileAt(state, pos)) || tileAt(state, pos).fortress?.wall)) {
       // 攻擊可破壞的障礙物（岩石、鐵柵欄，打爆後可通行）或敵方堡壘的城牆
       const result = executeCommand(state, { kind: 'attackTile', unitId: currentId, pos }, ctx);
-      if (!result.ok) console.warn(result.error);
+      if (!result.ok) showError(result.error);
       afterCommand();
     }
   },
