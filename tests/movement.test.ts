@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { executeCommand } from '../src/core/commands';
+import { startNextRound } from '../src/core/turnOrder';
 import { computeReachable, pathTo } from '../src/core/movement';
 import { moveBreakdown, movePoints } from '../src/core/unit';
 import { posKey } from '../src/core/grid';
@@ -85,5 +87,19 @@ describe('移動點算法（HUD 顯示）', () => {
     ]);
     expect(info.points).toBe(2.5);
     expect(movePoints(unit, state)).toBe(2.5);
+  });
+});
+
+describe('移動指令依隊伍真正知道的地圖', () => {
+  it('開發者關掉迷霧（全圖可見）時，迷霧中的敵人照樣不擋路線規劃，走到撞上才停下', () => {
+    const me = makeUnit('A', { x: 0, y: 0 }, { speed: 40, vision: 1 });
+    const foe = makeUnit('B', { x: 2, y: 0 }, { speed: 10 });
+    const state = makeState(['.....'], [me, foe]);
+    state.config = { ...state.config, debugFullVision: true };
+    startNextRound(state);
+    const path = [0, 1, 2, 3].map((x) => ({ x, y: 0 }));
+    const result = executeCommand(state, { kind: 'move', unitId: me.id, path }, { movePointsLeft: movePoints(me, state) });
+    expect(result.ok).toBe(true);
+    expect(me.pos).toEqual({ x: 1, y: 0 });
   });
 });

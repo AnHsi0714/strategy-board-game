@@ -18,7 +18,7 @@ import { castSkill } from './skills/skillSystem';
 import { endStatus } from './skills/effects';
 import { statusDef } from './skills/defs';
 import { isStealthed, preventingStatus } from './skills/traits';
-import { canSee, canSeeUnit } from './vision';
+import { canSee, canSeeUnit, realPerspectiveOf } from './vision';
 import { relocateUnit } from './modes/ctf';
 import { deployUnit } from './draft';
 import { isBreakable } from './terrain/terrain';
@@ -77,7 +77,8 @@ export function executeCommand(state: GameState, cmd: Command, ctx: TurnContext)
       if (cmd.path.length < 2) return { ok: false, error: '路徑無效' };
       if (!eq(cmd.path[0], unit.pos)) return { ok: false, error: '路徑起點不符' };
 
-      const reach = computeReachable(state, unit, ctx.movePointsLeft);
+      // 依隊伍真正知道的地圖規劃，不受開發用的迷霧開關（全圖可見）影響，否則開關一關，迷霧中的敵人就會擋住路線
+      const reach = computeReachable(state, unit, ctx.movePointsLeft, realPerspectiveOf(state, unit.owner));
       const target = cmd.path[cmd.path.length - 1];
       const valid = pathTo(reach, target);
       if (!valid) return { ok: false, error: '目標不可達' };

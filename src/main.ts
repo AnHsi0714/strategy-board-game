@@ -38,7 +38,7 @@ import { applyUiImages } from './ui/theme';
 import { autoDeployPositions, quickRoster } from './core/draft';
 import { Rng } from './core/rng';
 import { isBreakable } from './core/terrain/terrain';
-import { canSeeUnit, perspectiveOf } from './core/vision';
+import { canSeeUnit, perspectiveOf, realPerspectiveOf } from './core/vision';
 
 // ── 開局 ──────────────────────────────────────────
 
@@ -242,7 +242,8 @@ function refreshReachable(): void {
   view.placeTiles = null;
   if (view.selectedUnitId === currentId && currentId && !aiActing()) {
     const unit = unitById(state, currentId)!;
-    view.reachable = preventingStatus(unit, 'move') ? null : computeReachable(state, unit, ctx.movePointsLeft);
+    // 和移動指令用同一份地圖（隊伍真正知道的），關掉迷霧時顯示的範圍與路徑才和實際走法一致
+    view.reachable = preventingStatus(unit, 'move') ? null : computeReachable(state, unit, ctx.movePointsLeft, realPerspectiveOf(state, playerOwner(unit)));
     if (unit.canRelocate && isPlayerUnit(unit)) {
       const owner = unit.owner;
       // 迷霧中的敵人佔著的格子照樣標成可選，否則會洩漏它的位置（實際擺放時才失敗）
