@@ -1,6 +1,6 @@
 // 自動對戰模擬：雙方都由 core/ai 操作，隨機陣容反覆對戰，統計每名角色的勝率與輸出，作為調平衡的參考。
 // 用法：npm run sim -- [場數=400] [種子=1]
-// AI 是簡單的貪婪策略，結果反映「數值與技能在一般打法下的強弱」，不代表高手對戰的勝率。
+// AI 是簡單的貪婪策略（照迷霧規則打，和實際對電腦時一樣），結果反映「數值與技能在一般打法下的強弱」，不代表高手對戰的勝率。
 
 import { MAPS } from '../src/data/maps/index';
 import { playAiTurn } from '../src/core/ai';
@@ -71,7 +71,6 @@ function playMatch(index: number): void {
     });
   }
   const state = createGameState(map, units, { seed: seed * 100003 + index, leaders, modeId: 'annihilation' });
-  state.config = { ...state.config, debugFullVision: true };
   registerRules(state);
 
   const classOf = (u: Unit | undefined) => (u && isPlayerUnit(u) ? u.classId : undefined);

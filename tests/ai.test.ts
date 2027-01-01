@@ -72,6 +72,17 @@ describe('電腦玩家', () => {
     expect(me.pos).toEqual({ x: 3, y: 0 });
   });
 
+  it('開發者關掉迷霧（全圖可見）時，電腦照樣只看自己真正看得見的', () => {
+    const me = makeUnit('A', { x: 0, y: 0 }, { speed: 30, vision: 2 });
+    const foe = makeUnit('B', { x: 0, y: 4 }, { speed: 10 });
+    const state = makeState(Array<string>(5).fill('..........'), [me, foe]);
+    state.config = { ...state.config, debugFullVision: true };
+    registerVisionMemory(state);
+    startNextRound(state);
+    playAiTurn(state, { movePointsLeft: movePoints(me, state) });
+    expect(me.pos).toEqual({ x: 3, y: 0 });
+  });
+
   it('看不見敵人時往對方部署區推進', () => {
     const me = makeUnit('A', { x: 0, y: 1 }, { speed: 30, vision: 2 });
     const foe = makeUnit('B', { x: 9, y: 0 }, { speed: 10 });

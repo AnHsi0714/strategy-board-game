@@ -1,6 +1,6 @@
 // 電腦玩家：替目前行動的角色一次決定一道指令（只透過 executeCommand 下指令），畫面才能一步一步播放。
-// 遵守迷霧：只用該方視角（perspectiveOf）看得見的敵人與所知地圖決策，看不見的敵人不會當目標、不會算進技能範圍；
-// 看不見敵人時往最後看見的位置、再不然往對方部署區推進。自動對戰模擬開全視野，視角為 null＝全知。
+// 遵守迷霧：只用該方真正的視角（realPerspectiveOf）看得見的敵人與所知地圖決策，看不見的敵人不會當目標、不會算進技能範圍；
+// 看不見敵人時往最後看見的位置、再不然往對方部署區推進。視角一律用該方真正的視野，開發用的迷霧開關（全圖可見）不影響電腦。
 // 貪婪決策，每一步依序：買裝備 → 戰場技能 → 打到最多敵人的主動技 → 普攻血最少的敵人 → 移動（搶奪戰先顧旗子）。
 // 不預測對手、不保留能量；瞬移、傳送與「我的回合」不會用。模擬結果要當成相對比較來看。
 
@@ -17,7 +17,7 @@ import { skillDef, type ActiveSkillDef } from './skills/defs';
 import { castBlockReason } from './skills/skillSystem';
 import { affectedTiles, affectedUnits, targetTileError } from './skills/targeting';
 import { seesPos, seesUnit, type Perspective } from './knowledge';
-import { perspectiveOf } from './vision';
+import { realPerspectiveOf } from './vision';
 import { healAmountFor, healTargets, fieldSkillBlockReason } from './fieldSkills';
 import { shopBlockReason } from './economy';
 import { allItems, type ItemDef } from './items';
@@ -55,8 +55,7 @@ export function beginAiTurn(unitId: string): AiTurn {
 interface View {
   unit: Unit & { owner: PlayerId };
   owner: PlayerId;
-  /** null＝全知（除錯全視野、自動對戰模擬） */
-  perspective: Perspective | null;
+  perspective: Perspective;
   /** 看得見的存活敵方角色 */
   foes: Unit[];
 }
@@ -219,10 +218,9 @@ function flagGoal(state: GameState, v: View): Goal | null {
   if (state.modeId !== 'ctf') return null;
   const carried = carriedFlag(state, v.unit);
   if (carried) return carried.owner === v.owner ? { tiles: [carried.base], range: 0 } : { tiles: state.map.deployZones[v.owner], range: 0 };
-  const viewer = v.perspective ? v.owner : null;
   const targets: Pos[] = [];
   for (const flag of state.flags) {
-    const pos = flagShownTo(state, flag, viewer);
+    const pos = flagShownTo(state, flag, v.owner);
     if (!pos) continue;
     if (flag.owner !== v.owner || !eq(pos, flag.base)) targets.push(pos);
   }
@@ -285,7 +283,7 @@ function moveCommand(state: GameState, v: View, ctx: TurnContext, memory: AiMemo
     const toGoal = field.get(posKey(p)) ?? 500 + Math.min(...goal.tiles.map((t) => dist(state, p, t)));
     return outside + toGoal;
   };
-  const reach = computeReachable(state, v.unit, ctx.movePointsLeft);
+  const reach = computeReachable(state, v.unit, ctx.movePointsLeft, v.perspective);
   let best: Pos | null = null;
   let bestScore = score(v.unit.pos);
   for (const node of reach.values()) {
@@ -328,7 +326,7 @@ export function aiStep(state: GameState, ctx: TurnContext, turn: AiTurn, memory:
   if (turn.actions > MAX_ACTIONS) return null;
   const unit = unitById(state, turn.unitId);
   if (!unit || !isAlive(unit) || !isPlayerUnit(unit) || state.turnQueue.currentUnitId() !== unit.id) return null;
-  const perspective = perspectiveOf(state, unit.owner);
+  const perspective = realPerspectiveOf(state, unit.owner);
   const foes = aliveUnits(state).filter((u) => isPlayerUnit(u) && u.owner !== unit.owner && seesUnit(perspective, u));
   const v: View = { unit, owner: unit.owner, perspective, foes };
   observe(v, memory);

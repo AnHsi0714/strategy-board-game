@@ -66,15 +66,15 @@ export interface ReachNode {
 
 /**
  * Dijkstra 展開可達範圍：回傳 key → ReachNode（含起點，cost 0）。
- * budget 省略時使用單位當前回合的移動點數（speed / 10）。
+ * budget 省略時使用單位當前回合的移動點數（speed / 10）；perspective 省略時用移動者隊伍的視角。
  * 剩餘不足一步的點數作廢——只有 cost ≤ budget 的格才收錄。
  */
 export function computeReachable(
   state: GameState,
   unit: Unit,
   budget: number = movePoints(unit, state),
+  perspective: Perspective | null = perspectiveOf(state, playerOwner(unit)),
 ): Map<string, ReachNode> {
-  const perspective = perspectiveOf(state, playerOwner(unit));
   const startKey = posKey(unit.pos);
   const result = new Map<string, ReachNode>();
   result.set(startKey, { pos: { ...unit.pos }, cost: 0, remaining: budget, prevKey: null });

@@ -195,10 +195,14 @@ export function teamVision(state: GameState, owner: PlayerId): Set<string> {
 
 /** 該玩家的視角（看得見的格子＋地形記憶）；除錯全視野時回傳 null（全知） */
 export function perspectiveOf(state: GameState, owner: PlayerId): Perspective | null {
-  if (state.config.debugFullVision) return null;
+  return state.config.debugFullVision ? null : realPerspectiveOf(state, owner);
+}
+
+/** 該玩家真正的視角，不受除錯全視野影響：電腦決策用，開發者關掉迷霧只是為了看畫面，不能讓電腦跟著全知 */
+export function realPerspectiveOf(state: GameState, owner: PlayerId): Perspective {
   return {
     owner,
-    visible: teamVision(state, owner),
+    visible: realTeamVision(state, owner),
     trueSight: trueSightOf(state, owner),
     concealed: concealedOf(state, owner),
     memory: state.explored[owner],
