@@ -18,7 +18,7 @@ import { perspectiveOf } from '../core/vision';
 import { fortressAt, wallAt } from '../core/fortress';
 import { type FieldSkillState, fieldSkillBlockReason, fieldSkillCooldown, fieldSkillDef } from '../core/fieldSkills';
 import { fieldSkillText } from './fieldSkillText';
-import type { Perspective } from '../core/knowledge';
+import { type Perspective, rememberedTile } from '../core/knowledge';
 import { raceDef } from '../data/races';
 import { terrainThumb } from '../render/terrainArt';
 import { TEAM_NAMES, unitPortrait } from '../render/unitArt';
@@ -526,19 +526,15 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
       );
 
       // hover 格子資訊
-      // 迷霧下：沒探索過的格子不透露地形；看不見的格子依記憶描述
+      // 迷霧下看不見的格子依記憶描述（開局就記得整張原始地圖）
       let tileHtml = '<em>指向格子查看地形</em>';
       if (frame.hoverPos) {
         const key = posKey(frame.hoverPos);
         const perspective = hideEnemies && viewer !== undefined ? perspectiveOf(state, viewer) : null;
-        const visible = perspective?.visible ?? null;
-        const memory = perspective && !perspective.visible.has(key) ? perspective.memory.get(key) : undefined;
+        const memory = perspective && !perspective.visible.has(key) ? rememberedTile(perspective.memory, key) : undefined;
         const tileView: TileView = { perspective, memory };
         const terrainId = (memory ?? tileAt(state, frame.hoverPos)).terrainId;
-        tileHtml =
-          visible && !visible.has(key) && !memory
-            ? '<em>未探索的區域</em>'
-            : `<img class="legend-swatch" src="${terrainThumb(terrainId)}" alt="" />
+        tileHtml = `<img class="legend-swatch" src="${terrainThumb(terrainId)}" alt="" />
            <span class="coord">${frame.hoverPos.x},${frame.hoverPos.y}</span>${describeTile(state, frame.hoverPos, tileView)}`;
       }
       setHtml(tileEl, 'tile', tileHtml);

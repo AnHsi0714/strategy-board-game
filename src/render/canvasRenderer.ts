@@ -1,4 +1,4 @@
-// Canvas 繪製（等角 2.5D）：地形（靜態快取＋動態疊加）、部署區、戰爭迷霧（未探索／記憶）、移動／技能範圍、
+// Canvas 繪製（等角 2.5D）：地形（靜態快取＋動態疊加）、部署區、戰爭迷霧（記憶）、移動／技能範圍、
 // 路徑預覽、可攻擊目標準星、單位棋子與血條、FX（飄字、粒子、投射物、橫幅）。
 // 只讀取 GameState、ViewState 與 FxLayer，不改動任何核心狀態。
 //
@@ -16,7 +16,7 @@ import { effectiveStats, playerOwner } from '../core/unit';
 import { perspectiveOf } from '../core/vision';
 import { basicAttackRange } from '../core/combat';
 import { fortificationTotal, type Fortress, type FortressWall } from '../core/fortress';
-import { knownTile, seesUnit } from '../core/knowledge';
+import { knownTile, rememberedTile, seesUnit } from '../core/knowledge';
 import { statusDef } from '../core/skills/defs';
 import { isStealthed } from '../core/skills/traits';
 import { type Camera, type Matrix, TS } from './camera';
@@ -265,19 +265,15 @@ export class CanvasRenderer {
     const isVisible = (p: Pos) => !visible || visible.has(posKey(p));
     const isVisibleAt = (x: number, y: number) => isVisible({ x: Math.floor(x), y: Math.floor(y) });
 
-    // 看不見的格子依記憶顯示（含高度），未探索的格子不透露堡壘造成的地形變化
+    // 看不見的格子依記憶顯示（含高度）
     const shownTile = (x: number, y: number): TileState => {
       const now = state.map.tiles[y][x];
       if (!visible || !explored) return now;
       const key = posKey({ x, y });
-      if (visible.has(key)) return now;
-      return explored.get(key) ?? (now.fortress ? { ...now, height: undefined } : now);
+      return visible.has(key) ? now : rememberedTile(explored, key);
     };
-    // 未探索的木橋不抬高，否則從畫面就看得出那裡有橋
-    const known = (key: string) => !visible || !explored || visible.has(key) || explored.has(key);
-    const shownHeight = (x: number, y: number, tile: TileState) =>
-      tileHeight(tile) + (tile.terrainId === 'bridge' && !tile.fortress && known(posKey({ x, y })) ? BRIDGE_LIFT : 0);
-    cam.heightAt = (x, y) => shownHeight(x, y, shownTile(x, y));
+    const shownHeight = (tile: TileState) => tileHeight(tile) + (tile.terrainId === 'bridge' && !tile.fortress ? BRIDGE_LIFT : 0);
+    cam.heightAt = (x, y) => shownHeight(shownTile(x, y));
     const shownNb = (p: Pos) => (dx: number, dy: number) => (cam.inMap(p.x + dx, p.y + dy) ? shownTile(p.x + dx, p.y + dy) : undefined);
 
     if (!this.terrainCache) this.terrainCache = this.buildTerrainCache(state);
@@ -309,7 +305,7 @@ export class CanvasRenderer {
     }
 
     // ── 戰爭迷霧 ──
-    if (visible && explored) layers.push((p, key, sx, sy) => this.drawFogTile(state, p, key, sx, sy, visible, explored, t));
+    if (visible && explored) layers.push((p, key, sx, sy) => this.drawFogTile(state, p, key, sx, sy, visible, explored));
 
     // ── 殲滅戰縮圈：圈外染紅；本輪結束就要縮的下一圈以虛線預告（全場公開資訊，不受迷霧影響） ──
     if (state.modeId === 'annihilation') {
@@ -531,7 +527,7 @@ export class CanvasRenderer {
       const key = posKey(p);
       const shown = shownTile(p.x, p.y);
       const base = tileHeight(shown);
-      const h = shownHeight(p.x, p.y, shown);
+      const h = shownHeight(shown);
       const sx = p.x * ts;
       const sy = p.y * ts;
 
@@ -547,7 +543,7 @@ export class CanvasRenderer {
       ctx.strokeStyle = 'rgba(0,0,0,0.16)';
       ctx.lineWidth = 2;
       ctx.strokeRect(sx + TILE_GAP + 1, sy + TILE_GAP + 1, ts - TILE_GAP * 2 - 2, ts - TILE_GAP * 2 - 2);
-      const deck = shown.terrainId === 'bridge' && !shown.fortress && known(key) ? bridgeDeck(shownNb(p)) : null;
+      const deck = shown.terrainId === 'bridge' && !shown.fortress ? bridgeDeck(shownNb(p)) : null;
       for (const layer of layers) layer(p, key, sx, sy);
       if (deck) {
         // 抬高的橋面蓋過地形板之間的縫：相連的木橋接成一整座，橋頭搭到岸上；
@@ -589,8 +585,8 @@ export class CanvasRenderer {
           else afterGround.set(front, [draw]);
         } else draw();
       }
-      // 立起來的道具；未探索的格子不畫（地形本身也還不知道）
-      if (!shown.fortress && (!visible || !explored || visible.has(key) || explored.has(key))) {
+      // 立起來的道具
+      if (!shown.fortress) {
         if (BLOCK_SPECS[shown.terrainId]) {
           const corners = [cam.project(p.x, p.y, h), cam.project(p.x + 1, p.y, h), cam.project(p.x + 1, p.y + 1, h), cam.project(p.x, p.y + 1, h)];
           const faces = ALL_DIRS.map((d): WallFace => {
@@ -634,7 +630,7 @@ export class CanvasRenderer {
         drawn.push(pu);
       }
       // 管子畫在棋子之後：鑽在裡面的棋子（只有看得到的一方會畫）透過半透明的管壁看得到
-      if (isPipe(shown) && (!visible || !explored || visible.has(key) || explored.has(key))) {
+      if (isPipe(shown)) {
         this.upright();
         const ends = pipeOpeningsAt(state, p).map((d) => {
           const q = { x: p.x + DIR_VECTORS[d].x, y: p.y + DIR_VECTORS[d].y };
@@ -936,7 +932,7 @@ export class CanvasRenderer {
   }
 
   private sideColor(tile: TileState, key: string, visible: Set<string> | null, explored: Map<string, TileState> | null): string {
-    if (visible && explored && !visible.has(key)) return explored.has(key) ? '#4a4d52' : '#0c111b';
+    if (visible && explored && !visible.has(key)) return '#4a4d52';
     if (tile.fortress?.wall) return '#8a8f98';
     // 桌遊風：地形板的側面是木頭，水邊帶一點地形色
     return WATERY_SIDES.has(tile.terrainId) ? '#5a6f7a' : BOARD_SIDE;
@@ -977,8 +973,8 @@ export class CanvasRenderer {
   }
 
   /**
-   * 戰爭迷霧（單格）：未探索的格子以厚重雲霧完全遮住；探索過但目前看不見的格子
-   * 依記憶快照畫出當時的地形，再去飽和並壓暗，單位與動態效果都不顯示。
+   * 戰爭迷霧（單格）：目前看不見的格子依記憶快照（開局是原始地圖）畫出當時的地形，
+   * 再去飽和並壓暗，單位與動態效果都不顯示。
    * 看得見的格子在與看不見的格子相鄰的邊內側畫一圈柔和暗邊，讓視野範圍一眼可辨。
    */
   private drawFogTile(
@@ -989,7 +985,6 @@ export class CanvasRenderer {
     sy: number,
     visible: Set<string>,
     explored: Map<string, TileState>,
-    t: number,
   ): void {
     const { ctx } = this;
     const ts = TS;
@@ -1017,48 +1012,26 @@ export class CanvasRenderer {
       return;
     }
 
-    const snap = explored.get(key);
-    if (snap) {
-      // 地形快取畫的是現在的地形；看不見期間有變化的格子改畫成記憶中的樣子
-      const now = state.map.tiles[p.y][p.x];
-      if (!(snap.terrainId === now.terrainId && snap.snowLevel === now.snowLevel && snap.height === now.height && snap.fortress?.id === now.fortress?.id)) {
-        const remembered = (dx: number, dy: number): TileState | undefined => {
-          const n = { x: p.x + dx, y: p.y + dy };
-          const k = posKey(n);
-          return visible.has(k) ? state.map.tiles[n.y]?.[n.x] : (explored.get(k) ?? state.map.tiles[n.y]?.[n.x]);
-        };
-        this.drawGround(ctx, snap, p.x, p.y, sx, sy, remembered);
-      }
-      // 記憶：先去飽和，再壓暗
-      ctx.save();
-      ctx.globalCompositeOperation = 'saturation';
-      ctx.fillStyle = 'rgba(128,128,128,0.85)';
-      ctx.fillRect(sx, sy, ts, ts);
-      ctx.restore();
-      ctx.fillStyle = 'rgba(10,16,30,0.5)';
-      ctx.fillRect(sx, sy, ts, ts);
-      return;
+    const snap = rememberedTile(explored, key);
+    // 地形快取畫的是現在的地形；看不見期間有變化的格子改畫成記憶中的樣子
+    const now = state.map.tiles[p.y][p.x];
+    if (!(snap.terrainId === now.terrainId && snap.snowLevel === now.snowLevel && snap.height === now.height && snap.fortress?.id === now.fortress?.id)) {
+      const remembered = (dx: number, dy: number): TileState | undefined => {
+        const n = { x: p.x + dx, y: p.y + dy };
+        const k = posKey(n);
+        return visible.has(k) ? state.map.tiles[n.y]?.[n.x] : explored.get(k);
+      };
+      this.drawGround(ctx, snap, p.x, p.y, sx, sy, remembered);
     }
-
-    // 未探索：深色底＋緩慢飄動的雲團
-    ctx.fillStyle = '#0c111b';
-    ctx.fillRect(sx - 0.5, sy - 0.5, ts + 1, ts + 1);
+    // 記憶：先去飽和，再壓暗
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(sx, sy, ts, ts);
-    ctx.clip();
-    for (let i = 0; i < 2; i++) {
-      const r = hash2(p.x, p.y, 31 + i);
-      const cx = sx + ts * (0.25 + 0.5 * hash2(p.x, p.y, 7 + i)) + Math.sin(t * 0.25 + r * 6) * ts * 0.12;
-      const cy = sy + ts * (0.25 + 0.5 * hash2(p.x, p.y, 13 + i)) + Math.cos(t * 0.2 + r * 6) * ts * 0.08;
-      const rad = ts * (0.55 + 0.35 * r);
-      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
-      g.addColorStop(0, 'rgba(60,72,96,0.32)');
-      g.addColorStop(1, 'rgba(60,72,96,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
-    }
+    ctx.globalCompositeOperation = 'saturation';
+    ctx.fillStyle = 'rgba(128,128,128,0.85)';
+    ctx.fillRect(sx, sy, ts, ts);
     ctx.restore();
+    ctx.fillStyle = 'rgba(10,16,30,0.5)';
+    ctx.fillRect(sx, sy, ts, ts);
+
   }
 
   private drawReticle(sx: number, sy: number, color: string, strong: boolean): void {

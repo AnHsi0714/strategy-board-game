@@ -1,6 +1,6 @@
-// 某隊伍「所知」的地圖：看得見的格子是真實狀態，探索過的是記憶快照，沒看過的當作平地。
-// 尋路、移動成本、風級顯示等「讓玩家規劃」的計算都以此為準，避免透露迷霧中的地形與單位；
-// 實際移動與輪末結算仍使用真實狀態（撞上未知的障礙或敵人時才會停下）。
+// 某隊伍「所知」的地圖：看得見的格子是真實狀態，看不見的是記憶快照（開局就記得整張原始地圖，之後的變化要看見才更新）。
+// 尋路、移動成本、風級顯示等「讓玩家規劃」的計算都以此為準，避免透露迷霧中的地形變化與單位；
+// 實際移動與輪末結算仍使用真實狀態（撞上看不見的敵人、或看不見時才出現的障礙時才會停下）。
 
 import type { Pos } from './grid';
 import { posKey } from './grid';
@@ -21,14 +21,19 @@ export interface Perspective {
   memory: Map<string, TileState>;
 }
 
-const UNKNOWN_TILE: TileState = { terrainId: 'plain' };
+/** 記憶中的格子；開局就記下整張地圖，查不到代表座標超出地圖或記憶沒有初始化 */
+export function rememberedTile(memory: Map<string, TileState>, key: string): TileState {
+  const tile = memory.get(key);
+  if (!tile) throw new Error(`地形記憶裡沒有這一格：${key}`);
+  return tile;
+}
 
 /** 以某視角取得格子狀態；perspective 為 null 時是全知（真實狀態） */
 export function knownTile(state: GameState, pos: Pos, perspective: Perspective | null): TileState {
   if (!perspective) return tileAt(state, pos);
   const key = posKey(pos);
   if (perspective.visible.has(key)) return tileAt(state, pos);
-  return perspective.memory.get(key) ?? UNKNOWN_TILE;
+  return rememberedTile(perspective.memory, key);
 }
 
 /** 該視角是否看得見此格（全知時一律看得見） */

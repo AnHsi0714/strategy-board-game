@@ -10,6 +10,7 @@ import { tileAt } from '../src/core/state';
 import { endUnitTurn, startNextRound } from '../src/core/turnOrder';
 import { effectiveStats, type Unit } from '../src/core/unit';
 import { settleDrowning } from '../src/core/terrain/water';
+import { transformTerrain } from '../src/core/terrain/terrain';
 import { perspectiveOf } from '../src/core/vision';
 import { createSkillInstance, skillDef, statusDef, type ActiveSkillDef } from '../src/core/skills/defs';
 import { applyEffect } from '../src/core/skills/effects';
@@ -132,12 +133,14 @@ describe('M7 範圍形狀', () => {
     expect(keys).not.toContain('5,5');
   });
 
-  it('預覽範圍不會透露迷霧中未知的障礙物', () => {
+  it('預覽範圍依記憶中的地形：看不見時被打掉的障礙物，預覽照樣停在那裡（不透露變化）', () => {
     const archer = give(makeUnit('A', { x: 0, y: 0 }, { vision: 1 }), 'piercingArrow');
     const state = setup(['...#...'], [archer]);
     const def = active('piercingArrow');
-    expect(affectedTiles(state, archer, def, { x: 1, y: 0 }, perspectiveOf(state, 'A'))).toHaveLength(6);
-    expect(affectedTiles(state, archer, def, { x: 1, y: 0 })).toHaveLength(3);
+    expect(affectedTiles(state, archer, def, { x: 1, y: 0 }, perspectiveOf(state, 'A'))).toHaveLength(3);
+    transformTerrain(state, { x: 3, y: 0 }, 'destroy');
+    expect(affectedTiles(state, archer, def, { x: 1, y: 0 }, perspectiveOf(state, 'A'))).toHaveLength(3);
+    expect(affectedTiles(state, archer, def, { x: 1, y: 0 })).toHaveLength(6);
   });
 
   it('隕石擊碎障礙物並融化冰面', () => {

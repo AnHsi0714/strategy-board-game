@@ -2,7 +2,7 @@
 // render/ 與 ui/ 負責把它畫出來，絕不反向依賴。
 
 import type { Dir, Pos } from './grid';
-import { eq, inBounds } from './grid';
+import { eq, inBounds, posKey } from './grid';
 import type { PlayerId, Side, Unit } from './unit';
 import { isAlive } from './unit';
 import { EventBus, type GoldSource } from './events';
@@ -139,8 +139,8 @@ export interface GameState {
   config: GameConfig;
   modeId: 'annihilation' | 'ctf';
   /**
-   * 各玩家的地形記憶：posKey → 最後一次看見時的格子快照。
-   * 迷霧下看不見的格子依快照顯示，看不到之後發生的地形變化。
+   * 各玩家的地形記憶：posKey → 最後一次看見時的格子快照；開局時雙方都記得整張原始地圖（地圖是固定的，
+   * 不必撞了牆才知道那裡有牆）。迷霧下看不見的格子依快照顯示，看不到之後（技能等）造成的地形變化。
    */
   explored: Record<PlayerId, Map<string, TileState>>;
   /** 雙方各種族的存活數（每輪結束更新），決定種族陣容效果 */
@@ -174,6 +174,11 @@ export interface GoldRecord {
   round: number;
 }
 
+/** 開局的地形記憶：整張原始地圖 */
+function initialMemory(map: MapData): Map<string, TileState> {
+  return new Map(map.tiles.flatMap((row, y) => row.map((tile, x): [string, TileState] => [posKey({ x, y }), { ...tile }])));
+}
+
 export function createGameState(
   map: MapData,
   units: Unit[],
@@ -190,7 +195,7 @@ export function createGameState(
     // 複製一份，避免開關迷霧等執行期調整改到全域預設值（也讓測試彼此隔離）
     config: { ...config },
     modeId: opts.modeId ?? 'annihilation',
-    explored: { A: new Map(), B: new Map() },
+    explored: { A: initialMemory(map), B: initialMemory(map) },
     raceCounts: { A: {}, B: {} },
     leaders: { ...opts.leaders },
     zones: [],

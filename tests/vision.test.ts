@@ -64,28 +64,27 @@ describe('M6 shadowcasting 視野', () => {
 });
 
 describe('M6 戰爭迷霧記憶', () => {
-  it('看過的格子離開視野後仍記得', () => {
-    const u = makeUnit('A', { x: 0, y: 0 }, { vision: 2 });
-    const state = makeState(['.........'], [u]);
-    state.config.debugFullVision = false;
-    updateExplored(state);
-    u.pos = { x: 6, y: 0 };
-    updateExplored(state);
-    expect(state.explored.A.has(posKey({ x: 1, y: 0 }))).toBe(true);
-    expect(teamVision(state, 'A').has(posKey({ x: 1, y: 0 }))).toBe(false);
-    expect(state.explored.A.has(posKey({ x: 3, y: 0 }))).toBe(false);
-    expect(state.explored.B.size).toBe(0);
+  it('開局雙方都記得整張原始地圖，看不見的格子也知道地形', () => {
+    const u = makeUnit('A', { x: 0, y: 0 }, { vision: 1 });
+    const state = makeState(['....#..~.'], [u]);
+    expect(teamVision(state, 'A').has(posKey({ x: 4, y: 0 }))).toBe(false);
+    for (const side of ['A', 'B'] as const) {
+      expect(state.explored[side].size).toBe(9);
+      expect(state.explored[side].get('4,0')?.terrainId).toBe('obstacle');
+      expect(state.explored[side].get('7,0')?.terrainId).toBe('water');
+    }
   });
 
-  it('移動時自動更新探索記憶', () => {
+  it('移動中看見的地形變化會更新記憶', () => {
     const u = makeUnit('A', { x: 0, y: 0 }, { vision: 1, speed: 40 });
-    const state = makeState(['......'], [u]);
+    const state = makeState(['....#.'], [u]);
     registerVisionMemory(state);
     startNextRound(state);
-    expect(state.explored.A.has(posKey({ x: 3, y: 0 }))).toBe(false);
-    const path = [0, 1, 2].map((x) => ({ x, y: 0 }));
+    transformTerrain(state, { x: 4, y: 0 }, 'destroy');
+    expect(state.explored.A.get('4,0')?.terrainId).toBe('obstacle');
+    const path = [0, 1, 2, 3].map((x) => ({ x, y: 0 }));
     executeCommand(state, { kind: 'move', unitId: u.id, path }, { movePointsLeft: 4 });
-    expect(state.explored.A.has(posKey({ x: 3, y: 0 }))).toBe(true);
+    expect(state.explored.A.get('4,0')?.terrainId).toBe('rubble');
   });
 });
 
@@ -173,10 +172,18 @@ describe('M6 迷霧資訊不外洩', () => {
     expect(state.explored.A.get('2,0')?.terrainId).toBe('rubble');
   });
 
-  it('沒探索過的障礙物不會在移動範圍留下破洞，走到才停下', () => {
+  it('開局就知道的障礙物照常擋住移動範圍', () => {
     const mover = makeUnit('A', { x: 0, y: 0 }, { vision: 1, speed: 70 });
     const state = makeState(['.....#.'], [mover]);
     updateExplored(state);
+    expect(computeReachable(state, mover).has('5,0')).toBe(false);
+  });
+
+  it('看不見時才出現的障礙物不會在移動範圍留下破洞，走到才停下', () => {
+    const mover = makeUnit('A', { x: 0, y: 0 }, { vision: 1, speed: 70 });
+    const state = makeState(['.......'], [mover]);
+    updateExplored(state);
+    state.map.tiles[0][5] = { terrainId: 'obstacle', obstacleHp: 500 };
     const reach = computeReachable(state, mover);
     expect(reach.has('5,0')).toBe(true);
     expect(reach.has('6,0')).toBe(true);
