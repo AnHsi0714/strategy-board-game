@@ -26,6 +26,7 @@ import { creepInfoHtml, itemsPanelHtml } from './shop';
 import { modeStatusHtml } from './modeStatus';
 import type { Victory } from '../core/modes/mode';
 import type { Skin } from '../render/skin';
+import { DAMAGE_NOTE, handleSkillTextClick, hasShieldedDamage, skillTextHtml, skillTextMode, skillTextToggleHtml } from './skillText';
 import { initTooltips, tipAttr, tipSource } from './tooltip';
 import { version } from '../../package.json';
 
@@ -247,7 +248,11 @@ function iconTileHtml(t: IconTile): string {
 }
 
 function tipBody(name: string, meta: string, desc: string, blocked?: string | null): string {
-  return `<strong>${name}</strong>${meta ? `<small>${meta}</small>` : ''}<p>${desc}</p>${blocked ? `<p class="tip-warn">${blocked}</p>` : ''}`;
+  return tipHtml(name, meta, `<p>${desc}</p>`, blocked);
+}
+
+function tipHtml(name: string, meta: string, body: string, blocked?: string | null): string {
+  return `<strong>${name}</strong>${meta ? `<small>${meta}</small>` : ''}${body}${blocked ? `<p class="tip-warn">${blocked}</p>` : ''}`;
 }
 
 /**
@@ -289,6 +294,7 @@ function fieldSkillLimitText(state: GameState, fs: FieldSkillState): string {
 
 function skillListHtml(state: GameState, unit: Unit, frame: HudFrame, skin: Skin): string {
   if (unit.skills.length === 0 && unit.passiveIds.length === 0) return '';
+  const stats = () => effectiveStats(unit, state);
   const passiveTile = (id: string, key: string, cd = 0) => {
     const def = skillDef(id);
     const maxCd = def.kind === 'passive' ? def.cd : undefined;
@@ -297,7 +303,7 @@ function skillListHtml(state: GameState, unit: Unit, frame: HudFrame, skin: Skin
       img: skin.icon('skill', id),
       label: `${def.name}（被動）`,
       tipId: `tip-skill-${key}`,
-      tipHtml: tipBody(def.name, meta, def.description),
+      tipHtml: tipHtml(def.name, meta, skillTextHtml(def, stats)),
       cls: 'passive',
       cd,
     });
@@ -310,12 +316,13 @@ function skillListHtml(state: GameState, unit: Unit, frame: HudFrame, skin: Skin
     const meta = [def.isUltimate ? '大招' : '主動', costText, inst.cd > 0 ? `冷卻 ${inst.cd}` : `CD ${def.cd}`, inst.chargesLeft !== undefined ? `剩 ${inst.chargesLeft} 次` : '']
       .filter(Boolean)
       .join('・');
+    const note = skillTextMode() === 'detailed' && hasShieldedDamage(def) ? DAMAGE_NOTE : '';
     const blocked = frame.canAct ? castBlockReason(state, unit, inst.skillId) : '不是這名角色的回合';
     return iconTileHtml({
       img: skin.icon('skill', inst.skillId),
       label: def.name,
       tipId: `tip-skill-s${i}`,
-      tipHtml: tipBody(def.name, meta, def.description, blocked),
+      tipHtml: tipHtml(def.name, meta, skillTextHtml(def, stats) + note, blocked),
       data: `data-skill="${inst.skillId}"`,
       blocked,
       pending: frame.pendingSkillId === inst.skillId,
@@ -367,7 +374,10 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
       <div id="hud-mode" class="mode-status"></div>
       <section class="panel" id="hud-unit" aria-label="角色資訊"></section>
       <section class="panel" aria-labelledby="hud-h-skills">
-        <h3 id="hud-h-skills">技能</h3>
+        <div class="panel-head">
+          <h3 id="hud-h-skills">技能</h3>
+          <span id="hud-skill-text">${skillTextToggleHtml()}</span>
+        </div>
         <div id="hud-skills"></div>
       </section>
       <section class="panel" aria-labelledby="hud-h-field">
@@ -410,6 +420,13 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
   toggle(container.querySelector<HTMLButtonElement>('#hud-shop-toggle')!, (open) => {
     shopOpen = open;
   });
+  // 換說明方式後，技能提示框的內容由下一次 update 重建
+  const skillTextEl = container.querySelector<HTMLElement>('#hud-skill-text')!;
+  skillTextEl.addEventListener('click', (e) => {
+    if (!handleSkillTextClick(e.target)) return;
+    skillTextEl.innerHTML = skillTextToggleHtml();
+    skillTextEl.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+  });
 
   const roundEl = container.querySelector<HTMLElement>('#hud-round')!;
   const modeEl = container.querySelector<HTMLElement>('#hud-mode')!;
@@ -451,6 +468,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
     const btn = usableButton(e, 'button[data-skill]');
     if (btn?.dataset.skill) callbacks.onSkillClick(btn.dataset.skill);
   });
+
   itemsEl.addEventListener('click', (e) => {
     const btn = usableButton(e, 'button[data-buy], button[data-sell]');
     if (!btn) return;

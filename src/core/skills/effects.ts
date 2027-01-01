@@ -4,7 +4,7 @@ import type { Pos } from '../grid';
 import { DIR_VECTORS, add, distance, eq, manhattan } from '../grid';
 import type { GameState } from '../state';
 import { aliveUnits, unitAt, unitById } from '../state';
-import type { StatusInstance, Unit } from '../unit';
+import type { StatusInstance, Unit, UnitStats } from '../unit';
 import { effectiveStats, isAlive, playerOwner, syncMaxHp } from '../unit';
 import { resolveDamage } from '../combat';
 import type { DamageKind } from '../events';
@@ -32,16 +32,20 @@ function stacksOf(unit: Unit, statusId: string): number {
   return unit.statuses.filter((s) => s.id === statusId).reduce((sum, s) => sum + (s.stacks ?? 1), 0);
 }
 
-export function evalFormula(f: Formula, caster: Unit | undefined, state: GameState, target?: Unit): number {
-  let v = f.flat;
-  if (target && f.perTargetStack) v += f.perTargetStack.amount * stacksOf(target, f.perTargetStack.statusId);
-  if (caster) {
-    const stats = effectiveStats(caster, state);
-    v += (f.pAtkScale ?? 0) * stats.pAtk + (f.mAtkScale ?? 0) * stats.mAtk + (f.maxHpScale ?? 0) * stats.maxHp;
-    const { perStack } = f;
-    if (perStack) v += perStack.amount * stacksOf(caster, perStack.statusId);
-  }
+/** 公式的計算本身；和技能說明（ui/skillText.ts）共用，顯示的數字才不會和實際結算脫節 */
+export function formulaValue(f: Formula, stats: UnitStats | undefined, casterStacks = 0, targetStacks = 0): number {
+  let v = f.flat + (f.perTargetStack?.amount ?? 0) * targetStacks + (f.perStack?.amount ?? 0) * casterStacks;
+  if (stats) v += (f.pAtkScale ?? 0) * stats.pAtk + (f.mAtkScale ?? 0) * stats.mAtk + (f.maxHpScale ?? 0) * stats.maxHp;
   return Math.round(v);
+}
+
+export function evalFormula(f: Formula, caster: Unit | undefined, state: GameState, target?: Unit): number {
+  return formulaValue(
+    f,
+    caster && effectiveStats(caster, state),
+    caster && f.perStack ? stacksOf(caster, f.perStack.statusId) : 0,
+    target && f.perTargetStack ? stacksOf(target, f.perTargetStack.statusId) : 0,
+  );
 }
 
 export type EffectDef = {

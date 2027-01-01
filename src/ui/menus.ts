@@ -7,6 +7,7 @@ import { createDraft, currentStep, draftChoose, isTaken, mapUnavailableReason, t
 import { skillDef, type LeaderEffectDef } from '../core/skills/defs';
 import { raceDef } from '../data/races';
 import { TEAM_NAMES, unitPortrait } from '../render/unitArt';
+import { DAMAGE_NOTE, handleSkillTextClick, skillTextHtml, skillTextMode, skillTextToggleHtml } from './skillText';
 import type { Handoff } from './handoff';
 import type { GameState, MapData } from '../core/state';
 import type { GameConfig } from '../data/config';
@@ -192,7 +193,7 @@ function detailHtml(c: DraftCharacter): string {
     .map((id) => {
       const def = skillDef(id);
       const tag = def.kind === 'passive' ? '被動' : def.isUltimate ? '大招' : '主動';
-      return `<li><strong>${def.name}</strong><small>${tag}</small>${def.description}</li>`;
+      return `<li><strong>${def.name}</strong><small>${tag}</small>${skillTextHtml(def, () => s)}</li>`;
     })
     .join('');
   const leader = c.leaderEffect ? `<p class="draft-leader">隊長效果：${c.leaderEffect.description}</p>` : '<p class="draft-leader none">無隊長效果</p>';
@@ -200,7 +201,8 @@ function detailHtml(c: DraftCharacter): string {
     <h3>${c.name}<small>${raceNames(c)}</small></h3>
     <p class="draft-statline">生命 ${s.maxHp}　物攻 ${s.pAtk}　魔攻 ${s.mAtk}　物防 ${s.pDef}　魔防 ${s.mDef}　速度 ${s.speed}　射程 ${s.atkRange}　視野 ${s.vision}　能量 ${s.maxEnergy}</p>
     ${leader}
-    <ul class="draft-skills">${skills}</ul>`;
+    <div class="panel-head"><span class="draft-label">技能</span>${skillTextToggleHtml()}</div>
+    <ul class="draft-skills">${skills}</ul>${skillTextMode() === 'detailed' ? DAMAGE_NOTE : ''}`;
 }
 
 export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<DraftResult> {
@@ -310,6 +312,11 @@ export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<D
 
     el.addEventListener('click', (e) => {
       const target = e.target as HTMLElement;
+      if (handleSkillTextClick(target)) {
+        render();
+        el.querySelector<HTMLElement>('[data-skill-text][aria-pressed="true"]')?.focus();
+        return;
+      }
       const card = target.closest<HTMLButtonElement>('.draft-card');
       if (card && !card.classList.contains('taken') && !card.classList.contains('banned')) {
         selected = card.dataset.id ?? null;
