@@ -30,7 +30,7 @@ import { flagShownTo } from '../core/modes/ctf';
 import { drawFlag, drawFlagBase } from './flagArt';
 import { STANDEE_H, TEAM_NAMES, TEAM_PALETTES, type TokenOptions, drawStandee, drawStatusPips, drawToken, drawTokenShadow, drawUnitBars } from './unitArt';
 import { BLOCK_SPECS, PROP_SPECS, type PropSprite, type Skin, type SkinImage, imageSize } from './skin';
-import { drawPixelStationCrystal, drawPixelTerrainAnim } from './pixelAnim';
+import { drawPixelMist, drawPixelStationCrystal, drawPixelTerrainAnim } from './pixelAnim';
 import { drawPixelLabel, drawPixelText } from './pixelText';
 import { brickTextures, bridgeTextures, drawBridgeDeck, drawBridgeSides, drawBrickBlock, drawFence, drawPipe, pipeTextures, type WallFace } from './sewerArt';
 
@@ -375,17 +375,11 @@ export class CanvasRenderer {
           ctx.setLineDash([]);
           return;
         }
-        ctx.fillStyle = 'rgba(190,225,255,0.16)';
+        // 目前只有靈霧延滯會留下非偵查的區域：紫色霧團，和地形上的灰白霧分得開
+        ctx.fillStyle = 'rgba(120,70,180,0.32)';
         square(sx, sy);
-        // 飄落的雪花
-        ctx.fillStyle = 'rgba(240,248,255,0.85)';
-        for (let i = 0; i < 3; i++) {
-          const h = hash2(p.x, p.y, i);
-          const fy = (h * 7.3 + t * (0.25 + 0.1 * i)) % 1;
-          const fx = (h * 13.1 + 0.08 * Math.sin(t * 2 + i + h * 6)) % 1;
-          ctx.fillRect(sx + fx * ts, sy + fy * ts, 2, 2);
-        }
-        this.strokeEdges(p, sx, sy, keys, 'rgba(170,215,255,0.8)', 1.5, 2);
+        drawPixelMist(ctx, p.x, p.y, ts, sx, sy, t, 'rgba(199,155,255,0.3)', 'rgba(225,200,255,0.35)');
+        this.strokeEdges(p, sx, sy, keys, 'rgba(199,155,255,0.95)', 2, 2);
       });
     }
 
