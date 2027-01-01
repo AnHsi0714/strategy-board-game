@@ -42,9 +42,7 @@ describe('M6 shadowcasting 視野', () => {
     expect(seen(v, 1, 0)).toBe(true);
     expect(seen(v, 2, 0)).toBe(false);
     expect(computeReachable(state, u).has('1,0')).toBe(false);
-    const info = describeTile(state, { x: 1, y: 0 });
-    expect(info).toContain('水');
-    expect(info).toContain('有霧');
+    expect(describeTile(state, { x: 1, y: 0 }).split('\n')).toEqual(['水　高度 0', '有霧（擋住後方視線）']);
   });
 
   it('水上的霧在水結冰後還在', () => {

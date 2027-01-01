@@ -3,7 +3,7 @@
 // 版面只放圖示與數字，名稱、說明與不能用的原因放進提示框（tooltip.ts）。
 
 import type { Pos } from '../core/grid';
-import { DIR_VECTORS, add, inBounds, posKey } from '../core/grid';
+import { DIR_VECTORS, add, eq, inBounds, posKey } from '../core/grid';
 import type { GameState, TileState } from '../core/state';
 import { tileAt, unitById } from '../core/state';
 import { effectiveStats, isAlive, playerOwner } from '../core/unit';
@@ -96,51 +96,68 @@ function heightText(state: GameState, tile: TileState): string {
   return sealsToCeiling(state, tile) ? '高度 ∞' : `高度 ${standHeight(tile)}`;
 }
 
-/** 格子資訊描述，例如「平地　三級北風」「雪地（2 級）」「障礙物（生命 50）」「水　有霧（擋住後方視線）」 */
-
+/**
+ * 格子資訊：第一行是地形本身（名稱、堡壘、高度、生命等），之後每個疊在格子上的效果各一行
+ * （霧、積雪、風、水流、能量站、持續區域），效果疊得再多也看得清楚。例如
+ * 「水　高度 0」換行「有霧（擋住後方視線）」換行「靈霧・剩 2 回合（身在靈霧中：…）」
+ */
 export function describeTile(state: GameState, pos: Pos, view: TileView = {}): string {
   const tile = view.memory ?? tileAt(state, pos);
-  const parts: string[] = [terrainDef(tile.terrainId).name];
-  if (tile.fog) parts.push('有霧（擋住後方視線）');
-  if (tile.fortress) parts.push(`${TEAM_NAMES[tile.fortress.owner]}堡壘${tile.fortress.wall ? '城牆' : ''}`);
-  parts.push(heightText(state, tile));
+  const main: string[] = [terrainDef(tile.terrainId).name];
+  const effects: string[] = [];
+  if (tile.fortress) main.push(`${TEAM_NAMES[tile.fortress.owner]}堡壘${tile.fortress.wall ? '城牆' : ''}`);
+  main.push(heightText(state, tile));
   // 管道走向由地圖固定的相鄰管道決定，記憶中的格子也照樣顯示
   if (isPipe(tile)) {
     const openings = pipeOpenings((d) => {
       const q = add(pos, DIR_VECTORS[d]);
       return inBounds(q, state.map.width, state.map.height) ? tileAt(state, q) : undefined;
     });
-    parts.push(`開口：${openings.map((d) => DIR_NAMES[d]).join('、')}`);
+    main.push(`開口：${openings.map((d) => DIR_NAMES[d]).join('、')}`);
   }
+  if (tile.fog) effects.push('有霧（擋住後方視線）');
   if (view.memory) {
-    parts.push('（記憶）');
-    if (tile.terrainId === 'snow') parts.push(`積雪 ${tile.snowLevel ?? 1} 級`);
-    if (tile.wind) parts.push(`${DIR_NAMES[tile.wind.dir]}風（基礎 ${tile.wind.level} 級）`);
-    if (tile.flow && isWater(tile)) parts.push(`水流向${DIR_NAMES[tile.flow.dir]}`);
-    return parts.join('　');
+    main.push('（記憶）');
+    if (tile.terrainId === 'snow') effects.push(`積雪 ${tile.snowLevel ?? 1} 級`);
+    if (tile.wind) effects.push(`${DIR_NAMES[tile.wind.dir]}風（基礎 ${tile.wind.level} 級）`);
+    if (tile.flow && isWater(tile)) effects.push(`水流向${DIR_NAMES[tile.flow.dir]}`);
+    return [main.join('　'), ...effects].join('\n');
   }
-  if (tile.obstacleHp !== undefined) parts.push(`生命 ${tile.obstacleHp}`);
+  if (tile.obstacleHp !== undefined) main.push(`生命 ${tile.obstacleHp}`);
   const fortress = tile.fortress?.wall ? fortressAt(state, pos) : undefined;
   const wall = fortress ? wallAt(fortress, pos) : undefined;
-  if (fortress && wall) parts.push(`城牆生命 ${wall.hp}/${fortress.wallHp}${wall.pShield || wall.mShield ? `（盾 ${wall.pShield}/${wall.mShield}）` : ''}`);
+  if (fortress && wall) main.push(`城牆生命 ${wall.hp}/${fortress.wallHp}${wall.pShield || wall.mShield ? `（盾 ${wall.pShield}/${wall.mShield}）` : ''}`);
+  if (tile.terrainId === 'ice') main.push(`速度 +${state.config.iceSpeedBonus}`);
   if (tile.terrainId === 'snow') {
     const lv = tile.snowLevel ?? 1;
     const penalty = state.config.snowSpeedPenalty[lv];
-    parts.push(`積雪 ${lv} 級${penalty ? `（速度 ${penalty}）` : '（薄霜）'}`);
-    parts.push(`踩踏 ${tile.snowPasses ?? 0}/${state.config.snowPassDowngrade}`);
+    effects.push(`積雪 ${lv} 級${penalty ? `（速度 ${penalty}）` : '（薄霜）'}・踩踏 ${tile.snowPasses ?? 0}/${state.config.snowPassDowngrade}`);
   }
-  if (tile.terrainId === 'ice') parts.push(`速度 +${state.config.iceSpeedBonus}`);
   if (tile.wind) {
     const eff = effectiveWindAt(state, pos, { perspective: view.perspective })?.level ?? 0;
     const kind = eff >= STRONG_WIND ? '強風' : eff > 0 ? '弱風' : '無風';
     const decay = eff !== tile.wind.level ? `（基礎 ${tile.wind.level} 級，被擋衰減）` : '';
-    parts.push(eff > 0 ? `${LEVEL_NAMES[eff]}級${DIR_NAMES[tile.wind.dir]}風・${kind}${decay}` : `${DIR_NAMES[tile.wind.dir]}風被擋住${decay}`);
+    effects.push(eff > 0 ? `${LEVEL_NAMES[eff]}級${DIR_NAMES[tile.wind.dir]}風・${kind}${decay}` : `${DIR_NAMES[tile.wind.dir]}風被擋住${decay}`);
   }
-  if (tile.flow && isWater(tile)) parts.push(`水流向${DIR_NAMES[tile.flow.dir]}`);
+  if (tile.flow && isWater(tile)) effects.push(`水流向${DIR_NAMES[tile.flow.dir]}`);
   if (tile.terrainId === 'station') {
-    parts.push(tile.stationCooldown ? `充能中（${tile.stationCooldown} 輪）` : '可補充能量');
+    effects.push(tile.stationCooldown ? `充能中（${tile.stationCooldown} 輪）` : '可補充能量');
   }
-  return parts.join('　');
+  effects.push(...zoneNotes(state, pos, view.perspective));
+  return [main.join('　'), ...effects].join('\n');
+}
+
+/**
+ * 這格上的持續區域與效果，讓敵人決定要不要走進去；偵查類區域只有施放方知道，其餘看得見這格就看得到。
+ * 效果取自區域掛給敵人的狀態說明，和角色身上狀態的提示是同一段文字
+ */
+function zoneNotes(state: GameState, pos: Pos, perspective: Perspective | null | undefined): string[] {
+  return state.zones
+    .filter((z) => z.tiles.some((p) => eq(p, pos)) && !(z.def.reveal && perspective && z.owner !== perspective.owner))
+    .map((z) => {
+      const effect = z.def.enemyStatus ? statusDef(z.def.enemyStatus).description : z.def.reveal ? '施放方看得見區域內所有格子與隱身單位' : '';
+      return `${z.def.name}・剩 ${z.turnsLeft} 回合${effect ? `（${effect}）` : ''}`;
+    });
 }
 
 /** 一列數值條：圖示＋條＋數字（數字印在面板上而不是彩色條上，對比才夠） */
@@ -553,8 +570,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
         const memory = perspective && !perspective.visible.has(key) ? rememberedTile(perspective.memory, key) : undefined;
         const tileView: TileView = { perspective, memory };
         const shown = memory ?? tileAt(state, frame.hoverPos);
-        tileHtml = `<img class="legend-swatch" src="${terrainThumb(shown.terrainId, shown.fog)}" alt="" />
-           <span class="coord">${frame.hoverPos.x},${frame.hoverPos.y}</span>${describeTile(state, frame.hoverPos, tileView)}`;
+        tileHtml = `<img class="legend-swatch" src="${terrainThumb(shown.terrainId, shown.fog)}" alt="" /><span class="coord">${frame.hoverPos.x},${frame.hoverPos.y}</span><span class="tile-desc">${describeTile(state, frame.hoverPos, tileView)}</span>`;
       }
       setHtml(tileEl, 'tile', tileHtml);
 

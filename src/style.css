@@ -384,9 +384,11 @@ button.icon-tile:active:not([aria-disabled='true']) { transform: translateY(var(
 .field-name small { display: block; color: var(--muted); }
 .interrupt-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 2px; }
 
-.tile-info { display: flex; align-items: center; gap: 8px; min-height: 30px; margin: 0 2px; padding: 4px 8px; background: var(--inset); box-shadow: var(--edge); }
+.tile-info { display: flex; align-items: flex-start; gap: 8px; min-height: 30px; margin: 0 2px; padding: 4px 8px; background: var(--inset); box-shadow: var(--edge); }
 .tile-info em, .coord { color: var(--muted); }
 .coord { margin-right: 6px; }
+/* 地形一行、疊在格子上的每個效果各一行（hud.describeTile 以換行分開） */
+.tile-desc { white-space: pre-line; }
 .legend-swatch { flex: none; width: 18px; height: 18px; image-rendering: auto; }
 
 #hud > #hud-endturn, #hud > #deploy-done { margin: 2px 2px 6px; }

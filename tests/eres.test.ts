@@ -10,7 +10,8 @@ import { createUnit, effectiveStats, movePoints, type PlayerId, type Unit } from
 import { createSkillInstance, type LeaderEffectDef } from '../src/core/skills/defs';
 import { applyEffect } from '../src/core/skills/effects';
 import { registerPassives } from '../src/core/skills/passives';
-import { canSee, canSeeUnit, visibleTiles } from '../src/core/vision';
+import { canSee, canSeeUnit, perspectiveOf, visibleTiles } from '../src/core/vision';
+import { describeTile } from '../src/ui/hud';
 import { makeState, makeUnit } from './helpers';
 
 const BIG = Array<string>(13).fill('.............');
@@ -111,6 +112,30 @@ describe('艾雷斯：靈霧延滯', () => {
     expect(effectiveStats(corner, state).speed).toBe(22);
     endUnitTurn(state);
     expect(effectiveStats(corner, state).speed).toBe(30);
+  });
+
+  it('查看地形時寫出這格有靈霧、剩餘回合與效果，靈霧外的格子不寫；雙方都看得到', () => {
+    const eres = spawn('eres', 'A', { x: 2, y: 2 });
+    const foe = foeAt({ x: 5, y: 3 });
+    const state = start([eres, foe]);
+    cast(state, eres, 'spiritMist', { x: 4, y: 2 });
+    const seenByFoe = describeTile(state, { x: 5, y: 3 }, { perspective: perspectiveOf(state, 'B') });
+    expect(seenByFoe).toContain('靈霧・剩 2 回合');
+    expect(seenByFoe).toContain('移動點數減半');
+    expect(seenByFoe).not.toContain('艾雷斯');
+    // 地形一行、每個效果各一行，效果疊多了也看得清楚
+    expect(seenByFoe.split('\n')).toEqual(['平地　高度 0', expect.stringMatching(/^靈霧・剩 2 回合（.+）$/)]);
+    expect(describeTile(state, { x: 5, y: 3 }, { perspective: perspectiveOf(state, 'A') })).toContain('靈霧・剩 2 回合');
+    expect(describeTile(state, { x: 6, y: 2 })).not.toContain('靈霧');
+  });
+
+  it('靈光一閃的偵查區域只有施放方在地形資訊裡看得到', () => {
+    const eres = spawn('eres', 'A', { x: 2, y: 2 });
+    const foe = foeAt({ x: 3, y: 2 });
+    const state = start([eres, foe]);
+    expect(cast(state, eres, 'illuminate', eres.pos).ok).toBe(true);
+    expect(describeTile(state, foe.pos, { perspective: perspectiveOf(state, 'A') })).toContain('靈光');
+    expect(describeTile(state, foe.pos, { perspective: perspectiveOf(state, 'B') })).not.toContain('靈光');
   });
 
   it('靈霧持續 2 回合，消失後霧中的敵人恢復正常', () => {
