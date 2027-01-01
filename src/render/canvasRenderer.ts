@@ -21,7 +21,7 @@ import { statusDef } from '../core/skills/defs';
 import { isStealthed } from '../core/skills/traits';
 import { type Camera, type Matrix, TS } from './camera';
 import type { FxLayer } from './animations';
-import { bridgeDeck, bridgeShadow, bridgeWater, drawBridgeBoards, drawTerrainAnim, drawTerrainBase, hash2, type BridgeDeck } from './terrainArt';
+import { bridgeDeck, bridgeShadow, bridgeWater, drawBridgeBoards, drawStationCrystal, drawTerrainAnim, drawTerrainBase, hash2, type BridgeDeck } from './terrainArt';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isBreakable, isPipe, isWater, pipeOpeningsAt, terrainDef, tileHeight } from '../core/terrain/terrain';
 import type { Victory } from '../core/modes/mode';
@@ -29,6 +29,7 @@ import { inSafeZone, nextShrinkRound, safeZone } from '../core/modes/annihilatio
 import { objectiveCarrier, objectiveShownTo } from '../core/modes/ctf';
 import { STANDEE_H, TEAM_NAMES, TEAM_PALETTES, type TokenOptions, drawStandee, drawStatusPips, drawToken, drawTokenShadow, drawUnitBars, roundRect } from './unitArt';
 import { BLOCK_SPECS, PROP_SPECS, type PropSprite, type Skin, type SkinImage, imageSize } from './skin';
+import { drawPixelStationCrystal, drawPixelTerrainAnim } from './pixelAnim';
 import { brickTextures, bridgeTextures, drawBridgeDeck, drawBridgeSides, drawBrickBlock, drawFence, drawPipe, pipeTextures, type WallFace } from './sewerArt';
 
 /** 依鏡頭角度程式繪製的地下水道物件（管道、鐵柵欄）底下的地面 */
@@ -289,7 +290,8 @@ export class CanvasRenderer {
       if (!isVisible(p)) return;
       const tile = state.map.tiles[p.y][p.x];
       const windLevel = tile.wind ? effectiveWindAt(state, p, { perspective })?.level : undefined;
-      drawTerrainAnim(ctx, tile, p.x, p.y, ts, sx, sy, t, windLevel);
+      // 像素風的動態效果也以地面貼圖的像素為單位畫，和底下的貼圖同一種顆粒
+      (this.skin.pixelated ? drawPixelTerrainAnim : drawTerrainAnim)(ctx, tile, p.x, p.y, ts, sx, sy, t, windLevel);
     });
 
     // ── 部署區（陣營色淡染＋虛線外框） ──
@@ -614,6 +616,13 @@ export class CanvasRenderer {
           const damage = this.obstacleDamage(state, p, isVisible(p));
           this.drawProp(prop, cam.tileCenter(p), !isVisible(p), damage, p);
           if (damage > 0) damagedObstacles.push({ p, damage });
+        }
+        // 能量補充站的水晶像岩石一樣正面立著；和地面的光一樣只在看得見時畫（冷卻狀態是即時資訊）
+        if (shown.terrainId === 'station' && isVisible(p)) {
+          const c = cam.tileCenter(p);
+          const ready = !state.map.tiles[p.y][p.x].stationCooldown;
+          const bob = ready ? Math.sin(t * 2 + p.x) : 0;
+          (this.skin.pixelated ? drawPixelStationCrystal : drawStationCrystal)(ctx, c.x, c.y, ts * 0.4, ready, bob);
         }
       }
       if (key === objectiveKey) {

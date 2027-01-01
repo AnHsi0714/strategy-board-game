@@ -729,6 +729,59 @@ function chevrons(ctx: CanvasRenderingContext2D, px: number, py: number, ts: num
   ctx.restore();
 }
 
+/**
+ * 能量補充站的浮空水晶（U 座標，正面朝向鏡頭）：footY＝格子頂面中心，h＝水晶高度，
+ * bob＝上下浮動（-1～1，冷卻中給 0）。冷卻中是灰色
+ */
+export function drawStationCrystal(ctx: CanvasRenderingContext2D, cx: number, footY: number, h: number, ready: boolean, bob: number): void {
+  const w = h * 0.32;
+  const bottom = footY - h * 0.3 + bob * h * 0.08;
+  const top = bottom - h;
+  const belt = top + h * 0.38;
+  const cg = ctx.createLinearGradient(cx - w, top, cx + w, bottom);
+  if (ready) {
+    cg.addColorStop(0, '#e8fdff');
+    cg.addColorStop(0.5, '#5fd6f5');
+    cg.addColorStop(1, '#1a7fb0');
+  } else {
+    cg.addColorStop(0, '#9aa3ad');
+    cg.addColorStop(1, '#4f5760');
+  }
+  ctx.fillStyle = cg;
+  ctx.beginPath();
+  ctx.moveTo(cx, top);
+  ctx.lineTo(cx + w, belt);
+  ctx.lineTo(cx, bottom);
+  ctx.lineTo(cx - w, belt);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = ready ? 'rgba(220,250,255,0.9)' : 'rgba(60,66,74,0.9)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  ctx.beginPath();
+  ctx.moveTo(cx, top);
+  ctx.lineTo(cx - w, belt);
+  ctx.lineTo(cx - w * 0.2, belt);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** 能量補充站的冷卻倒數徽章（格子右上角）：要讀的數字，兩種風格都用清楚的字，不做像素化 */
+export function stationCooldownBadge(ctx: CanvasRenderingContext2D, px: number, py: number, ts: number, rounds: number): void {
+  const bx = px + ts - ts * 0.17;
+  const by = py + ts * 0.17;
+  ctx.fillStyle = 'rgba(20,24,30,0.85)';
+  ctx.beginPath();
+  ctx.arc(bx, by, ts * 0.13, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#9fdcf0';
+  ctx.font = `bold ${Math.floor(ts * 0.18)}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(rounds), bx, by + 0.5);
+}
+
 /** 每幀疊加。t = 秒 */
 export function drawTerrainAnim(
   ctx: CanvasRenderingContext2D,
@@ -810,56 +863,12 @@ export function drawTerrainAnim(
         ctx.fillStyle = glow;
         ctx.fillRect(px, py, ts, ts);
       }
-      // 浮空水晶
-      const bob = ready ? Math.sin(t * 2 + x) * ts * 0.04 : 0;
-      const h = ts * 0.26;
-      const w = ts * 0.13;
-      const top = cy - h * 0.75 + bob;
+      // 浮空水晶投在地上的影子；水晶本身由 drawStationCrystal 正面立著畫
       ctx.fillStyle = 'rgba(0,0,0,0.25)';
       ctx.beginPath();
-      ctx.ellipse(cx, cy + ts * 0.12, w * 0.9, w * 0.35, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy, ts * 0.12, ts * 0.08, 0, 0, Math.PI * 2);
       ctx.fill();
-      const cg = ctx.createLinearGradient(cx - w, top, cx + w, top + h);
-      if (ready) {
-        cg.addColorStop(0, '#e8fdff');
-        cg.addColorStop(0.5, '#5fd6f5');
-        cg.addColorStop(1, '#1a7fb0');
-      } else {
-        cg.addColorStop(0, '#9aa3ad');
-        cg.addColorStop(1, '#4f5760');
-      }
-      ctx.fillStyle = cg;
-      ctx.beginPath();
-      ctx.moveTo(cx, top - h * 0.25);
-      ctx.lineTo(cx + w, top + h * 0.35);
-      ctx.lineTo(cx, top + h);
-      ctx.lineTo(cx - w, top + h * 0.35);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = ready ? 'rgba(220,250,255,0.9)' : 'rgba(60,66,74,0.9)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,0.45)';
-      ctx.beginPath();
-      ctx.moveTo(cx, top - h * 0.25);
-      ctx.lineTo(cx - w, top + h * 0.35);
-      ctx.lineTo(cx - w * 0.2, top + h * 0.35);
-      ctx.closePath();
-      ctx.fill();
-      if (!ready) {
-        // 冷卻倒數徽章
-        const bx = px + ts - ts * 0.17;
-        const by = py + ts * 0.17;
-        ctx.fillStyle = 'rgba(20,24,30,0.85)';
-        ctx.beginPath();
-        ctx.arc(bx, by, ts * 0.13, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#9fdcf0';
-        ctx.font = `bold ${Math.floor(ts * 0.18)}px sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(String(tile.stationCooldown), bx, by + 0.5);
-      }
+      if (tile.stationCooldown) stationCooldownBadge(ctx, px, py, ts, tile.stationCooldown);
       break;
     }
   }
