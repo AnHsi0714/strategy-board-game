@@ -9,6 +9,7 @@ import type { LeaderEffectDef, StatModifiers } from './skills/defs';
 import { traitsOf } from './skills/traits';
 import { visibleEnemies } from './vision';
 import type { FieldSkillState } from './fieldSkills';
+import { itemDef } from './items';
 
 export type PlayerId = 'A' | 'B';
 /** 單位所屬陣營：玩家之一，或中立野怪 */
@@ -223,6 +224,7 @@ export function effectiveStats(
 
   // 站在高處看得更遠；視野 0（看不見）的單位不因高度恢復視野
   if (s.vision > 0) s.vision += standHeight(tileAt(state, u.pos));
+  for (const id of u.items) s.maxEnergy += itemDef(id).maxEnergy ?? 0;
 
   s.maxHp = Math.max(1, s.maxHp);
   s.pAtk = Math.max(0, s.pAtk);
@@ -233,6 +235,16 @@ export function effectiveStats(
   s.atkRange = clampRadius(s.atkRange);
   s.vision = clampRadius(s.vision);
   return s;
+}
+
+/** 每回合開始回復的能量：角色本身的回復量（沒設定就用全域預設）加上裝備的回能 */
+export function energyRegenOf(u: Unit, state: GameState): number {
+  return (u.energyRegen ?? state.config.energyRegenPerTurn) + u.items.reduce((sum, id) => sum + (itemDef(id).energyRegen ?? 0), 0);
+}
+
+/** 能量上限變少（賣掉加能量上限的裝備）時，截掉超出的能量 */
+export function clampEnergy(state: GameState, u: Unit): void {
+  u.energy = Math.min(u.energy, effectiveStats(u, state).maxEnergy);
 }
 
 /** 生命上限改變後調整目前生命：上限增加時同量增加，減少時只截掉超出的部分 */

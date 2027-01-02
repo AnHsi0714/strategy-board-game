@@ -45,7 +45,7 @@ describe('裝備', () => {
     expect(stats.vision).toBe(5);
   });
 
-  it('自己的回合站在己方部署區可購買，扣金幣', () => {
+  it('自己的回合可購買，扣金幣', () => {
     const a = makeUnit('A', { x: 0, y: 1 });
     const state = setup([a]);
     a.gold = 200;
@@ -55,15 +55,57 @@ describe('裝備', () => {
     expect(a.items).toEqual(['sword']);
   });
 
-  it('不在己方部署區、不是自己的回合都不能購買', () => {
-    const a = makeUnit('A', { x: 1, y: 1 });
+  it('不在己方部署區也能買；不是自己的回合不能買', () => {
+    const a = makeUnit('A', { x: 2, y: 1 });
     const b = makeUnit('B', { x: 4, y: 1 }, { speed: 20 });
     const state = setup([a, b]);
     a.gold = b.gold = 500;
-    expect(executeCommand(state, { kind: 'buyItem', unitId: a.id, itemId: 'sword' }, freshTurn()).error).toBe('須站在己方部署區內才能買賣裝備');
+    expect(executeCommand(state, { kind: 'buyItem', unitId: a.id, itemId: 'sword' }, freshTurn())).toEqual({ ok: true });
     expect(executeCommand(state, { kind: 'buyItem', unitId: b.id, itemId: 'sword' }, freshTurn()).error).toBe('只能在自己的回合買賣裝備');
-    expect(a.items).toEqual([]);
+    expect(a.items).toEqual(['sword']);
     expect(b.items).toEqual([]);
+  });
+
+  it('合成：身上的材料消耗掉、只付差額；裝備欄滿了也能合成', () => {
+    const a = makeUnit('A', { x: 0, y: 1 });
+    const state = setup([a]);
+    a.items = ['sword', 'mail', 'heartstone'];
+    a.gold = 149;
+    // 巨人之劍總價 430，材料鐵劍 150＋生命寶石 130，差額 150
+    expect(executeCommand(state, { kind: 'buyItem', unitId: a.id, itemId: 'giantSword' }, freshTurn()).error).toBe('金幣不足');
+    a.gold = 150;
+    expect(executeCommand(state, { kind: 'buyItem', unitId: a.id, itemId: 'giantSword' }, freshTurn())).toEqual({ ok: true });
+    expect(a.gold).toBe(0);
+    expect(a.items).toEqual(['mail', 'giantSword']);
+    expect(effectiveStats(a, state).pAtk).toBe(20 + 180);
+  });
+
+  it('合成：缺的材料照原價算進去；賣出退回總價的一半', () => {
+    const a = makeUnit('A', { x: 0, y: 1 });
+    const state = setup([a]);
+    a.items = ['sword'];
+    a.gold = 280;
+    expect(executeCommand(state, { kind: 'buyItem', unitId: a.id, itemId: 'giantSword' }, freshTurn())).toEqual({ ok: true });
+    expect(a.gold).toBe(0);
+    expect(executeCommand(state, { kind: 'sellItem', unitId: a.id, slot: 0 }, freshTurn())).toEqual({ ok: true });
+    expect(a.gold).toBe(215);
+  });
+
+  it('能量裝備：加能量上限與每回合回能；賣掉後截掉超出上限的能量', () => {
+    const a = makeUnit('A', { x: 0, y: 1 }, { speed: 40 });
+    const b = makeUnit('B', { x: 4, y: 1 }, { speed: 10 });
+    const state = setup([a, b]);
+    a.gold = 1000;
+    executeCommand(state, { kind: 'buyItem', unitId: a.id, itemId: 'energyCrystal' }, freshTurn());
+    executeCommand(state, { kind: 'buyItem', unitId: a.id, itemId: 'manaCharm' }, freshTurn());
+    expect(effectiveStats(a, state).maxEnergy).toBe(130);
+    a.energy = 0;
+    advanceToRound(state, 2);
+    // 預設每回合回 10，加護符 10
+    expect(a.energy).toBe(20);
+    a.energy = 130;
+    expect(executeCommand(state, { kind: 'sellItem', unitId: a.id, slot: 0 }, freshTurn())).toEqual({ ok: true });
+    expect(a.energy).toBe(100);
   });
 
   it('金幣不足或裝備欄已滿不能購買', () => {

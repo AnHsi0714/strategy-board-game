@@ -170,8 +170,15 @@
 | `cloak` | 法抗斗篷 |
 | `boots` | 疾行靴 |
 | `heartstone` | 生命寶石 |
+| `energyCrystal` | 能量水晶 |
+| `manaCharm` | 回能護符 |
 | `eagleCharm` | 鷹眼護符 |
 | `ironWillBadge` | 堅毅徽章 |
+| `giantSword` | 巨人之劍（合成） |
+| `archStaff` | 大法師法杖（合成） |
+| `guardianPlate` | 守護者鎧甲（合成） |
+| `windBoots` | 疾風靴（合成） |
+| `eternalCore` | 永恆能源核心（合成） |
 
 ### 戰場技能 `icons/field/`
 

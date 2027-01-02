@@ -7,7 +7,7 @@
 import type { GameState } from './state';
 import { aliveUnits, unitById } from './state';
 import type { Unit } from './unit';
-import { effectiveStats, isAlive, isPlayerUnit } from './unit';
+import { effectiveStats, energyRegenOf, isAlive, isPlayerUnit } from './unit';
 import { resetTurnShields } from './combat';
 import { settleRoundEndTerrain } from './terrain/terrain';
 import type { TurnContext } from './commands';
@@ -144,7 +144,7 @@ export function beginUnitTurn(state: GameState, unit: Unit): void {
   if (unit.fieldSkill && unit.fieldSkill.cd > 0) unit.fieldSkill.cd -= 1;
   resetTurnShields(state, unit);
   const stats = effectiveStats(unit, state);
-  unit.energy = Math.min(stats.maxEnergy, unit.energy + (unit.energyRegen ?? state.config.energyRegenPerTurn));
+  unit.energy = Math.min(stats.maxEnergy, unit.energy + energyRegenOf(unit, state));
   state.events.emit('unitTurnStart', { unit }, state);
   // 回合開始的觸發效果可能致死，輪到死者會卡住流程
   if (!isAlive(unit)) endUnitTurn(state);

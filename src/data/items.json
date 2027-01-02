@@ -5,6 +5,13 @@
   { "id": "cloak", "name": "法抗斗篷", "cost": 120, "modifiers": { "mDef": 80 } },
   { "id": "boots", "name": "疾行靴", "cost": 120, "modifiers": { "speed": 10 } },
   { "id": "heartstone", "name": "生命寶石", "cost": 130, "modifiers": { "maxHp": 300 } },
+  { "id": "energyCrystal", "name": "能量水晶", "cost": 100, "maxEnergy": 30 },
+  { "id": "manaCharm", "name": "回能護符", "cost": 120, "energyRegen": 10 },
   { "id": "eagleCharm", "name": "鷹眼護符", "cost": 100, "passiveId": "eagleEye" },
-  { "id": "ironWillBadge", "name": "堅毅徽章", "cost": 180, "modifiers": { "maxHp": 100 }, "passiveId": "ironWill" }
+  { "id": "ironWillBadge", "name": "堅毅徽章", "cost": 180, "modifiers": { "maxHp": 100 }, "passiveId": "ironWill" },
+  { "id": "giantSword", "name": "巨人之劍", "cost": 430, "from": ["sword", "heartstone"], "modifiers": { "pAtk": 180, "maxHp": 400 } },
+  { "id": "archStaff", "name": "大法師法杖", "cost": 400, "from": ["staff", "energyCrystal"], "modifiers": { "mAtk": 180 }, "maxEnergy": 50 },
+  { "id": "guardianPlate", "name": "守護者鎧甲", "cost": 400, "from": ["mail", "cloak"], "modifiers": { "pDef": 150, "mDef": 150 } },
+  { "id": "windBoots", "name": "疾風靴", "cost": 360, "from": ["boots", "manaCharm"], "modifiers": { "speed": 15 }, "energyRegen": 15 },
+  { "id": "eternalCore", "name": "永恆能源核心", "cost": 400, "from": ["energyCrystal", "manaCharm"], "maxEnergy": 60, "energyRegen": 20 }
 ]

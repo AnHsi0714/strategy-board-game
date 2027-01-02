@@ -1,7 +1,7 @@
 // 電腦玩家：替目前行動的角色一次決定一道指令（只透過 executeCommand 下指令），畫面才能一步一步播放。
 // 遵守迷霧：只用該方真正的視角（realPerspectiveOf）看得見的敵人與所知地圖決策，看不見的敵人不會當目標、不會算進技能範圍；
 // 看不見敵人時往最後看見的位置、再不然往對方部署區推進。視角一律用該方真正的視野，開發用的迷霧開關（全圖可見）不影響電腦。
-// 貪婪決策，每一步依序：買裝備 → 戰場技能 → 打到最多敵人的主動技 → 普攻血最少的敵人 → 移動（搶奪戰先顧旗子）。
+// 貪婪決策，每一步依序：買裝備（含合成）→ 戰場技能 → 打到最多敵人的主動技 → 普攻血最少的敵人 → 移動（搶奪戰先顧旗子）。
 // 不預測對手、不保留能量；瞬移、傳送與「我的回合」不會用。模擬結果要當成相對比較來看。
 
 import { attackBlockReason, executeCommand, type Command, type TurnContext } from './commands';
@@ -19,8 +19,8 @@ import { affectedTiles, affectedUnits, targetTileError } from './skills/targetin
 import { seesPos, seesUnit, type Perspective } from './knowledge';
 import { realPerspectiveOf } from './vision';
 import { healAmountFor, healTargets, fieldSkillBlockReason } from './fieldSkills';
-import { shopBlockReason } from './economy';
-import { allItems, type ItemDef } from './items';
+import { consumedSlots, purchaseError, shopBlockReason } from './economy';
+import { allItems, itemDef, type ItemDef } from './items';
 
 /** 一個回合內最多下幾次指令，避免技能效果異常時無限循環 */
 const MAX_ACTIONS = 12;
@@ -74,20 +74,33 @@ function observe(v: View, memory: AiMemory): void {
 
 // ── 裝備 ──────────────────────────────────────────
 
-/** 裝備對這名角色的價值：主要攻擊類型的攻擊力最值錢，其次生命、防禦與速度 */
+/** 裝備對這名角色的價值：主要攻擊類型的攻擊力最值錢，其次生命、防禦、速度與能量 */
 function itemValue(item: ItemDef, stats: UnitStats): number {
   const m = item.modifiers ?? {};
   const atk = stats.pAtk >= stats.mAtk ? (m.pAtk ?? 0) : (m.mAtk ?? 0);
-  return atk * 1.5 + (m.maxHp ?? 0) * 0.4 + ((m.pDef ?? 0) + (m.mDef ?? 0)) * 0.8 + (m.speed ?? 0) * 6 + (item.passiveId ? 60 : 0);
+  return (
+    atk * 1.5 +
+    (m.maxHp ?? 0) * 0.4 +
+    ((m.pDef ?? 0) + (m.mDef ?? 0)) * 0.8 +
+    (m.speed ?? 0) * 6 +
+    (item.maxEnergy ?? 0) * 2 +
+    (item.energyRegen ?? 0) * 8 +
+    (item.passiveId ? 60 : 0)
+  );
+}
+
+/** 買下這件淨增加的價值：合成裝要扣掉會被消耗的材料本身的價值 */
+function purchaseGain(unit: Unit, item: ItemDef, stats: UnitStats): number {
+  return itemValue(item, stats) - consumedSlots(unit, item).reduce((sum, slot) => sum + itemValue(itemDef(unit.items[slot]), stats), 0);
 }
 
 function shopCommand(state: GameState, v: View): Command | null {
   const { unit } = v;
-  if (shopBlockReason(state, unit) || unit.items.length >= state.config.itemSlots) return null;
+  if (shopBlockReason(state, unit)) return null;
   const stats = effectiveStats(unit, state);
   const best = allItems()
-    .filter((i) => i.cost <= unit.gold && !unit.items.includes(i.id) && itemValue(i, stats) > 0)
-    .sort((a, b) => itemValue(b, stats) - itemValue(a, stats))[0];
+    .filter((i) => !unit.items.includes(i.id) && !purchaseError(state, unit, i) && purchaseGain(unit, i, stats) > 0)
+    .sort((a, b) => purchaseGain(unit, b, stats) - purchaseGain(unit, a, stats))[0];
   return best ? { kind: 'buyItem', unitId: unit.id, itemId: best.id } : null;
 }
 

@@ -291,6 +291,13 @@ const ITEM_ICONS: Record<string, [MotifId, string]> = {
   heartstone: ['gem', '#e04a5a'],
   eagleCharm: ['amulet', '#5ab0e8'],
   ironWillBadge: ['badge', '#a9b2bd'],
+  energyCrystal: ['gem', '#5ee0ff'],
+  manaCharm: ['amulet', '#ffe060'],
+  giantSword: ['sword', '#ff6a5a'],
+  archStaff: ['staff', '#ffe060'],
+  guardianPlate: ['armor', '#e8b63a'],
+  windBoots: ['boot', '#5ee0ff'],
+  eternalCore: ['lightning', '#5ee0ff'],
 };
 
 const FIELD_ICONS: Record<string, [MotifId, string]> = {

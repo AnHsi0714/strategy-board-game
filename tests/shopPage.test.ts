@@ -16,7 +16,7 @@ function setup(x: number, gold: number) {
 const buyButton = (html: string, id: string) => new RegExp(`<button[^>]*data-buy="${id}"[^>]*>`).exec(html)?.[0] ?? '';
 
 describe('商店頁面', () => {
-  it('在部署區內：買得起的可以買、買不起的寫出還差多少，並列出買了之後的屬性', () => {
+  it('買得起的可以買、買不起的寫出還差多少，並列出買了之後的屬性', () => {
     const { html } = setup(0, 120);
     expect(buyButton(html(), 'mail')).not.toContain('aria-disabled');
     expect(buyButton(html(), 'sword')).toContain('aria-disabled');
@@ -24,12 +24,20 @@ describe('商店頁面', () => {
     expect(html()).toContain('物攻 160 → <b>260</b>');
   });
 
-  it('離開部署區只能瀏覽：列得出商品，但全部不能買賣', () => {
+  it('離開部署區照樣能買賣', () => {
     const { unit, html } = setup(3, 999);
     unit.items = ['sword'];
-    expect(html()).toContain('須站在己方部署區內');
-    expect(buyButton(html(), 'mail')).toContain('aria-disabled');
-    expect(/<button[^>]*data-sell="0"[^>]*>/.exec(html())?.[0]).toContain('aria-disabled');
+    expect(buyButton(html(), 'mail')).not.toContain('aria-disabled');
+    expect(/<button[^>]*data-sell="0"[^>]*>/.exec(html())?.[0]).not.toContain('aria-disabled');
+  });
+
+  it('合成裝列出材料、標出身上已有的，價格只算差額，屬性變化扣掉消耗的材料', () => {
+    const { unit, html } = setup(0, 0);
+    unit.items = ['sword'];
+    expect(html()).toContain('合成：<b>鐵劍（已有）</b>＋生命寶石');
+    expect(buyButton(html(), 'giantSword')).toContain('買巨人之劍，280 金');
+    // 鐵劍 +100 換成巨人之劍 +180
+    expect(html()).toContain('物攻 260 → <b>340</b>');
   });
 
   it('裝備欄滿了不能再買，仍可賣出', () => {

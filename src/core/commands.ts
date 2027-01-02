@@ -32,7 +32,7 @@ export type Command =
   | { kind: 'fieldSkill'; unitId: string; targetId?: string; pos?: Pos }
   /** 提前結束隱身 */
   | { kind: 'endStealth'; unitId: string }
-  /** 買賣裝備：限自己的回合、站在己方部署區內 */
+  /** 買賣裝備：限自己的回合（站在哪裡都可以）；合成裝消耗身上的材料 */
   | { kind: 'buyItem'; unitId: string; itemId: string }
   | { kind: 'sellItem'; unitId: string; slot: number }
   /** 搶奪戰復活後、第一次移動或行動前，在己方部署區改選位置（不耗移動點） */

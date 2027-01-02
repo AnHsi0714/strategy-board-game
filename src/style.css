@@ -451,6 +451,8 @@ button.icon-tile:active:not([aria-disabled='true']) { transform: translateY(var(
 .shop-card { display: flex; align-items: center; gap: 12px; padding: 10px; background: var(--inset); box-shadow: inset 0 var(--px) 0 var(--hole), var(--edge); }
 .shop-card-text { flex: 1; min-width: 0; }
 .shop-card-text strong { color: var(--title); }
+.shop-recipe { color: var(--muted); }
+.shop-recipe b { color: var(--gold); font-weight: normal; }
 .shop-change { display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--good); }
 .shop-buy { flex: none; min-width: 84px; min-height: 44px; }
 .shop-buy small { display: block; }
