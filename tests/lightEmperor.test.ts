@@ -111,19 +111,19 @@ describe('光明帝皇：光明堡壘', () => {
 
     endUnitTurn(state);
     expect(hitWall(state, foe, wall).ok).toBe(true);
-    expect(wallHp(wall)).toBe(300);
+    expect(wallHp(wall)).toBe(200);
 
     nextTurnOf(state, foe);
     hitWall(state, foe, wall);
-    expect(wallHp(wall)).toBe(300);
+    expect(wallHp(wall)).toBe(200);
 
     nextTurnOf(state, foe);
     hitWall(state, foe, wall);
-    expect(wallHp(wall)).toBe(300 - 150);
-    expect(wallHp({ x: 10, y: 5 })).toBe(300);
+    expect(wallHp(wall)).toBe(200 - 150);
+    expect(wallHp({ x: 10, y: 5 })).toBe(200);
 
     nextTurnOf(state, hero);
-    expect(wallHp(wall)).toBe(170);
+    expect(wallHp(wall)).toBe(70);
   });
 
   it('範圍技蓋到的每一格敵方城牆各受一次傷害', () => {
@@ -139,8 +139,8 @@ describe('光明帝皇：光明堡壘', () => {
     endUnitTurn(state);
     expect(cast(state, foe, 'arrowRain', { x: 11, y: 6 }).ok).toBe(true);
     // 半徑 2 的菱形蓋到 3 格城牆，每格各受 100 + 物攻 50
-    for (const p of [{ x: 11, y: 6 }, { x: 10, y: 5 }, { x: 10, y: 7 }]) expect(wallAt(fortress, p)?.hp).toBe(150);
-    expect(wallAt(fortress, { x: 9, y: 4 })?.hp).toBe(300);
+    for (const p of [{ x: 11, y: 6 }, { x: 10, y: 5 }, { x: 10, y: 7 }]) expect(wallAt(fortress, p)?.hp).toBe(50);
+    expect(wallAt(fortress, { x: 9, y: 4 })?.hp).toBe(200);
   });
 
   it('打破的城牆變成缺口，敵人能從缺口走進內部但站不上城牆；城牆全破才倒塌，可再建，共 2 次', () => {
@@ -220,21 +220,21 @@ describe('光明帝皇：固若金湯', () => {
       const w = wallAt(fortress, pos);
       return [w?.pShield, w?.mShield, w?.hp];
     };
-    expect(wallShields({ x: 11, y: 6 })).toEqual([300, 300, 300]);
+    expect(wallShields({ x: 11, y: 6 })).toEqual([300, 300, 200]);
 
     // 物理 20、魔法 10 全被該格城牆的護盾吸收，其他格的護盾不受影響
     fortress.invulnerableTurns = 0;
     endUnitTurn(state);
     hitWall(state, foe, { x: 11, y: 6 });
-    expect(wallShields({ x: 11, y: 6 })).toEqual([280, 290, 300]);
-    expect(wallShields({ x: 10, y: 5 })).toEqual([300, 300, 300]);
+    expect(wallShields({ x: 11, y: 6 })).toEqual([280, 290, 200]);
+    expect(wallShields({ x: 10, y: 5 })).toEqual([300, 300, 200]);
 
     // 下回合開始護盾重置回加固總量；第 3 次回合開始時兩份都到期
     nextTurnOf(state, hero);
-    expect(wallShields({ x: 11, y: 6 })).toEqual([300, 300, 300]);
+    expect(wallShields({ x: 11, y: 6 })).toEqual([300, 300, 200]);
     nextTurnOf(state, hero);
     nextTurnOf(state, hero);
-    expect(wallShields({ x: 11, y: 6 })).toEqual([0, 0, 300]);
+    expect(wallShields({ x: 11, y: 6 })).toEqual([0, 0, 200]);
   });
 });
 
