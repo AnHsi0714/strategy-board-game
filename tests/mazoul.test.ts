@@ -9,6 +9,8 @@ import { createUnit, effectiveStats, type PlayerId, type Unit } from '../src/cor
 import { createSkillInstance, type LeaderEffectDef } from '../src/core/skills/defs';
 import { applyEffect } from '../src/core/skills/effects';
 import { registerPassives } from '../src/core/skills/passives';
+import { spawnUnit } from '../src/core/setup';
+import { unitLook } from '../src/render/unitArt';
 import { makeState, makeUnit } from './helpers';
 
 const OPEN = Array<string>(9).fill('.........');
@@ -137,6 +139,18 @@ describe('瑪咒：狂化變形', () => {
     expect(hero.skills[0].cd).toBe(0);
     expect(effectiveStats(hero, state).maxHp).toBe(1200);
     expect(hero.hp).toBe(1200);
+  });
+
+  it('靈獸型態期間畫面換成靈獸造型，到期換回祭司', () => {
+    const hero = spawnUnit('mazoul', 'A', { x: 0, y: 0 });
+    const state = start([hero, foeAt({ x: 5, y: 0 })]);
+    expect(unitLook(hero)).toBe('mazoul');
+    hero.energy = 100;
+    cast(state, hero, 'berserkShift', hero.pos);
+    expect(unitLook(hero)).toBe('mazoulBeast');
+    for (let i = 0; i < 3; i++) nextTurnOf(state, hero);
+    expect(has(hero, 'beastForm')).toBe(false);
+    expect(unitLook(hero)).toBe('mazoul');
   });
 
   it('靈獸撕咬與普攻都回復造成傷害的 30%', () => {

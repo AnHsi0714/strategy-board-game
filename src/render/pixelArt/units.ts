@@ -231,6 +231,38 @@ function mazoul(): PixelGrid {
   return finish(g);
 }
 
+/** 瑪咒的靈獸型態（狂化變形）：駝背的靈獸，骷髏面具與角、骨爪，鬃毛沿用祭司袍的暗紅 */
+function mazoulBeast(): PixelGrid {
+  const { g, m } = canvas();
+  const fur = ramp('#4a1f2e', 0.25);
+  const mane = ramp('#7a2a40', 0.3);
+  const bone = ramp('#e6dcc8');
+  // 反曲的後腿
+  g.fill(m().poly([[9, 27], [15, 27], [13, 33], [12, 38], [7, 38], [9, 33]]), fur);
+  g.fill(m().poly([[17, 27], [23, 27], [23, 33], [25, 38], [20, 38], [19, 33]]), fur);
+  // 往前弓起的軀幹
+  g.fill(m().ellipse(16, 23, 8.5, 7.5), fur);
+  g.flat(m().rect(15, 21, 2, 4).rect(14, 22, 4, 2), '#ff5a6a');
+  // 垂到膝邊的長臂與骨爪
+  g.fill(m().line(8, 18, 4, 31, 3), fur);
+  g.fill(m().line(24, 18, 28, 31, 3), fur);
+  for (const x of [2, 4, 6]) g.flat(m().line(x + 1, 32, x, 35), bone.base);
+  for (const x of [26, 28, 30]) g.flat(m().line(x - 1, 32, x, 35), bone.base);
+  // 肩上蓬起的鬃毛
+  g.fill(m().ellipse(16, 17, 10.5, 5).poly([[6, 17], [3, 12], [9, 15]]).poly([[26, 17], [29, 12], [23, 15]]), mane);
+  // 骷髏面具、彎角、紅色眼光與獠牙
+  g.fill(m().poly([[12, 9], [8, 2], [9, 7], [11, 11]]).poly([[20, 9], [24, 2], [23, 7], [21, 11]]), bone);
+  g.fill(m().ellipse(16, 11, 5, 4.5), bone);
+  g.flat(m().ellipse(14, 11, 1.2, 1.2).ellipse(18, 11, 1.2, 1.2), '#120a10');
+  g.dot(14, 11, '#ff5a6a').dot(18, 11, '#ff5a6a');
+  g.flat(m().rect(13, 14, 6, 2), '#120a10');
+  g.dot(14, 15, '#f0ece4').dot(17, 15, '#f0ece4');
+  // 身邊的魂火
+  wisps(g, '#a0344f', [[4, 30], [28, 30], [10, 35], [22, 35]]);
+  for (const [x, y] of [[4, 8], [28, 7]] satisfies Pt[]) g.fill(m().ellipse(x, y, 1.6, 2), ramp('#c8f0d8', 0.3));
+  return finish(g);
+}
+
 function rogan(): PixelGrid {
   const b = canvas();
   const { g, m } = b;
@@ -342,6 +374,7 @@ export const PIXEL_UNITS: Record<string, () => PixelGrid> = {
   darkEmperor,
   lykaen,
   mazoul,
+  mazoulBeast,
   rogan,
   lightEmperor,
   eres,

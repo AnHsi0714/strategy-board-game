@@ -95,8 +95,9 @@
 | `eres` | 艾雷斯 |
 | `boar` | 野豬（野怪） |
 | `sewerRat` | 溝鼠（野怪） |
+| `mazoulBeast` | 瑪咒的靈獸型態（狂化變形期間換上） |
 
-新增角色時，立繪格位會依 `src/data/units.json` 與 `creeps.json` 自動加入，檔名用角色的 `id`。會換造型的狀態（`statuses.json` 的 `look`）也有自己的立繪與頭像格位，檔名用 `look` 的值，持有該狀態時畫面換上這張。
+新增角色時，立繪格位會依 `src/data/units.json` 與 `creeps.json` 自動加入，檔名用角色的 `id`。會換造型的狀態（`statuses.json` 的 `look`，例如靈獸型態）也有自己的立繪與頭像格位，檔名用 `look` 的值，持有該狀態時畫面換上這張。
 
 ## 頭像 `avatars/<角色>.png`
 

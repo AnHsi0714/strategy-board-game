@@ -101,7 +101,8 @@
     "tick": "turnStart",
     "modifiers": { "atkRange": -1, "maxHp": 250, "speed": 6 },
     "basicAttackLifestealPct": 30,
-    "replacesSkills": { "soulBind": "beastBite", "soulBurn": "stampede" }
+    "replacesSkills": { "soulBind": "beastBite", "soulBurn": "stampede" },
+    "look": "mazoulBeast"
   },
   {
     "id": "sluggish",
