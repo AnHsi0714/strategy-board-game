@@ -567,6 +567,7 @@ button.icon-tile:active:not([aria-disabled='true']) { transform: translateY(var(
 .map-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; }
 .map-card { display: flex; flex-direction: column; gap: 8px; width: 284px; padding: 12px 14px 14px; }
 .map-frame { flex: none; display: grid; grid-template: 100% / 100%; place-items: center; width: 256px; height: 192px; background: var(--hole); box-shadow: var(--edge); }
+.random-frame { font-size: 96px; line-height: 1; color: var(--gold); }
 .map-text { display: flex; flex-direction: column; gap: 4px; }
 
 /* 選角：兩側是雙方陣容，中間是角色格與詳情 */
@@ -584,6 +585,7 @@ button.icon-tile:active:not([aria-disabled='true']) { transform: translateY(var(
 .draft-right { grid-area: right; }
 .draft .screen-head { grid-area: head; }
 .draft-order { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.draft-map { color: var(--muted); }
 .draft-step { width: 24px; line-height: 24px; color: #fff; background: var(--team-solid); box-shadow: inset 2px 2px 0 var(--team-hi), inset -2px -2px 0 var(--team-lo), var(--edge); }
 .draft-step.done { opacity: 0.4; }
 .draft-step.now { color: var(--gold-ink); background: var(--gold); box-shadow: 0 0 0 2px var(--gold-hi), 0 0 0 4px var(--line); }
@@ -782,6 +784,7 @@ button.icon-tile:active:not([aria-disabled='true']) { transform: translateY(var(
   .map-card { flex-direction: row; gap: 10px; width: auto; padding: 8px; }
   .map-frame { width: 112px; height: 84px; }
   .map-frame img { max-width: 100%; max-height: 100%; image-rendering: auto; }
+  .random-frame { font-size: 48px; }
   .card-title { font-size: 12px; line-height: 18px; }
 
   /* 選角：左半是角色格與雙方陣容，右半是詳情；各自捲動，確認鈕固定在右下 */

@@ -91,8 +91,8 @@ function modeCards(c: GameConfig): { id: ModeId; name: string; lines: string[] }
   ];
 }
 
-/** 對電腦：玩家選自己是哪一方（藍方在選角與同速時先手），另一方由電腦操作；quick＝隨機陣容、跳過選角與部署 */
-export function runSideSelectScreen(root: HTMLElement): Promise<{ side: PlayerId; quick: boolean }> {
+/** 對電腦：玩家選自己是哪一方（藍方在選角與同速時先手），另一方由電腦操作；quick＝隨機陣容、跳過選角與部署。按「返回」回傳 null */
+export function runSideSelectScreen(root: HTMLElement): Promise<{ side: PlayerId; quick: boolean } | null> {
   const card = (side: PlayerId, lines: string[]) => `
     <button type="button" class="card mode-card side-card team-${side}" data-side="${side}">
       <span class="mode-art" style="background-image:var(--ui-flag${side})"></span>
@@ -102,7 +102,7 @@ export function runSideSelectScreen(root: HTMLElement): Promise<{ side: PlayerId
   const el = screen(
     root,
     'menu-screen',
-    `<header class="screen-head"><h1>選擇陣營<small>另一方由電腦操作</small></h1></header>
+    `<header class="screen-head"><button type="button" class="btn" data-back>← 返回</button><h1>選擇陣營<small>另一方由電腦操作</small></h1></header>
      <div class="mode-grid">
        ${card('A', ['選角時先禁用、先選角。', '完全同速時，單數輪先行動。'])}
        ${card('B', ['選角時後手，但第二段禁用與選角先開始。', '完全同速時，偶數輪先行動。'])}
@@ -115,6 +115,11 @@ export function runSideSelectScreen(root: HTMLElement): Promise<{ side: PlayerId
   );
   return new Promise((resolve) => {
     el.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('[data-back]')) {
+        el.remove();
+        resolve(null);
+        return;
+      }
       const side = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-side]')?.dataset.side;
       if (side !== 'A' && side !== 'B') return;
       const quick = el.querySelector<HTMLInputElement>('[data-quick]')?.checked ?? false;
@@ -124,8 +129,8 @@ export function runSideSelectScreen(root: HTMLElement): Promise<{ side: PlayerId
   });
 }
 
-/** 選角前先選遊玩模式（雙方共用同一畫面，公開進行） */
-export function runModeSelectScreen(root: HTMLElement, config: GameConfig): Promise<ModeId> {
+/** 選角前先選遊玩模式（雙方共用同一畫面，公開進行）；按「返回」回傳 null */
+export function runModeSelectScreen(root: HTMLElement, config: GameConfig): Promise<ModeId | null> {
   const cards = modeCards(config)
     .map(
       (m) => `
@@ -136,9 +141,18 @@ export function runModeSelectScreen(root: HTMLElement, config: GameConfig): Prom
       </button>`,
     )
     .join('');
-  const el = screen(root, 'menu-screen', `<header class="screen-head"><h1>選擇遊玩模式</h1></header><div class="mode-grid">${cards}</div>`);
+  const el = screen(
+    root,
+    'menu-screen',
+    `<header class="screen-head"><button type="button" class="btn" data-back>← 返回</button><h1>選擇遊玩模式</h1></header><div class="mode-grid">${cards}</div>`,
+  );
   return new Promise((resolve) => {
     el.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('[data-back]')) {
+        el.remove();
+        resolve(null);
+        return;
+      }
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-mode]');
       if (!btn || btn.disabled) return;
       const id = btn.dataset.mode;
@@ -153,7 +167,7 @@ export function runModeSelectScreen(root: HTMLElement, config: GameConfig): Prom
 const PREVIEW_W = 256;
 const PREVIEW_H = 192;
 
-/** 選地圖；按「返回」回傳 null（回到選模式） */
+/** 選地圖；「隨機地圖」從這個模式能玩的地圖裡抽一張。按「返回」回傳 null（回到選模式） */
 export function runMapSelectScreen(
   root: HTMLElement,
   opts: { maps: readonly MapData[]; modeId: ModeId; characterCount: number },
@@ -181,14 +195,30 @@ export function runMapSelectScreen(
        <button type="button" class="btn" data-back>← 返回</button>
        <h1>選擇地圖<small>${MODE_NAMES[opts.modeId]}</small></h1>
      </header>
-     <div class="map-grid">${cards}</div>`,
+     <div class="map-grid">
+       <button type="button" class="card map-card random-card" data-random>
+         <span class="map-frame random-frame" aria-hidden="true">？</span>
+         <span class="map-text">
+           <span class="card-title">隨機地圖</span>
+           <span class="card-line">從這個模式能玩的地圖裡隨機抽一張，選角畫面會寫出抽到哪張。</span>
+         </span>
+       </button>
+       ${cards}
+     </div>`,
   );
+  const playable = opts.maps.filter((m) => !mapUnavailableReason(m, opts.modeId, opts.characterCount));
   return new Promise((resolve) => {
     el.addEventListener('click', (e) => {
       const target = e.target as HTMLElement;
       if (target.closest('[data-back]')) {
         el.remove();
         resolve(null);
+        return;
+      }
+      if (target.closest('[data-random]')) {
+        if (playable.length === 0) throw new Error('這個模式沒有能玩的地圖');
+        el.remove();
+        resolve(playable[Math.floor(Math.random() * playable.length)]);
         return;
       }
       const btn = target.closest<HTMLButtonElement>('button[data-map]');
@@ -232,6 +262,8 @@ export interface DraftOptions {
   bansPerSide: number;
   handoff: Handoff;
   skin: Skin;
+  /** 這局的地圖名稱（隨機地圖時讓玩家知道抽到哪張） */
+  mapName: string;
   /** 對電腦時由電腦操作的一方：它的禁用、選角與秘密步驟自動完成，玩家這一方也不必換手遮蔽 */
   ai?: { side: PlayerId; rng: Rng };
 }
@@ -273,7 +305,8 @@ function detailHtml(c: DraftCharacter, skin: Skin): string {
     <ul class="draft-skills">${skills}</ul>${skillTextMode() === 'detailed' ? DAMAGE_NOTE : ''}`;
 }
 
-export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<DraftResult> {
+/** 選角；按「返回」回傳 null（回到選地圖，已選的角色作廢） */
+export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<DraftResult | null> {
   const byId = new Map(opts.characters.map((c) => [c.id, c]));
   const charOf = (id: string): DraftCharacter => {
     const c = byId.get(id);
@@ -363,7 +396,7 @@ export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<D
       } else {
         return;
       }
-      const head = `<header class="screen-head"><h1>${banner}</h1>${order}</header>`;
+      const head = `<header class="screen-head"><button type="button" class="btn" data-back>← 返回</button><h1>${banner}</h1><span class="draft-map">地圖：${opts.mapName}</span>${order}</header>`;
       const grid = `<main class="draft-grid">${cards}</main>`;
       const detail = `
         <section class="frame draft-detail">
@@ -436,6 +469,12 @@ export function runDraftScreen(root: HTMLElement, opts: DraftOptions): Promise<D
 
     el.addEventListener('click', (e) => {
       const target = e.target as HTMLElement;
+      if (target.closest('[data-back]')) {
+        if (aiTimer !== null) window.clearTimeout(aiTimer);
+        el.remove();
+        resolve(null);
+        return;
+      }
       if (handleSkillTextClick(target)) {
         render();
         el.querySelector<HTMLElement>('[data-skill-text][aria-pressed="true"]')?.focus();

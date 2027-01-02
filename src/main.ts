@@ -31,7 +31,7 @@ import { fieldSkillText } from './ui/fieldSkillText';
 import { allFieldSkills, createFieldSkillState, fieldSkillBlockReason, fieldSkillDef } from './core/fieldSkills';
 import { config } from './data/config';
 import { basicAttackRange } from './core/combat';
-import { runDraftScreen, runMainMenu, runMapSelectScreen, runModeSelectScreen, runSideSelectScreen } from './ui/menus';
+import { runDraftScreen, runMainMenu, runMapSelectScreen, runModeSelectScreen, runSideSelectScreen, type DraftResult } from './ui/menus';
 import { aiStep, beginAiTurn, createAiMemory, type AiTurn } from './core/ai';
 import { aiLoadout } from './core/aiDraft';
 import { applyUiImages } from './ui/theme';
@@ -53,51 +53,71 @@ const skin = await loadSkin().catch((e: unknown) => {
 });
 applyUiImages(skin);
 loading.remove();
-const startKind = await runMainMenu(document.body, skin);
-// 對電腦：玩家操作 humanSide，另一方（aiSide）由電腦操作；熱座時兩者皆為 null
-const sideChoice = startKind === 'ai' ? await runSideSelectScreen(document.body) : null;
-const humanSide: PlayerId | null = sideChoice?.side ?? null;
-/** 隨機陣容、跳過選角與部署：快速測試，或對電腦時選了快速開始 */
-const quickStart = startKind === 'quick' || !!sideChoice?.quick;
-const aiSide: PlayerId | null = humanSide ? (humanSide === 'A' ? 'B' : 'A') : null;
-let modeId: GameState['modeId'];
-let map: MapData | null = null;
-do {
-  modeId = await runModeSelectScreen(document.body, config);
-  map = await runMapSelectScreen(document.body, { maps, modeId, characterCount: templates.length });
-} while (!map);
-const mode = gameModeOf(modeId);
 // 換手遮蔽在選角（秘密指定隊長）與對戰中共用
 const handoff = createHandoff(document.body);
-const roster =
-  quickStart
-    ? quickRoster(
-        templates.map((t) => t.id),
-        allFieldSkills().map((f) => f.id),
-        map.teamSize,
-        // 每次快速測試抽不同的角色，不然永遠只看得到清單前面那幾名
-        new Rng(Math.floor(Math.random() * 2 ** 32)),
-      )
-    : await runDraftScreen(document.body, {
-        characters: templates,
-        fieldSkills: allFieldSkills().map((f) => ({ id: f.id, name: f.name, description: fieldSkillText(config, f.id) })),
-        teamSize: map.teamSize,
-        bansPerSide: map.bansPerSide,
-        handoff,
-        skin,
-        ai: aiSide ? { side: aiSide, rng: new Rng(Math.floor(Math.random() * 2 ** 32)) } : undefined,
-      });
-// 快速開始的戰場技能是隨機配的，電腦那一方改配它會用的，隊長也照它選角時的方式挑
-if (quickStart && aiSide) {
-  const loadout = aiLoadout(
-    roster.picks[aiSide],
-    (id) => templates.some((t) => t.id === id && t.leaderEffect !== undefined),
-    allFieldSkills().map((f) => f.id),
-    new Rng(Math.floor(Math.random() * 2 ** 32)),
-  );
-  roster.leaders[aiSide] = loadout.leader;
-  Object.assign(roster.fieldSkills, loadout.fieldSkills);
+const randomSeed = () => Math.floor(Math.random() * 2 ** 32);
+
+/** 開局前的選單：每個畫面都能返回上一步（選陣營、選模式回主選單，選角回選地圖），部署階段之後不能返回 */
+async function setupMatch(): Promise<{
+  humanSide: PlayerId | null;
+  quickStart: boolean;
+  modeId: GameState['modeId'];
+  map: MapData;
+  roster: DraftResult;
+}> {
+  for (;;) {
+    const startKind = await runMainMenu(document.body, skin);
+    // 對電腦：玩家操作 humanSide，另一方由電腦操作；熱座時為 null
+    let humanSide: PlayerId | null = null;
+    let quickStart = startKind === 'quick';
+    if (startKind === 'ai') {
+      const choice = await runSideSelectScreen(document.body);
+      if (!choice) continue;
+      humanSide = choice.side;
+      quickStart = choice.quick;
+    }
+    const aiSide: PlayerId | null = humanSide ? (humanSide === 'A' ? 'B' : 'A') : null;
+    for (;;) {
+      const modeId = await runModeSelectScreen(document.body, config);
+      if (!modeId) break;
+      for (;;) {
+        const picked = await runMapSelectScreen(document.body, { maps, modeId, characterCount: templates.length });
+        if (!picked) break;
+        const map = picked;
+        const roster = quickStart
+          ? // 每次快速測試抽不同的角色，不然永遠只看得到清單前面那幾名
+            quickRoster(templates.map((t) => t.id), allFieldSkills().map((f) => f.id), map.teamSize, new Rng(randomSeed()))
+          : await runDraftScreen(document.body, {
+              characters: templates,
+              fieldSkills: allFieldSkills().map((f) => ({ id: f.id, name: f.name, description: fieldSkillText(config, f.id) })),
+              teamSize: map.teamSize,
+              bansPerSide: map.bansPerSide,
+              handoff,
+              skin,
+              mapName: map.name,
+              ai: aiSide ? { side: aiSide, rng: new Rng(randomSeed()) } : undefined,
+            });
+        if (!roster) continue;
+        // 快速開始的戰場技能是隨機配的，電腦那一方改配它會用的，隊長也照它選角時的方式挑
+        if (quickStart && aiSide) {
+          const loadout = aiLoadout(
+            roster.picks[aiSide],
+            (id) => templates.some((t) => t.id === id && t.leaderEffect !== undefined),
+            allFieldSkills().map((f) => f.id),
+            new Rng(randomSeed()),
+          );
+          roster.leaders[aiSide] = loadout.leader;
+          Object.assign(roster.fieldSkills, loadout.fieldSkills);
+        }
+        return { humanSide, quickStart, modeId, map, roster };
+      }
+    }
+  }
 }
+
+const { humanSide, quickStart, modeId, map, roster } = await setupMatch();
+const aiSide: PlayerId | null = humanSide ? (humanSide === 'A' ? 'B' : 'A') : null;
+const mode = gameModeOf(modeId);
 // 先依選角順序自動擺進部署區，部署階段再由雙方自由調整
 const units: Unit[] = [];
 const leaders: GameState['leaders'] = {};
