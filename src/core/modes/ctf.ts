@@ -171,9 +171,13 @@ export const ctfMode: GameMode = {
       }
     }
     // 還有人等著復活就不算全滅
-    return eliminationVictory(state, (side) =>
+    const elimination = eliminationVictory(state, (side) =>
       state.units.some((u) => u.owner === side && !isAlive(u) && (u.deadUntilRound !== undefined || u.pendingRevive !== undefined)),
     );
+    if (elimination) return elimination;
+    // 進到上限的下一輪，代表上限那一輪已經結束
+    const limit = state.config.ctfRoundLimit;
+    return state.round > limit ? { winner: 'draw', reason: `第 ${limit} 輪結束仍未分出勝負` } : null;
   },
 };
 

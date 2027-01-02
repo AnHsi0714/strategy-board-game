@@ -36,6 +36,8 @@ export const config = {
   carrierSpeedPenalty: -10,
   carrierStepExtraCost: 0.5,
   carrierEnergyCostMult: 1.5,
+  /** 這一輪結束還沒分出勝負就平手（搶奪戰沒有縮圈，雙方都守著不出門會永遠打不完） */
+  ctfRoundLimit: 40,
 
   // ── 經濟 ──
   killBounty: 100,

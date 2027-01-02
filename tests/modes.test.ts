@@ -249,3 +249,14 @@ describe('搶奪攻防戰', () => {
     expect(flagShownTo(state, f, 'A')).toBeNull();
   });
 });
+
+describe('搶奪攻防戰的回合上限', () => {
+  it('上限那一輪結束還沒分出勝負就平手', () => {
+    const state = setup('ctf', [makeUnit('A', { x: 0, y: 0 }), makeUnit('B', { x: 6, y: 0 })]);
+    state.config = { ...state.config, ctfRoundLimit: 2 };
+    finishRound(state);
+    expect(ctfMode.checkVictory(state)).toBeNull();
+    finishRound(state);
+    expect(ctfMode.checkVictory(state)).toEqual({ winner: 'draw', reason: '第 2 輪結束仍未分出勝負' });
+  });
+});

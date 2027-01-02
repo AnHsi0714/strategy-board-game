@@ -56,5 +56,8 @@ export function modeStatusHtml(state: GameState, viewer: PlayerId | null): strin
   const waiting = state.units
     .filter((u) => !isAlive(u) && u.deadUntilRound !== undefined && (viewer === null || u.owner === viewer))
     .map((u) => `${u.name}（第 ${u.deadUntilRound} 輪結束）`);
-  return `<span class="sr-only">搶奪攻防戰</span><div class="flag-row">${sides.join('')}</div>${waiting.length ? `復活：${waiting.join('、')}` : ''}`;
+  const limit = state.config.ctfRoundLimit;
+  const left = limit - state.round;
+  const limitText = left <= 0 ? '<b class="warn">本輪結束還沒分出勝負就平手</b>' : `第 ${limit} 輪結束平手（還有 ${left} 輪）`;
+  return `<span class="sr-only">搶奪攻防戰</span><div class="flag-row">${sides.join('')}</div>${limitText}${waiting.length ? `・復活：${waiting.join('、')}` : ''}`;
 }

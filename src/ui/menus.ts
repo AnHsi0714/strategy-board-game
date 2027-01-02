@@ -85,6 +85,7 @@ function modeCards(c: GameConfig): { id: ModeId; name: string; lines: string[] }
         '搬旗時用位移技能（瞬移、傳送、突進、跳躍）移動，旗子會掉在出發的格子。',
         `搬旗者速度 ${c.carrierSpeedPenalty}、每步 +${c.carrierStepExtraCost}、技能能量 ×${c.carrierEnergyCostMult}，死亡才會掉落。`,
         `陣亡後經過 ${c.respawnRounds} 輪於己方部署區復活。`,
+        `第 ${c.ctfRoundLimit} 輪結束仍未分出勝負即為平手。`,
       ],
     },
   ];
