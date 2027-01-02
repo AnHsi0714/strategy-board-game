@@ -296,13 +296,13 @@ export class CanvasRenderer {
     // ── 部署區（陣營色淡染＋虛線外框） ──
     for (const [player, zone] of Object.entries(state.map.deployZones) as [PlayerId, Pos[]][]) {
       const keys = new Set(zone.map(posKey));
-      const fill = TEAM_PALETTES[player].glow.replace('0.55', '0.07');
+      const fill = TEAM_PALETTES[player].glow.replace('0.55', '0.22');
       layers.push((p, key, sx, sy) => {
         if (!keys.has(key)) return;
         ctx.fillStyle = fill;
         square(sx, sy);
         ctx.setLineDash([6, 5]);
-        this.strokeEdges(p, sx, sy, keys, TEAM_PALETTES[player].light, 1.5, 2);
+        this.strokeEdges(p, sx, sy, keys, TEAM_PALETTES[player].light, 2.5, 2);
         ctx.setLineDash([]);
       });
     }
