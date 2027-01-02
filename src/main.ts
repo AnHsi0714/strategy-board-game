@@ -2,7 +2,7 @@
 // 這裡的控制器只組裝 Command 丟給 core/commands，不直接改動核心狀態。
 
 import { MAPS } from './data/maps/index';
-import { aliveUnits, createGameState, loadMap, tileAt, unitAt, unitById, type GameState, type MapData } from './core/state';
+import { aliveUnits, createGameState, loadMap, tileAt, unitAt, unitById, withDeployLayout, type GameState, type MapData } from './core/state';
 import { isAlive, isPlayerUnit, moveBreakdown, playerOwner, type PlayerId, type Unit } from './core/unit';
 import { computeReachable } from './core/movement';
 import { attackBlockReason, executeCommand, type Command, type TurnContext } from './core/commands';
@@ -83,7 +83,8 @@ async function setupMatch(): Promise<{
       for (;;) {
         const picked = await runMapSelectScreen(document.body, { maps, modeId, characterCount: templates.length });
         if (!picked) break;
-        const map = picked;
+        // 有多種部署方式的地圖，每次進來隨機用一種
+        const map = withDeployLayout(picked, Math.floor(Math.random() * picked.deployLayouts.length));
         const roster = quickStart
           ? // 每次快速測試抽不同的角色，不然永遠只看得到清單前面那幾名
             quickRoster(templates.map((t) => t.id), allFieldSkills().map((f) => f.id), map.teamSize, new Rng(randomSeed()))

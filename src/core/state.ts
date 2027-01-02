@@ -40,6 +40,8 @@ export interface MapData {
   height: number;
   tiles: TileState[][]; // tiles[y][x]
   deployZones: { A: Pos[]; B: Pos[] };
+  /** 所有部署方式（第一種＝deployZones 的預設）；開局時用 withDeployLayout 隨機挑一種 */
+  deployLayouts: { A: Pos[]; B: Pos[] }[];
   /** 搶奪戰的旗座：每方在自己那半邊有 A、B 兩個（依序），放著自己的旗 */
   flagBases?: Record<PlayerId, Pos[]>;
   creepSpawns?: { pos: Pos; creepId: string }[];
@@ -63,6 +65,8 @@ export interface RawMapJson {
   rows: string[];
   /** 可以是多個矩形：對角部署的三角形區域用階梯狀矩形拼，2V2 一方的兩個對角各一塊 */
   deployZones: Record<'A' | 'B', Rect | Rect[]>;
+  /** 其他部署方式（格式同 deployZones）：每次進這張地圖時，和 deployZones 一起隨機挑一種 */
+  altDeployZones?: Record<'A' | 'B', Rect | Rect[]>[];
   /** 每方出戰人數；省略＝config.defaultTeamSize */
   teamSize?: number;
   /** 每方 ban 數；省略＝config.defaultBansPerSide */
@@ -124,13 +128,15 @@ export function loadMap(raw: RawMapJson): MapData {
     for (const z of Array.isArray(zone) ? zone : [zone]) eachInRect(z, (x, y) => out.push({ x, y }));
     return out;
   };
+  const layouts = [raw.deployZones, ...(raw.altDeployZones ?? [])].map((z) => ({ A: expandZone(z.A), B: expandZone(z.B) }));
   return {
     name: raw.name,
     description: raw.description,
     width: raw.width,
     height: raw.height,
     tiles,
-    deployZones: { A: expandZone(raw.deployZones.A), B: expandZone(raw.deployZones.B) },
+    deployZones: layouts[0],
+    deployLayouts: layouts,
     flagBases: raw.flagBases && { A: raw.flagBases.A.map(({ x, y }) => ({ x, y })), B: raw.flagBases.B.map(({ x, y }) => ({ x, y })) },
     creepSpawns: raw.creepSpawns?.map((c) => ({ pos: { x: c.x, y: c.y }, creepId: c.creepId })),
     teamSize: raw.teamSize ?? config.defaultTeamSize,
@@ -197,6 +203,13 @@ export interface GoldRecord {
 /** 開局的地形記憶：整張原始地圖 */
 function initialMemory(map: MapData): Map<string, TileState> {
   return new Map(map.tiles.flatMap((row, y) => row.map((tile, x): [string, TileState] => [posKey({ x, y }), { ...tile }])));
+}
+
+/** 用第 index 種部署方式的地圖（其他內容共用，不複製地形） */
+export function withDeployLayout(map: MapData, index: number): MapData {
+  const layout = map.deployLayouts[index];
+  if (!layout) throw new Error(`地圖「${map.name}」沒有第 ${index + 1} 種部署方式`);
+  return { ...map, deployZones: layout };
 }
 
 export function createGameState(

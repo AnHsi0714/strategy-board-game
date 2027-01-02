@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { autoDeployPositions, mapUnavailableReason } from '../src/core/draft';
 import { DIR_VECTORS, eq, type Dir } from '../src/core/grid';
 import { computeReachable } from '../src/core/movement';
-import { createGameState, loadMap } from '../src/core/state';
+import { createGameState, loadMap, withDeployLayout } from '../src/core/state';
 import { isPipe, isWater, pipeOpenings, terrainEntryCost } from '../src/core/terrain/terrain';
 import { MAPS } from '../src/data/maps/index';
 import { makeMap, makeUnit } from './helpers';
@@ -48,6 +48,25 @@ describe('部署區由多個矩形組成', () => {
     expect(map.deployZones.B).toContainEqual({ x: 0, y: 4 });
   });
 
+  it('有其他部署方式時都展開成格子，開局時挑其中一種', () => {
+    const raw = {
+      name: '兩種部署',
+      width: 4,
+      height: 4,
+      legend: { '.': 'plain' },
+      rows: ['....', '....', '....', '....'],
+      deployZones: { A: { x: 0, y: 0, w: 1, h: 4 }, B: { x: 3, y: 0, w: 1, h: 4 } },
+      altDeployZones: [{ A: [{ x: 0, y: 0, w: 1, h: 1 }, { x: 0, y: 3, w: 1, h: 1 }], B: [{ x: 3, y: 0, w: 1, h: 1 }, { x: 3, y: 3, w: 1, h: 1 }] }],
+    };
+    const loaded = loadMap(raw);
+    expect(loaded.deployLayouts).toHaveLength(2);
+    expect(loaded.deployZones.A).toHaveLength(4);
+    const alt = withDeployLayout(loaded, 1);
+    expect(alt.deployZones.A).toEqual([{ x: 0, y: 0 }, { x: 0, y: 3 }]);
+    expect(alt.tiles).toBe(loaded.tiles);
+    expect(() => withDeployLayout(loaded, 2)).toThrow('沒有第 3 種部署方式');
+  });
+
   it('自動擺位平均分到兩個角落', () => {
     const [p, q] = autoDeployPositions(map, 'A', 2);
     expect(p.y).toBeLessThan(2);
@@ -55,8 +74,11 @@ describe('部署區由多個矩形組成', () => {
   });
 });
 
-describe.each(MAPS.map((raw) => [raw.name, raw] as const))('地圖資料：%s', (_name, raw) => {
-  const map = loadMap(raw);
+// 每一種部署方式都要檢查（每次進地圖隨機挑一種）
+const LAYOUTS = MAPS.flatMap((raw) => loadMap(raw).deployLayouts.map((_, i) => [`${raw.name}・部署方式 ${i + 1}`, raw, i] as const));
+
+describe.each(LAYOUTS)('地圖資料：%s', (_name, raw, layout) => {
+  const map = withDeployLayout(loadMap(raw), layout);
 
   it('雙方部署區擺得下出戰人數', () => {
     for (const side of ['A', 'B'] as const) {

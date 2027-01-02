@@ -182,7 +182,7 @@ export function runMapSelectScreen(
         <span class="map-text">
           <span class="card-title">${m.name}</span>
           ${m.description ? `<span class="card-line">${m.description}</span>` : ''}
-          <span class="card-meta">${m.width}×${m.height}・每方 ${m.teamSize} 人・各 ban ${m.bansPerSide}</span>
+          <span class="card-meta">${m.width}×${m.height}・每方 ${m.teamSize} 人・各 ban ${m.bansPerSide}${m.deployLayouts.length > 1 ? `・部署方式 ${m.deployLayouts.length} 種（每次隨機）` : ''}</span>
           ${off ? `<span class="card-off">${off}</span>` : ''}
         </span>
       </button>`;
