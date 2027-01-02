@@ -122,6 +122,8 @@ export interface StatusDef extends TraitDef {
   presence?: boolean;
   /** 使下一次針對持有者的敵方普攻完全落空（含普攻附帶效果），之後移除此狀態並執行這些效果 */
   blocksBasicAttack?: EffectDef[];
+  /** 持有期間畫面上換成這個造型（素材層的 units/<look>、avatars/<look>），例如瑪咒的靈獸型態 */
+  look?: string;
 }
 
 export interface TargetingDef {

@@ -28,7 +28,7 @@ import type { Victory } from '../core/modes/mode';
 import { inSafeZone, nextShrinkRound, safeZone } from '../core/modes/annihilation';
 import { flagShownTo } from '../core/modes/ctf';
 import { drawFlag, drawFlagBase } from './flagArt';
-import { STANDEE_H, TEAM_NAMES, TEAM_PALETTES, type TokenOptions, drawStandee, drawStatusPips, drawToken, drawTokenShadow, drawUnitBars } from './unitArt';
+import { STANDEE_H, TEAM_NAMES, TEAM_PALETTES, type TokenOptions, drawStandee, drawStatusPips, drawToken, drawTokenShadow, drawUnitBars, unitLook } from './unitArt';
 import { BLOCK_SPECS, PROP_SPECS, type PropSprite, type Skin, type SkinImage, imageSize } from './skin';
 import { drawPixelMist, drawPixelStationCrystal, drawPixelTerrainAnim } from './pixelAnim';
 import { drawPixelLabel, drawPixelText } from './pixelText';
@@ -505,7 +505,7 @@ export class CanvasRenderer {
       const c = cam.project(d.x + 0.5, d.y + 0.5, cam.heightAt(tx, ty));
       // 用瞬移落在岩石頂上的棋子，畫在岩石頂上
       c.y -= this.propTop(shownTile(tx, ty));
-      const r = this.figureRadius(u.classId);
+      const r = this.figureRadius(unitLook(u));
       const seed = (parseInt(u.id.replace(/\D/g, ''), 10) || 0) * 1.7;
       const bob = d.moving ? Math.abs(Math.sin(t * 18)) * ts * 0.08 : Math.sin(t * 2.2 + seed) * ts * 0.02 + (u.id === currentId ? ts * 0.03 : 0);
       const placed = this.placeFigure(u, d, c.x, c.y, bob, r);
@@ -846,7 +846,7 @@ export class CanvasRenderer {
 
   /** 棋子在畫面上的外框：有立繪是立牌，沒有就是圓形棋子 */
   private placeFigure(u: Unit, d: PlacedUnit['d'], cx: number, baseY: number, lift: number, r: number): PlacedUnit {
-    const portrait = this.skin.portrait(u.classId);
+    const portrait = this.skin.portrait(unitLook(u));
     if (portrait) {
       const foot = baseY - lift;
       return { u, d, cx, baseY, lift, r, portrait, top: foot - STANDEE_H * r, barY: foot + r * 0.2 };

@@ -11,6 +11,7 @@ import creeps from '../data/creeps.json';
 import skills from '../data/skills.json';
 import items from '../data/items.json';
 import fieldSkills from '../data/fieldSkills.json';
+import statuses from '../data/statuses.json';
 
 export type SlotKind = 'ground' | 'prop' | 'block' | 'unit' | 'avatar' | 'icon' | 'ui';
 
@@ -90,14 +91,19 @@ export const UI_IMAGES = {
 export type UiImageId = keyof typeof UI_IMAGES;
 export const UI_IMAGE_IDS = Object.keys(UI_IMAGES) as UiImageId[];
 
+/** 狀態帶來的造型（例如瑪咒的靈獸型態）：和角色一樣有立繪與頭像格位，持有該狀態時換上 */
+const FORM_LOOKS = statuses.flatMap((s) => ('look' in s && typeof s.look === 'string' ? [{ id: s.look, name: `${s.name}造型` }] : []));
+
 export const SLOTS: SlotSpec[] = [
   ...Object.entries(GROUND_TERRAINS).map(([id, name]) => ({ kind: 'ground' as const, id, path: `ground/${id}`, name })),
   ...Object.entries(PROP_SPECS).map(([id, s]) => ({ kind: 'prop' as const, id, path: `props/${id}`, name: s.name })),
   ...Object.entries(BLOCK_TEXTURES).map(([id, name]) => ({ kind: 'block' as const, id, path: `blocks/${id}`, name })),
   ...units.map((u) => ({ kind: 'unit' as const, id: u.id, path: `units/${u.id}`, name: u.name })),
   ...creeps.map((c) => ({ kind: 'unit' as const, id: c.id, path: `units/${c.id}`, name: c.name })),
+  ...FORM_LOOKS.map((f) => ({ kind: 'unit' as const, id: f.id, path: `units/${f.id}`, name: f.name })),
   ...units.map((u) => ({ kind: 'avatar' as const, id: u.id, path: `avatars/${u.id}`, name: `${u.name}（頭像）` })),
   ...creeps.map((c) => ({ kind: 'avatar' as const, id: c.id, path: `avatars/${c.id}`, name: `${c.name}（頭像）` })),
+  ...FORM_LOOKS.map((f) => ({ kind: 'avatar' as const, id: f.id, path: `avatars/${f.id}`, name: `${f.name}（頭像）` })),
   ...skills.map((k) => ({ kind: 'icon' as const, id: k.id, path: `icons/skill/${k.id}`, name: k.name })),
   ...items.map((k) => ({ kind: 'icon' as const, id: k.id, path: `icons/item/${k.id}`, name: k.name })),
   ...fieldSkills.map((k) => ({ kind: 'icon' as const, id: k.id, path: `icons/field/${k.id}`, name: k.name })),

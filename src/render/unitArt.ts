@@ -1,7 +1,8 @@
 // 單位美術：棋子（陣營色底盤＋金屬框＋職業圖示）、血條、HUD 用的頭像。
 // 職業圖示以向量路徑繪製，新職業只要在 ICONS 加一個繪製函式。
 
-import type { Side } from '../core/unit';
+import type { Side, Unit } from '../core/unit';
+import { statusDef } from '../core/skills/defs';
 import { type Skin, type SkinImage, imageSize } from './skin';
 
 export interface TeamPalette {
@@ -426,6 +427,15 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 // ── HUD 頭像 ─────────────────────────────────────
 
 const portraitCache = new Map<string, string>();
+
+/** 畫面上用哪個造型：身上有指定造型的狀態（如瑪咒的靈獸型態）就用它，否則是角色本身 */
+export function unitLook(u: Unit): string | undefined {
+  for (const s of u.statuses) {
+    const look = statusDef(s.id).look;
+    if (look) return look;
+  }
+  return u.classId;
+}
 
 /**
  * HUD、選角等處的頭像（data URL）：有頭像圖時放進隊伍色的方框，含框 28×28，由 CSS 放大整數倍；

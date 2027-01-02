@@ -8,7 +8,7 @@ import { allItems, itemDef, type ItemDef } from '../core/items';
 import { skillDef } from '../core/skills/defs';
 import { creepDef } from '../core/creeps';
 import type { Skin } from '../render/skin';
-import { TEAM_NAMES, unitPortrait } from '../render/unitArt';
+import { TEAM_NAMES, unitLook, unitPortrait } from '../render/unitArt';
 import { modifiersText, STAT_KEYS, statName } from './skillText';
 import { icon } from './theme';
 
@@ -149,7 +149,7 @@ export function createShopPage(
     // 重建內容會換掉有焦點的按鈕，買賣後把焦點還給同一顆
     const { buy, sell } = document.activeElement instanceof HTMLElement ? document.activeElement.dataset : {};
     const scroll = el.scrollTop;
-    el.innerHTML = shopPageHtml(state, unit, skin, unitPortrait(skin, unit.owner, unit.classId, unit.name.charAt(0)));
+    el.innerHTML = shopPageHtml(state, unit, skin, unitPortrait(skin, unit.owner, unitLook(unit), unit.name.charAt(0)));
     el.scrollTop = scroll;
     const again = buy !== undefined ? `[data-buy="${buy}"]` : sell !== undefined ? `[data-sell="${sell}"]` : '[data-close]';
     (el.querySelector<HTMLElement>(again) ?? el.querySelector<HTMLElement>('[data-close]'))?.focus({ preventScroll: true });

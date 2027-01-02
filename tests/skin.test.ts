@@ -55,8 +55,8 @@ describe('素材層：圖片檔對到格位', () => {
     for (const slot of SLOTS) expect(readme, slot.path).toContain(`\`${slot.id}\``);
   });
 
-  it('像素風：每個角色與野怪都畫得出 32×40 的立繪，腳底在最下面兩列內、頂端留空', () => {
-    for (const u of [...units, ...creeps]) {
+  it('像素風：每個角色、野怪與狀態造型都畫得出 32×40 的立繪，腳底在最下面兩列內、頂端留空', () => {
+    for (const u of SLOTS.filter((s) => s.kind === 'unit')) {
       const draw = PIXEL_UNITS[u.id];
       expect(draw, u.id).toBeDefined();
       const g = draw();

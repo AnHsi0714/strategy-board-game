@@ -22,7 +22,7 @@ import { fieldSkillText } from './fieldSkillText';
 import { type Perspective, rememberedTile } from '../core/knowledge';
 import { raceDef } from '../data/races';
 import { terrainThumb } from '../render/mapPreview';
-import { TEAM_NAMES, unitPortrait } from '../render/unitArt';
+import { TEAM_NAMES, unitLook, unitPortrait } from '../render/unitArt';
 import { creepInfoHtml, itemEffectText } from './shop';
 import { modeStatusHtml } from './modeStatus';
 import { itemDef } from '../core/items';
@@ -219,7 +219,7 @@ function tipChip(cls: string, label: string, tipId: string, tipHtml: string): st
 function unitCardHtml(state: GameState, unit: Unit, frame: HudFrame, skin: Skin): string {
   const s = effectiveStats(unit, state);
   const shieldMax = s.pDef + s.mDef;
-  const portrait = unitPortrait(skin, unit.owner, unit.classId, unit.name.charAt(0));
+  const portrait = unitPortrait(skin, unit.owner, unitLook(unit), unit.name.charAt(0));
   const move =
     frame.movePointsLeft !== null
       ? tipChip(
@@ -601,7 +601,7 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
           .filter((u): u is Unit => u !== undefined && isAlive(u) && (!hideEnemies || u.owner === viewer));
       const turnChip = (u: Unit, cls: string) => {
         const speed = effectiveStats(u, state).speed;
-        const img = unitPortrait(skin, u.owner, u.classId, u.name.charAt(0));
+        const img = unitPortrait(skin, u.owner, unitLook(u), u.name.charAt(0));
         const stateText = cls === 'done' ? '，已行動' : cls === 'active' ? '，行動中' : '';
         return `<li class="turn-chip team-${u.owner} ${cls}" ${tipAttr(`${TEAM_NAMES[u.owner]}・${u.name}（速度 ${speed}）`)}>
             <img class="avatar" src="${img}" alt="" /><span class="turn-name">${u.name}</span><span class="turn-speed" aria-hidden="true">${speed}</span>

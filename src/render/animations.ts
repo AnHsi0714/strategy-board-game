@@ -7,7 +7,7 @@ import { manhattan, posKey } from '../core/grid';
 import type { GameState } from '../core/state';
 import { isHitBased } from '../core/terrain/terrain';
 import type { Side, Unit } from '../core/unit';
-import { TEAM_PALETTES } from './unitArt';
+import { TEAM_PALETTES, unitLook } from './unitArt';
 import { fieldSkillDef } from '../core/fieldSkills';
 import type { ActiveSkillDef } from '../core/skills/defs';
 import { skillDef, statusDef } from '../core/skills/defs';
@@ -123,7 +123,7 @@ export class FxLayer {
 
     ev.on('unitKilled', ({ unit }) => {
       const delay = this.pendingImpact();
-      this.ghosts.push({ pos: { ...unit.pos }, owner: unit.owner, classId: unit.classId, name: unit.name, age: 0, delay, life: 0.9 });
+      this.ghosts.push({ pos: { ...unit.pos }, owner: unit.owner, classId: unitLook(unit), name: unit.name, age: 0, delay, life: 0.9 });
       this.burst(unit.pos, TEAM_PALETTES[unit.owner].light, 22, delay + 0.1, 3.5);
       this.addFloat(unit.pos, '陣亡', '#ff6b5b', 0.34, delay + 0.25);
       this.shake = Math.max(this.shake, 0.35);
