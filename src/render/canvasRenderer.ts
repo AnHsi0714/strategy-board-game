@@ -23,7 +23,7 @@ import { type Camera, type Matrix, TS } from './camera';
 import type { FxLayer } from './animations';
 import { bridgeDeck, bridgeShadow, bridgeWater, drawBridgeBoards, drawFogTint, drawTerrainBase, hash2, type BridgeDeck } from './terrainArt';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
-import { isBreakable, isPipe, isWater, pipeOpeningsAt, terrainDef, tileHeight } from '../core/terrain/terrain';
+import { isBreakable, isPipe, obstacleMaxHp, isWater, pipeOpeningsAt, terrainDef, tileHeight } from '../core/terrain/terrain';
 import type { Victory } from '../core/modes/mode';
 import { inSafeZone, nextShrinkRound, safeZone } from '../core/modes/annihilation';
 import { flagShownTo } from '../core/modes/ctf';
@@ -96,7 +96,6 @@ export class CanvasRenderer {
   private deckCache = new Map<string, HTMLCanvasElement>();
   private cacheScale = 1;
   private dpr = 1;
-  private maxObstacleHp = 500;
   /** 畫布（視口）大小，CSS 像素 */
   private width = 0;
   private height = 0;
@@ -116,8 +115,6 @@ export class CanvasRenderer {
   /** 地形改變（障礙物被毀等）時重建靜態快取 */
   attach(state: GameState): void {
     state.events.on('tileChanged', () => this.invalidateTerrain());
-    for (const row of state.map.tiles)
-      for (const t of row) if (t.terrainId === 'obstacle' && t.obstacleHp !== undefined) this.maxObstacleHp = Math.max(this.maxObstacleHp, t.obstacleHp);
   }
 
   invalidateTerrain(): void {
@@ -533,7 +530,8 @@ export class CanvasRenderer {
 
     // ── 逐格由後往前 ──
     const drawn: PlacedUnit[] = [];
-    const damagedObstacles: { p: Pos; damage: number }[] = [];
+    // 可破壞地形跟野怪一樣一直顯示生命條
+    const obstacleBars: { p: Pos; damage: number }[] = [];
     const order = cam.drawOrder();
     const orderIndex = new Map(order.map((p, i) => [posKey(p), i]));
     // 橋邊與橋柱往下伸進前面那格水面，要等那格的地面畫完再畫，才不會被蓋掉
@@ -617,16 +615,16 @@ export class CanvasRenderer {
         if (shown.terrainId === 'fence') {
           const blocked = (dx: number, dy: number) => cam.inMap(p.x + dx, p.y + dy) && terrainDef(shownTile(p.x + dx, p.y + dy).terrainId).blocksMove;
           const alongX = blocked(-1, 0) || blocked(1, 0) || !(blocked(0, -1) || blocked(0, 1));
-          const damage = this.obstacleDamage(state, p, isVisible(p));
+          const damage = this.obstacleDamage(state, shown);
           drawFence(ctx, this.lift(h), p.x, p.y, alongX, !isVisible(p), damage, fenceTex);
-          if (damage > 0) damagedObstacles.push({ p, damage });
+          obstacleBars.push({ p, damage });
         }
         const prop = this.skin.prop(shown.terrainId);
         if (prop) {
-          // 障礙物受損：看得見時才顯示（記憶中的狀態不更新）
-          const damage = this.obstacleDamage(state, p, isVisible(p));
+          // 看不見時照記憶中最後看到的受損程度畫
+          const damage = this.obstacleDamage(state, shown);
           this.drawProp(prop, cam.tileCenter(p), !isVisible(p), damage, p);
-          if (damage > 0) damagedObstacles.push({ p, damage });
+          if (isBreakable(shown)) obstacleBars.push({ p, damage });
         }
         // 能量補充站的水晶像岩石一樣正面立著；和地面的光一樣只在看得見時畫（冷卻狀態是即時資訊）
         if (shown.terrainId === 'station' && isVisible(p)) {
@@ -678,7 +676,7 @@ export class CanvasRenderer {
       this.drawStepCosts(pathInfo.path, reachable);
       this.drawPathLabel(pathInfo.label.pos, pathInfo.label.remaining, pathInfo.label.warns);
     }
-    for (const { p, damage } of damagedObstacles) this.drawHpBar(cam.tileCenter(p), ts * 0.9, 1 - damage, '#c9b08a');
+    for (const { p, damage } of obstacleBars) this.drawHpBar(cam.tileCenter(p), ts * 0.9, 1 - damage, '#c9b08a');
     for (const f of state.fortresses) {
       for (const w of f.walls) if (w.hp < f.wallHp && isVisible(w.pos)) this.drawWallHp(w, f.wallHp);
       if (isVisible(f.center)) this.drawFortressLabel(f);
@@ -823,11 +821,10 @@ export class CanvasRenderer {
     };
   }
 
-  /** 可破壞地形的受損程度 0–1：看得見時才顯示（記憶中的狀態不更新） */
-  private obstacleDamage(state: GameState, p: Pos, visibleNow: boolean): number {
-    const tile = state.map.tiles[p.y][p.x];
-    if (!visibleNow || !isBreakable(tile) || tile.obstacleHp === undefined) return 0;
-    const max = tile.terrainId === 'obstacle' ? this.maxObstacleHp : (terrainDef(tile.terrainId).hp ?? tile.obstacleHp);
+  /** 可破壞地形的受損程度 0–1；tile 是畫面上顯示的格子（看不見時是記憶中最後看到的樣子） */
+  private obstacleDamage(state: GameState, tile: TileState): number {
+    const max = obstacleMaxHp(state.map, tile);
+    if (max === undefined || tile.obstacleHp === undefined) return 0;
     return Math.max(0, 1 - tile.obstacleHp / max);
   }
 

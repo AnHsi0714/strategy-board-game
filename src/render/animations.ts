@@ -5,6 +5,7 @@
 import type { Pos } from '../core/grid';
 import { manhattan, posKey } from '../core/grid';
 import type { GameState } from '../core/state';
+import { isHitBased } from '../core/terrain/terrain';
 import type { Side, Unit } from '../core/unit';
 import { TEAM_PALETTES } from './unitArt';
 import { fieldSkillDef } from '../core/fieldSkills';
@@ -136,9 +137,11 @@ export class FxLayer {
       this.addFloat(unit.pos, `+${amount} 金`, '#ffd966', 0.3, this.pendingImpact() + 0.45);
     });
 
-    ev.on('obstacleDamaged', ({ source, pos, amount, destroyed }) => {
+    ev.on('obstacleDamaged', ({ source, pos, amount, hpLeft, destroyed }, s) => {
       const impact = this.playAttack(source?.id, source?.pos, pos, source ? attackKind(source) : 'bolt');
-      this.addFloat(pos, destroyed ? '擊碎！' : `-${amount}`, '#e8d3a8', destroyed ? 0.36 : 0.3, impact);
+      // 次數制地形（鐵柵欄）扣的是「下」，寫剩幾下比寫 -1 清楚
+      const hit = isHitBased(s.map.tiles[pos.y][pos.x]) ? `剩 ${hpLeft} 下` : `-${amount}`;
+      this.addFloat(pos, destroyed ? '擊碎！' : hit, '#e8d3a8', destroyed ? 0.36 : 0.3, impact);
       this.burst(pos, '#a49e90', destroyed ? 26 : 8, impact, destroyed ? 4 : 2.2, 6);
       this.shake = Math.max(this.shake, destroyed ? 0.4 : 0.15);
     });

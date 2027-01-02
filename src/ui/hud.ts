@@ -11,7 +11,8 @@ import type { PlayerId, Unit, moveBreakdown } from '../core/unit';
 import { skillDef, statusDef } from '../core/skills/defs';
 import { castBlockReason, skillCost } from '../core/skills/skillSystem';
 import { isStealthed, raceCombosOf } from '../core/skills/traits';
-import { terrainDef, isPipe, isWater, pipeOpenings, sealsToCeiling, standHeight } from '../core/terrain/terrain';
+import { terrainDef, isHitBased, isPipe, isWater, obstacleMaxHp, pipeOpenings, sealsToCeiling, standHeight } from '../core/terrain/terrain';
+import { obstacleHitAmount } from '../core/combat';
 import { STRONG_WIND, effectiveWindAt } from '../core/terrain/wind';
 import { isAquatic } from '../core/terrain/water';
 import { canSeeUnit, perspectiveOf } from '../core/vision';
@@ -79,6 +80,36 @@ export interface TileView {
   perspective?: Perspective | null;
   /** 迷霧中的記憶快照：依快照描述，且不顯示需要即時觀察的資訊 */
   memory?: TileState;
+  /** 看畫面的一方目前行動的角色：可破壞地形寫出它普攻要打幾下 */
+  attacker?: Unit;
+}
+
+/**
+ * 可破壞地形的生命（次數制寫剩幾下）、目前行動的角色要打幾下、打破後變成什麼；
+ * 第一個是放在地形那一行的生命，其餘各佔一行
+ */
+function obstacleNotes(state: GameState, tile: TileState, attacker: Unit | undefined): { life: string; lines: string[] } | null {
+  const max = obstacleMaxHp(state.map, tile);
+  const left = tile.obstacleHp;
+  if (max === undefined || left === undefined) return null;
+  const lines: string[] = [];
+  if (isHitBased(tile)) {
+    lines.push('每次普攻扣 1 下，不看攻擊力');
+  } else if (attacker) {
+    const amount = obstacleHitAmount(state, attacker, tile);
+    lines.push(amount > 0 ? `${attacker.name}普攻一次 −${amount}，要打 ${Math.ceil(left / amount)} 下` : `${attacker.name}打不動（物攻、魔攻都是 0）`);
+  }
+  const breaksTo = terrainDef(tile.terrainId).breaksTo;
+  if (breaksTo) lines.push(`打破後變成${terrainDef(breaksTo).name}`);
+  return { life: isHitBased(tile) ? `剩 ${left}/${max} 下` : `生命 ${left}/${max}`, lines };
+}
+
+/** 格子資訊裡可破壞地形的生命條（數字寫在文字裡，這裡只畫條） */
+function obstacleBarHtml(state: GameState, tile: TileState): string {
+  const max = obstacleMaxHp(state.map, tile);
+  if (max === undefined || tile.obstacleHp === undefined) return '';
+  const pct = Math.max(0, Math.min(100, (tile.obstacleHp / max) * 100));
+  return `<div class="meter meter-hp tile-hp" aria-hidden="true"><div class="bar"><div class="bar-fill" style="width:${pct.toFixed(1)}%"></div></div></div>`;
 }
 
 /** 本回合移動點的算法：「速度 41 ÷ 10 ＝ 4.1（基礎 31、冰面 +10）」；每走一格基本耗 1，地形另計 */
@@ -120,6 +151,11 @@ export function describeTile(state: GameState, pos: Pos, view: TileView = {}): s
     main.push(`開口：${openings.map((d) => DIR_NAMES[d]).join('、')}`);
   }
   if (tile.fog) effects.push('有霧（擋住後方視線）');
+  const obstacle = obstacleNotes(state, tile, view.attacker);
+  if (obstacle) {
+    main.push(obstacle.life);
+    effects.push(...obstacle.lines);
+  }
   if (view.memory) {
     main.push('（記憶）');
     if (tile.terrainId === 'snow') effects.push(`積雪 ${tile.snowLevel ?? 1} 級`);
@@ -127,7 +163,6 @@ export function describeTile(state: GameState, pos: Pos, view: TileView = {}): s
     if (tile.flow && isWater(tile)) effects.push(`水流向${DIR_NAMES[tile.flow.dir]}`);
     return [main.join('　'), ...effects].join('\n');
   }
-  if (tile.obstacleHp !== undefined) main.push(`生命 ${tile.obstacleHp}`);
   const fortress = tile.fortress?.wall ? fortressAt(state, pos) : undefined;
   const wall = fortress ? wallAt(fortress, pos) : undefined;
   if (fortress && wall) main.push(`城牆生命 ${wall.hp}/${fortress.wallHp}${wall.pShield || wall.mShield ? `（盾 ${wall.pShield}/${wall.mShield}）` : ''}`);
@@ -592,9 +627,11 @@ export function initHud(container: HTMLElement, orderBar: HTMLElement, callbacks
         const key = posKey(frame.hoverPos);
         const perspective = hideEnemies && viewer !== undefined ? perspectiveOf(state, viewer) : null;
         const memory = perspective && !perspective.visible.has(key) ? rememberedTile(perspective.memory, key) : undefined;
-        const tileView: TileView = { perspective, memory };
+        // 可破壞地形寫出目前行動的角色要打幾下；電腦行動時不算（那不是玩家的角色）
+        const attacker = current && !aiActing && isAlive(current) && current.owner !== 'neutral' ? current : undefined;
+        const tileView: TileView = { perspective, memory, attacker };
         const shown = memory ?? tileAt(state, frame.hoverPos);
-        tileHtml = `<img class="legend-swatch" src="${terrainThumb(shown.terrainId, shown.fog)}" alt="" /><span class="coord">${frame.hoverPos.x},${frame.hoverPos.y}</span><span class="tile-desc">${describeTile(state, frame.hoverPos, tileView)}</span>`;
+        tileHtml = `<img class="legend-swatch" src="${terrainThumb(shown.terrainId, shown.fog)}" alt="" /><span class="coord">${frame.hoverPos.x},${frame.hoverPos.y}</span><div class="tile-main"><span class="tile-desc">${describeTile(state, frame.hoverPos, tileView)}</span>${obstacleBarHtml(state, shown)}</div>`;
       }
       setHtml(tileEl, 'tile', tileHtml);
 

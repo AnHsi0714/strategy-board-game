@@ -10,6 +10,6 @@
   { "id": "brickWall", "name": "磚牆", "moveCost": 1.0, "blocksMove": true, "blocksVision": true, "topHeight": 2, "tags": ["wall"] },
   { "id": "sewage", "name": "汙水", "moveCost": 1.0, "blocksMove": false, "blocksVision": false, "tags": ["water"] },
   { "id": "pipe", "name": "管道", "moveCost": 1.0, "blocksMove": false, "blocksVision": true, "tags": ["pipe"] },
-  { "id": "fence", "name": "鐵柵欄", "moveCost": 1.0, "blocksMove": true, "blocksVision": false, "hp": 300, "breaksTo": "concrete" },
+  { "id": "fence", "name": "鐵柵欄", "moveCost": 1.0, "blocksMove": true, "blocksVision": false, "hits": 3, "breaksTo": "concrete" },
   { "id": "bridge", "name": "獨木橋", "moveCost": 1.0, "blocksMove": false, "blocksVision": false }
 ]

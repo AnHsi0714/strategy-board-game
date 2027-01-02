@@ -2,7 +2,7 @@
 // 風、水、雪的動態行為分別在 wind.ts / water.ts / snow.ts。
 
 import terrainsJson from '../../data/terrains.json';
-import type { GameState, TileState } from '../state';
+import type { GameState, MapData, TileState } from '../state';
 import { tileAt, unitAt } from '../state';
 import type { Dir, Pos } from '../grid';
 import { DIR_VECTORS, add, inBounds, manhattan, oppositeDir } from '../grid';
@@ -20,8 +20,13 @@ export interface TerrainDef {
   blocksMove: boolean;
   /** 視野遮蔽：障礙物、管道為不透明體（霧另記在 TileState.fog，計畫書 3.7） */
   blocksVision: boolean;
-  /** 可被攻擊破壞的地形（岩石、鐵柵欄）的初始生命；地圖檔的 obstacleHp 可覆寫岩石的 */
+  /** 可被攻擊破壞的地形（岩石）的初始生命；地圖檔的 obstacleHp 可覆寫岩石的 */
   hp?: number;
+  /**
+   * 次數制（取代 hp，鐵柵欄）：要打幾下才破，每次普攻不管攻擊力多高都只扣 1 下，
+   * 剩幾下記在格子的 obstacleHp
+   */
+  hits?: number;
   /** 可被攻擊破壞的地形打破後變成的地形；沒設定＝打不壞 */
   breaksTo?: string;
   /**
@@ -45,6 +50,18 @@ export function terrainDef(id: string): TerrainDef {
 /** 可以被普攻打壞的地形（岩石、鐵柵欄） */
 export function isBreakable(tile: TileState): boolean {
   return terrainDef(tile.terrainId).breaksTo !== undefined;
+}
+
+/** 次數制的可破壞地形：每次普攻扣 1 下，不看攻擊力 */
+export function isHitBased(tile: TileState): boolean {
+  return terrainDef(tile.terrainId).hits !== undefined;
+}
+
+/** 可破壞地形的生命上限（次數制是總共幾下；岩石可由地圖檔覆寫）；打不壞的地形回傳 undefined */
+export function obstacleMaxHp(map: MapData, tile: TileState): number | undefined {
+  if (!isBreakable(tile)) return undefined;
+  const def = terrainDef(tile.terrainId);
+  return def.hits ?? (tile.terrainId === 'obstacle' ? map.obstacleHp : undefined) ?? def.hp;
 }
 
 /** 可破壞地形被打壞：換成 breaksTo 的地形，清掉生命 */

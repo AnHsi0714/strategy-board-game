@@ -42,6 +42,8 @@ export interface MapData {
   deployZones: { A: Pos[]; B: Pos[] };
   /** 所有部署方式（第一種＝deployZones 的預設）；開局時用 withDeployLayout 隨機挑一種 */
   deployLayouts: { A: Pos[]; B: Pos[] }[];
+  /** 岩石的初始生命（地圖檔覆寫；省略＝地形預設），畫生命條時當上限 */
+  obstacleHp?: number;
   /** 搶奪戰的旗座：每方在自己那半邊有 A、B 兩個（依序），放著自己的旗 */
   flagBases?: Record<PlayerId, Pos[]>;
   creepSpawns?: { pos: Pos; creepId: string }[];
@@ -113,7 +115,7 @@ export function loadMap(raw: RawMapJson): MapData {
       const tile: TileState = { terrainId };
       if (fog) tile.fog = true;
       const def = terrainDef(terrainId);
-      if (def.breaksTo !== undefined) tile.obstacleHp = (terrainId === 'obstacle' ? raw.obstacleHp : undefined) ?? def.hp;
+      if (def.breaksTo !== undefined) tile.obstacleHp = def.hits ?? (terrainId === 'obstacle' ? raw.obstacleHp : undefined) ?? def.hp;
       if (terrainId === 'snow') tile.snowLevel = 1;
       return tile;
     }),
@@ -137,6 +139,7 @@ export function loadMap(raw: RawMapJson): MapData {
     tiles,
     deployZones: layouts[0],
     deployLayouts: layouts,
+    obstacleHp: raw.obstacleHp,
     flagBases: raw.flagBases && { A: raw.flagBases.A.map(({ x, y }) => ({ x, y })), B: raw.flagBases.B.map(({ x, y }) => ({ x, y })) },
     creepSpawns: raw.creepSpawns?.map((c) => ({ pos: { x: c.x, y: c.y }, creepId: c.creepId })),
     teamSize: raw.teamSize ?? config.defaultTeamSize,

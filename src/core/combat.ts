@@ -5,11 +5,11 @@
 
 import type { DamageKind } from './events';
 import type { Pos } from './grid';
-import type { GameState } from './state';
+import type { GameState, TileState } from './state';
 import { tileAt } from './state';
 import type { Unit } from './unit';
 import { effectiveStats, isAlive } from './unit';
-import { breakTerrain, isBreakable } from './terrain/terrain';
+import { breakTerrain, isBreakable, isHitBased } from './terrain/terrain';
 
 export interface DamageInput {
   source?: Unit;
@@ -125,16 +125,22 @@ export interface ObstacleHitResult {
   destroyed: boolean;
 }
 
+/** 一次普攻對這格可破壞地形扣多少：次數制扣 1 下，否則物攻＋魔攻全額（障礙物沒有護盾） */
+export function obstacleHitAmount(state: GameState, attacker: Unit, tile: TileState): number {
+  if (isHitBased(tile)) return 1;
+  const stats = effectiveStats(attacker, state);
+  return Math.max(0, stats.pAtk) + Math.max(0, stats.mAtk);
+}
+
 /**
- * 攻擊障礙物：障礙物沒有護盾，物攻＋魔攻全額扣除其生命。
+ * 攻擊障礙物：扣掉 obstacleHitAmount（次數制扣 1 下，否則物攻＋魔攻全額）。
  * 生命歸零 → 該格轉為打破後的地形（岩石變碎石、鐵柵欄變水泥走道），發出 tileChanged。
  * 距離、能量等合法性由 commands 層檢查。
  */
 export function attackObstacle(state: GameState, attacker: Unit, pos: Pos): ObstacleHitResult | null {
   const tile = tileAt(state, pos);
   if (!isBreakable(tile) || tile.obstacleHp === undefined) return null;
-  const stats = effectiveStats(attacker, state);
-  const amount = Math.max(0, stats.pAtk) + Math.max(0, stats.mAtk);
+  const amount = obstacleHitAmount(state, attacker, tile);
   tile.obstacleHp = Math.max(0, tile.obstacleHp - amount);
   const destroyed = tile.obstacleHp <= 0;
   if (destroyed) breakTerrain(tile);
