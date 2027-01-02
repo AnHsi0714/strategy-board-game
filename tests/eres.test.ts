@@ -133,7 +133,7 @@ describe('艾雷斯：靈霧延滯', () => {
     const eres = spawn('eres', 'A', { x: 2, y: 2 });
     const foe = foeAt({ x: 3, y: 2 });
     const state = start([eres, foe]);
-    expect(cast(state, eres, 'illuminate', eres.pos).ok).toBe(true);
+    expect(cast(state, eres, 'illuminate', foe.pos).ok).toBe(true);
     expect(describeTile(state, foe.pos, { perspective: perspectiveOf(state, 'A') })).toContain('靈光');
     expect(describeTile(state, foe.pos, { perspective: perspectiveOf(state, 'B') })).not.toContain('靈光');
   });
@@ -152,23 +152,36 @@ describe('艾雷斯：靈霧延滯', () => {
 });
 
 describe('艾雷斯：靈光一閃', () => {
-  it('照亮周圍 3 格（含障礙後方與隱身單位），速度 +6 兩回合', () => {
+  it('照亮任意位置（迷霧中也行）半徑 2 的區域 2 回合（含障礙後方與隱身單位），自身速度 +6 兩回合', () => {
     const rows = [...BIG];
-    rows[2] = '...#.........';
+    rows[10] = '.........#...';
     const eres = spawn('eres', 'A', { x: 2, y: 2 });
-    const hidden = foeAt({ x: 4, y: 2 });
+    const hidden = foeAt({ x: 10, y: 10 });
     const state = start([eres, hidden], rows);
     applyEffect(state, { type: 'status', statusId: 'vanished', duration: 2 }, { caster: hidden, unit: hidden });
     expect(canSee(state, 'A', hidden.pos)).toBe(false);
 
-    expect(cast(state, eres, 'illuminate', eres.pos).ok).toBe(true);
+    expect(cast(state, eres, 'illuminate', { x: 10, y: 10 }).ok).toBe(true);
     expect(canSeeUnit(state, 'A', hidden)).toBe(true);
+    expect(canSee(state, 'A', { x: 12, y: 10 })).toBe(true);
+    expect(canSee(state, 'A', { x: 12, y: 11 })).toBe(false);
     expect(effectiveStats(eres, state).speed).toBe(44);
     nextTurnOf(state, eres);
     expect(effectiveStats(eres, state).speed).toBe(44);
     nextTurnOf(state, eres);
     expect(effectiveStats(eres, state).speed).toBe(38);
     expect(state.zones).toHaveLength(0);
+  });
+
+  it('先照亮遠處、移動，再對照亮的地方放靈霧', () => {
+    const eres = spawn('eres', 'A', { x: 0, y: 0 });
+    const foe = foeAt({ x: 11, y: 11 });
+    const state = start([eres, foe]);
+    const ctx = freshCtx();
+    expect(cast(state, eres, 'spiritMist', foe.pos, ctx).error).toBe('看不見目標');
+    expect(cast(state, eres, 'illuminate', foe.pos, ctx).ok).toBe(true);
+    expect(run(state, { kind: 'move', unitId: eres.id, path: [{ x: 0, y: 0 }, { x: 1, y: 0 }] }, ctx).ok).toBe(true);
+    expect(cast(state, eres, 'spiritMist', foe.pos, ctx).ok).toBe(true);
   });
 });
 

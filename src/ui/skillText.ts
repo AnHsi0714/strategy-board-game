@@ -203,7 +203,8 @@ function targetingText(t: TargetingDef): string {
   const who = t.affects ? `的${AFFECTS[t.affects]}` : '';
   if (t.type === 'self') return r >= WHOLE_MAP_RADIUS ? '全圖' : r > 0 ? `自身周圍 ${area}${who}` : '自身';
   if (t.shape === 'line') return `朝一個方向，直線 ${t.range ?? 0} 格內${who}`;
-  const reach = `${t.range === undefined ? '不限距離' : `${t.range} 格內`}${t.needsVision ? '看得見的' : ''}`;
+  // 不需要視野的技能可以指定迷霧中的格子（例如先照亮遠處再放其他技能），寫出來玩家才知道
+  const reach = `${t.range === undefined ? '不限距離' : `${t.range} 格內`}${t.needsVision ? '看得見的' : '任意（可在迷霧中）'}`;
   if (t.type === 'unit') return `${reach} 1 名${AFFECTS[t.affects ?? 'all']}`;
   return `${reach} 1 格${r > 0 ? `為中心，${area}${who}` : ''}`;
 }
